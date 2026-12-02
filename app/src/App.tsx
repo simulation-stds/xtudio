@@ -159,6 +159,11 @@ function App() {
             preferredModelDevice={appSettingsState.appSettings.preferredModelDevice}
             log={log}
             onRetryToolChecks={retryToolChecks}
+            onOpenUpscaleSetup={() => {
+              settingsState.setSettingsTab("video");
+              settingsState.selectModelTab("editing");
+              settingsState.setIsSettingsOpen(true);
+            }}
             jobProgress={jobProgress}
             jobStep={jobStep}
             appendLog={appendLog} />

@@ -38,6 +38,7 @@ type VideoWorkspaceProps = {
   preferredModelDevice: string;
   log: string[];
   onRetryToolChecks?: () => void;
+  onOpenUpscaleSetup: () => void;
   jobProgress: number;
   jobStep: string;
   appendLog: (message: string) => void;
@@ -59,6 +60,7 @@ export function VideoWorkspace({
   preferredModelDevice,
   log,
   onRetryToolChecks,
+  onOpenUpscaleSetup,
   jobProgress,
   jobStep,
   appendLog,
@@ -105,7 +107,10 @@ export function VideoWorkspace({
         onFitRange={fitRange}
         onFullRange={showFullRange}
         onTrimStart={videoPlayback.setStart}
-        onTrimEnd={videoPlayback.setEnd} />
+        onTrimEnd={videoPlayback.setEnd}
+        onOpenUpscaleSetup={onOpenUpscaleSetup}
+        jobProgress={jobProgress}
+        jobStep={jobStep} />
       <div className="video-workspace-main">
         <VideoSourceBar media={videoMedia}
           canOpenProject={Boolean(transcription.source) && !transcription.busy && !transcription.blocked && !transcription.isGroupingPreview && videoForm.action === "transcribe"}

@@ -1,4 +1,4 @@
-import { useCallback } from "react";
+import { useCallback, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { actions } from "@/lib/app-options";
 import type { RealEsrganDevice } from "@/hooks/use-tool-state";
@@ -12,6 +12,13 @@ type JobResult = {
   outputPath: string;
   log: string;
 };
+
+type VideoJobStatus = { action: string; inputPath: string } & (
+  | { kind: "running" }
+  | { kind: "saved"; outputPath: string }
+  | { kind: "failed"; error: string }
+  | { kind: "cancelled" }
+);
 
 type VideoJobMetadata = {
   duration: number;
@@ -53,7 +60,11 @@ export function useVideoJobs({
   appendLog,
   resetJobProgress,
 }: UseVideoJobsArgs) {
+  const [jobStatus, setJobStatus] = useState<VideoJobStatus | null>(null);
+  const jobInFlight = useRef(false);
+
   const runJob = useCallback(async () => {
+    if (jobInFlight.current) return;
     const isWan21 = videoForm.action === "wan21_generate";
     const isWan22 = videoForm.action === "wan22_generate";
     const isGenerativeVideo = isWan21 || isWan22;
@@ -70,6 +81,9 @@ export function useVideoJobs({
       return;
     }
 
+    const jobSource = { action: videoForm.action, inputPath };
+    jobInFlight.current = true;
+    setJobStatus({ ...jobSource, kind: "running" });
     videoForm.setIsRunning(true);
     resetJobProgress();
     appendLog(`Running ${actions.find((item) => item.id === videoForm.action)?.label ?? videoForm.action}...`);
@@ -209,12 +223,21 @@ export function useVideoJobs({
       }
       recordVideoEtaRuntime(etaInput, performance.now() - startedAt);
       appendLog(`Done: ${result.outputPath}`);
+      setJobStatus({ ...jobSource, kind: "saved", outputPath: result.outputPath });
       if (isGenerativeVideo) {
         await onVideoOutput(result.outputPath);
       }
     } catch (error) {
-      appendLog(`Job failed: ${String(error).trim()}`);
+      const message = String(error).trim();
+      if (/\bcancell?ed\b/i.test(message)) {
+        setJobStatus({ ...jobSource, kind: "cancelled" });
+        appendLog("Job cancelled.");
+      } else {
+        setJobStatus({ ...jobSource, kind: "failed", error: message });
+        appendLog(`Job failed: ${message}`);
+      }
     } finally {
+      jobInFlight.current = false;
       videoForm.setIsRunning(false);
     }
   }, [
@@ -252,7 +275,11 @@ export function useVideoJobs({
     appendLog("Wan2.1 cancel requested.");
   }, [appendLog]);
 
-  return { runJob, cancelUpscale, cancelFaceFusion, cancelWan22, cancelWan21 };
+  const currentJob = jobStatus?.action === videoForm.action && (
+    jobStatus.inputPath === inputPath || (jobStatus.kind === "saved" && jobStatus.outputPath === inputPath)
+  ) ? jobStatus : null;
+
+  return { runJob, cancelUpscale, cancelFaceFusion, cancelWan22, cancelWan21, currentJob };
 }
 
 function buildVideoEtaInput({

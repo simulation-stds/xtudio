@@ -1,4 +1,5 @@
 import { WorkspaceInspector } from "@/components/workspace-inspector";
+import { SidebarAlert } from "@/components/sidebar-alert";
 import { workspaceTool } from "@/lib/workspace-tools";
 import { VideoEffectsControls } from "./video-effects-controls";
 import type { Transcription } from "@/hooks/use-transcription";
@@ -7,6 +8,8 @@ import { useEffect } from "react";
 import { FormRow, PrimaryButton, SecondaryButton, SelectControl } from "@/components/app-controls";
 import { VideoActionSettings } from "@/components/sidebars/video-action-settings";
 import { VideoTrimSettings } from "@/components/sidebars/video-trim-settings";
+import { VideoJobAlert } from "@/components/sidebars/video-job-alert";
+import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import type { useDerivedUiState } from "@/hooks/use-derived-ui-state";
 import type { useFilePickers } from "@/hooks/use-file-pickers";
@@ -37,6 +40,9 @@ type VideoSidebarProps = {
   onFullRange: () => void;
   onTrimStart: (seconds: number) => void;
   onTrimEnd: (seconds: number) => void;
+  onOpenUpscaleSetup: () => void;
+  jobProgress: number;
+  jobStep: string;
 };
 
 export function VideoSidebar({
@@ -57,6 +63,9 @@ export function VideoSidebar({
   onFullRange,
   onTrimStart,
   onTrimEnd,
+  onOpenUpscaleSetup,
+  jobProgress,
+  jobStep,
 }: VideoSidebarProps) {
   useEffect(() => { transcription.videoEffects.update({enabled:videoForm.action === "video_effects"}); }, [videoForm.action,videoMedia.inputPath]);
   const faceFusionSourceSrc = localAssetSrc(filePickers.faceFusionSourcePath);
@@ -67,6 +76,9 @@ export function VideoSidebar({
   const isWan21 = videoForm.action === "wan21_generate";
   const isWan22 = videoForm.action === "wan22_generate";
   const isGenerativeVideo = isWan21 || isWan22;
+  const isUpscale = videoForm.action === "realesrgan_upscale";
+  const missingUpscaleModel = isUpscale && (!toolState.tools?.realesrgan || !toolState.models.some(model => model.name === videoForm.selectedModel));
+  const needsUpscaleSetup = missingUpscaleModel && toolState.checks.realesrgan === "checked" && !!videoMedia.metadata;
   const runDisabled = videoForm.isRunning
     || (!isGenerativeVideo && (!videoMedia.metadata || videoMedia.isLoading))
     || (isTrim && videoMetrics.selectedDuration <= 0)
@@ -74,7 +86,7 @@ export function VideoSidebar({
       !validContactSheetFrameCount(Number(videoForm.contactSheetFrameCount))
       || videoInteraction.trimEnd <= videoInteraction.trimStart
     ))
-    || (videoForm.action === "realesrgan_upscale" && (!toolState.tools?.realesrgan || !toolState.models.some(model => model.name === videoForm.selectedModel)))
+    || missingUpscaleModel
     || (videoForm.action === "facefusion" && !filePickers.faceFusionSourcePath.trim())
     || (isWan21 && !videoForm.wan21Prompt.trim())
     || (isWan22 && !videoForm.wan22Prompt.trim());
@@ -83,48 +95,48 @@ export function VideoSidebar({
   const actionLabel = isGenerativeVideo ? "Generate video"
     : videoForm.action === "trim_mp4" ? "Export trimmed video"
     : selectedTool?.label ?? "Run action";
+  const currentJob = videoJobs.currentJob;
+  const cancel = isUpscale || videoForm.action === "rife_interpolate" ? videoJobs.cancelUpscale
+    : videoForm.action === "facefusion" ? videoJobs.cancelFaceFusion
+    : isWan22 ? videoJobs.cancelWan22
+    : isWan21 ? videoJobs.cancelWan21 : undefined;
+  const status = needsUpscaleSetup && currentJob?.kind !== "running" ? (
+    <SidebarAlert severity="setup" title="Upscale model missing"
+      detail={["Real-ESRGAN", videoForm.selectedModel].filter(Boolean).join(" · ")}
+      actions={<Button type="button" onClick={onOpenUpscaleSetup}>Set up model</Button>}>
+      <p>Install {videoForm.selectedModel ? "the selected model" : "an upscale model"} to run this video.</p>
+    </SidebarAlert>
+  ) : currentJob ? (
+    <VideoJobAlert key={currentJob.kind === "saved" ? currentJob.outputPath : currentJob.kind}
+      job={currentJob} action={actionLabel} step={jobStep} progress={jobProgress}
+      onCancel={cancel} onRetry={videoJobs.runJob} retryDisabled={runDisabled || transcription.busy} />
+  ) : null;
 
   const outputName = (
     <FormRow label="Name">
       <Input value={videoForm.outputName} onChange={(event) => videoForm.setOutputName(event.currentTarget.value)} />
     </FormRow>
   );
-  const runAction = (
+  const showRunAction = !needsUpscaleSetup && (!currentJob || currentJob.kind === "saved");
+  const runAction = showRunAction && (
     <PrimaryButton type="button" disabled={runDisabled || transcription.busy} onClick={videoJobs.runJob}>
       {actionLabel}
     </PrimaryButton>
   );
 
   return (
-    <WorkspaceInspector title={isTrim ? "Trim" : selectedTool?.label ?? "Video"}
+    <WorkspaceInspector title={isTrim ? "Trim" : selectedTool?.label ?? "Video"} status={status}
       description={selectedTool?.description}
       actions={videoForm.action !== "transcribe" && videoForm.action !== "video_effects" && (
-        <>
-          {isTrim ? (
-            <div className="video-trim-actions">
-              <SecondaryButton type="button" disabled={!videoMedia.metadata || videoMedia.isLoading || (!rangeFitted && !canFitRange)}
-                onClick={rangeFitted ? onFullRange : onFitRange}>
-                {rangeFitted ? "Show full" : "Fit selection"}
-              </SecondaryButton>
-              {runAction}
-            </div>
-          ) : runAction}
-          {videoForm.isRunning && videoForm.action === "realesrgan_upscale" && (
-            <SecondaryButton type="button" className="danger-action" onClick={videoJobs.cancelUpscale}>Cancel</SecondaryButton>
-          )}
-          {videoForm.isRunning && videoForm.action === "rife_interpolate" && (
-            <SecondaryButton type="button" className="danger-action" onClick={videoJobs.cancelUpscale}>Cancel</SecondaryButton>
-          )}
-          {videoForm.isRunning && videoForm.action === "facefusion" && (
-            <SecondaryButton type="button" className="danger-action" onClick={videoJobs.cancelFaceFusion}>Cancel</SecondaryButton>
-          )}
-          {videoForm.isRunning && isWan22 && (
-            <SecondaryButton type="button" className="danger-action" onClick={videoJobs.cancelWan22}>Cancel</SecondaryButton>
-          )}
-          {videoForm.isRunning && isWan21 && (
-            <SecondaryButton type="button" className="danger-action" onClick={videoJobs.cancelWan21}>Cancel</SecondaryButton>
-          )}
-        </>
+        isTrim ? (
+          <div className="video-trim-actions">
+            <SecondaryButton type="button" disabled={!videoMedia.metadata || videoMedia.isLoading || (!rangeFitted && !canFitRange)}
+              onClick={rangeFitted ? onFullRange : onFitRange}>
+              {rangeFitted ? "Show full" : "Fit selection"}
+            </SecondaryButton>
+            {runAction}
+          </div>
+        ) : runAction
       )}>
       {isTrim && (
         <>

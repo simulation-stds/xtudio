@@ -3,11 +3,12 @@ import { Info } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 
-export function WorkspaceInspector({ title, description, children, actions }: {
+export function WorkspaceInspector({ title, description, children, actions, status }: {
   title: string;
   description?: string;
   children: ReactNode;
   actions?: ReactNode;
+  status?: ReactNode;
 }) {
   const titleId = useId();
   return (
@@ -27,7 +28,12 @@ export function WorkspaceInspector({ title, description, children, actions }: {
         )}
       </div>
       <div className="workspace-inspector-settings">{children}</div>
-      {actions && <div className="workspace-inspector-actions">{actions}</div>}
+      {(actions || status) && (
+        <div className="workspace-inspector-footer">
+          {actions && <div className="workspace-inspector-actions">{actions}</div>}
+          {status}
+        </div>
+      )}
     </aside>
   );
 }
