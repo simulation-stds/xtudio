@@ -22,7 +22,11 @@ import { appVersion, aspectRatios, ditherAlgorithmHelp, ditherAlgorithms } from 
 import { formatTime, imageSource } from "@/lib/media-utils";
 import failSoundUrl from "@/assets/sounds/fail.wav";
 import successSoundUrl from "@/assets/sounds/success.wav";
+import "@fontsource/roboto/latin-400.css";
+import "@fontsource/roboto/latin-500.css";
+import "@fontsource/roboto-mono/latin-400.css";
 import "./App.css";
+import "./workspace-shell.css";
 import { useTranscription } from "@/hooks/use-transcription";
 import { actionTools } from "@/lib/tool-loading";
 
@@ -121,7 +125,14 @@ function App() {
           toolCategory={toolCategory}
           allServicesAvailable={derivedState.allServicesAvailable}
           toolsChecked={["ffmpeg", "ffprobe", "git", "conda", "realesrgan", "rife"].every(key => toolState.checks[key] === "checked")}
-          onSetToolCategory={setToolCategory}
+          activeActions={{ video: videoForm.action, image: imageTools.imageAction, audio: audioTools.action }}
+          busyImage={imageTools.isRunningVosr || imageTools.isEnhancingVosr || imageTools.isDetectingSkin}
+          onChooseTool={(category, action) => {
+            if (category === "video") videoForm.setAction(action);
+            if (category === "image") imageTools.setImageAction(action);
+            if (category === "audio") audioTools.setAction(action);
+            setToolCategory(category);
+          }}
           onOpenSettings={() => settingsState.setIsSettingsOpen(true)} />
 
         {toolCategory === "video" && (

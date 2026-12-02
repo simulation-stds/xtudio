@@ -93,7 +93,6 @@ export function ImageWorkspace({
         preferredModelDevice={preferredModelDevice}
         onDrop={imageTools.imageAction === "flux2" ? imageTools.handleFlux2ReferenceDrop : imageTools.handleImageDrop}
         onChooseInputImage={imageTools.imageAction === "flux2" ? imageTools.addFlux2References : imageTools.chooseInputImage}
-        onSetImageAction={imageTools.setImageAction}
         onSetImageOutputName={imageTools.setImageOutputName}
         onSetDitherComparePreview={imageTools.setDitherComparePreview}
         onUpdateCompressorSettings={imageTools.updateCompressorSettings}

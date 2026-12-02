@@ -1,3 +1,5 @@
+import { WorkspaceInspector } from "@/components/workspace-inspector";
+import { workspaceTool } from "@/lib/workspace-tools";
 import { VideoEffectsControls } from "./video-effects-controls";
 import type { Transcription } from "@/hooks/use-transcription";
 import { SubtitleOptions, TranscriptionTools } from "@/components/transcription-tools";
@@ -15,7 +17,6 @@ import type { useVideoForm } from "@/hooks/use-video-form";
 import type { getVideoSelectionMetrics, useVideoInteractionState } from "@/hooks/use-video-interaction-state";
 import type { useVideoJobs } from "@/hooks/use-video-jobs";
 import type { useVideoMedia } from "@/hooks/use-video-media";
-import { actions } from "@/lib/app-options";
 import { validContactSheetFrameCount } from "@/lib/contact-sheet";
 import { baseName, fileName, formatTime, localAssetSrc } from "@/lib/media-utils";
 import { FolderOpen, Upload } from "lucide-react";
@@ -99,8 +100,40 @@ export function VideoSidebar({
     || (isWan21 && !videoForm.wan21Prompt.trim())
     || (isWan22 && !videoForm.wan22Prompt.trim());
 
+  const selectedTool = workspaceTool("video", videoForm.action);
+  const actionLabel = isGenerativeVideo ? "Generate video"
+    : videoForm.action === "trim_mp4" ? "Export trimmed video"
+    : selectedTool?.label ?? "Run action";
+
   return (
-    <aside className="sidebar">
+    <WorkspaceInspector title={videoForm.action === "trim_mp4" ? "Trim" : selectedTool?.label ?? "Video"}
+      description={selectedTool?.description}
+      actions={videoForm.action !== "transcribe" && videoForm.action !== "video_effects" && (
+        <>
+        <PrimaryButton
+          type="button"
+          disabled={runDisabled || transcription.busy}
+          onClick={videoJobs.runJob}
+        >
+          {actionLabel}
+        </PrimaryButton>
+        {videoForm.isRunning && videoForm.action === "realesrgan_upscale" && (
+          <SecondaryButton type="button" className="danger-action" onClick={videoJobs.cancelUpscale}>Cancel</SecondaryButton>
+        )}
+        {videoForm.isRunning && videoForm.action === "rife_interpolate" && (
+          <SecondaryButton type="button" className="danger-action" onClick={videoJobs.cancelUpscale}>Cancel</SecondaryButton>
+        )}
+        {videoForm.isRunning && videoForm.action === "facefusion" && (
+          <SecondaryButton type="button" className="danger-action" onClick={videoJobs.cancelFaceFusion}>Cancel</SecondaryButton>
+        )}
+        {videoForm.isRunning && isWan22 && (
+          <SecondaryButton type="button" className="danger-action" onClick={videoJobs.cancelWan22}>Cancel</SecondaryButton>
+        )}
+        {videoForm.isRunning && isWan21 && (
+          <SecondaryButton type="button" className="danger-action" onClick={videoJobs.cancelWan21}>Cancel</SecondaryButton>
+        )}
+        </>
+      )}>
       <section
         ref={dropZoneRef}
         className={`drop-zone${isDraggingVideo ? " is-dragging" : ""}`}
@@ -121,13 +154,16 @@ export function VideoSidebar({
         </SecondaryButton>
       </section>
 
-      <div className="panel">
-        <h2>Action</h2>
-        <SelectControl
-          value={videoForm.action}
-          onChange={videoForm.setAction}
-          options={actions.map((item) => ({ value: item.id, label: item.label }))} />
-      </div>
+      {isGenerativeVideo && (
+        <section className="panel" aria-label="Generation model">
+          <FormRow label="Model">
+            <SelectControl value={videoForm.action} disabled={videoForm.isRunning} onChange={videoForm.setAction} options={[
+              { value: "wan22_generate", label: "WAN 2.2" },
+              { value: "wan21_generate", label: "WAN 2.1" },
+            ]} />
+          </FormRow>
+        </section>
+      )}
 
       {videoForm.action === "transcribe" && <TranscriptionTools tools={transcription} />}
       {videoForm.action === "video_effects" && <VideoEffectsControls tools={transcription} />}
@@ -156,28 +192,7 @@ export function VideoSidebar({
         <FormRow label="Name">
           <Input value={videoForm.outputName} onChange={(event) => videoForm.setOutputName(event.currentTarget.value)} />
         </FormRow>
-        <PrimaryButton
-          type="button"
-          disabled={runDisabled || transcription.busy}
-          onClick={videoJobs.runJob}
-        >
-          {isGenerativeVideo ? "Generate Video" : "Run Action"}
-        </PrimaryButton>
-        {videoForm.action === "realesrgan_upscale" && (
-          <SecondaryButton type="button" className="danger-action" disabled={!videoForm.isRunning} onClick={videoJobs.cancelUpscale}>Cancel</SecondaryButton>
-        )}
-        {videoForm.action === "rife_interpolate" && (
-          <SecondaryButton type="button" className="danger-action" disabled={!videoForm.isRunning} onClick={videoJobs.cancelUpscale}>Cancel</SecondaryButton>
-        )}
-        {videoForm.action === "facefusion" && (
-          <SecondaryButton type="button" className="danger-action" disabled={!videoForm.isRunning} onClick={videoJobs.cancelFaceFusion}>Cancel</SecondaryButton>
-        )}
-        {isWan22 && (
-          <SecondaryButton type="button" className="danger-action" disabled={!videoForm.isRunning} onClick={videoJobs.cancelWan22}>Cancel</SecondaryButton>
-        )}
-        {isWan21 && (
-          <SecondaryButton type="button" className="danger-action" disabled={!videoForm.isRunning} onClick={videoJobs.cancelWan21}>Cancel</SecondaryButton>
-        )}
+
       </div>
 
       }
@@ -199,6 +214,6 @@ export function VideoSidebar({
           <p>No video loaded</p>
         )}
       </div>
-    </aside>
+    </WorkspaceInspector>
   );
 }

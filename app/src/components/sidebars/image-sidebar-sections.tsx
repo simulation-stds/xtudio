@@ -1,5 +1,5 @@
 import type { DragEvent } from "react";
-import { PrimaryButton, SelectControl } from "@/components/app-controls";
+import { PrimaryButton } from "@/components/app-controls";
 import type { GenerativeReferenceItem } from "@/components/generative-controls";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -91,28 +91,5 @@ export function ImageDropZone({
         {isGenerative ? "Browse image(s)" : "Browse Image"}
       </PrimaryButton>
     </section>
-  );
-}
-
-export function ImageActionPanel({
-  imageAction,
-  onSetImageAction,
-  disabled,
-}: {
-  imageAction: string;
-  onSetImageAction: (value: string) => void;
-  disabled?: boolean;
-}) {
-  return (
-    <div className="panel">
-      <h2>Action</h2>
-      <SelectControl disabled={disabled} value={imageAction} onChange={onSetImageAction} options={[
-        { value: "dither", label: "Dither" },
-        { value: "compress", label: "Compressor" },
-        { value: "palette", label: "Palette Extractor" },
-        { value: "flux2", label: "Flux.2 Generate" },
-        { value: "vosr", label: "VOSR 2.0 Upscale" },
-      ]} />
-    </div>
   );
 }

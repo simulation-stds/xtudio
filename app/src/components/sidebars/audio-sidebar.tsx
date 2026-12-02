@@ -1,3 +1,5 @@
+import { WorkspaceInspector } from "@/components/workspace-inspector";
+import { workspaceTool } from "@/lib/workspace-tools";
 import type { Transcription } from "@/hooks/use-transcription";
 import { SubtitleOptions, TranscriptionTools } from "@/components/transcription-tools";
 import { useEffect, useRef } from "react";
@@ -16,14 +18,6 @@ type AudioSidebarProps = {
   modelReady: boolean;
   onOpenAudioSettings: () => void;
 };
-
-const actionOptions = [
-  { value: "transcribe", label: "Transcribe / Subtitles (WhisperX)" },
-  { value: "trim", label: "Trim" },
-  { value: "convert", label: "Convert" },
-  { value: "bandit", label: "Separate Dialogue (Bandit v2)" },
-  { value: "deepfilter", label: "Clean Voice (DeepFilterNet)" },
-];
 
 const formatOptions = [
   { value: "mp3", label: "MP3" },
@@ -80,8 +74,19 @@ export function AudioSidebar({ transcription, audioTools, modelReady, onOpenAudi
   const usesModel = isAudioModel(audioTools.action);
   const lossyFormat = audioTools.outputFormat === "mp3" || audioTools.outputFormat === "m4a" || audioTools.outputFormat === "ogg";
 
+  const selectedTool = workspaceTool("audio", audioTools.action);
   return (
-    <aside className="sidebar">
+    <WorkspaceInspector title={selectedTool?.label ?? "Audio"} description={selectedTool?.description}
+      actions={!openedProject && audioTools.action !== "transcribe" && (
+        <>
+            <PrimaryButton type="button" disabled={transcription.busy || audioTools.isRunning || audioTools.isLoading || !audioTools.metadata || !audioTools.audioPath || (usesModel && !modelReady)} onClick={audioTools.runAudioJob}>
+              {selectedTool?.label ?? "Run action"}
+            </PrimaryButton>
+            {audioTools.isRunning && <SecondaryButton type="button" className="danger-action" onClick={audioTools.cancelAudioJob}>
+              Cancel
+            </SecondaryButton>}
+        </>
+      )}>
       <section ref={dropZoneRef} className="drop-zone" aria-label="Audio or video file drop zone" onDrop={audioTools.handleDrop} onDragOver={(event) => event.preventDefault()}>
         <FileAudio className="app-icon" />
         <strong>{audioTools.audioName || "Choose audio or video"}</strong>
@@ -103,25 +108,21 @@ export function AudioSidebar({ transcription, audioTools, modelReady, onOpenAudi
 
       {!openedProject && (
         <>
-          <div className="panel">
-            <h2>Action</h2>
-            <SelectControl value={audioTools.action} onChange={audioTools.setAction} options={actionOptions} />
-            {(audioTools.action === "convert" || usesModel) && (
-              <SwitchRow
-                checked={audioTools.saveSelection}
-                onCheckedChange={audioTools.setSaveSelection}
-                help="Process only the selected waveform range."
-              >
-                {usesModel ? "Process selection only" : "Save selection"}
-              </SwitchRow>
-            )}
+          {(audioTools.action === "convert" || usesModel) && <div className="panel">
+            <SwitchRow
+              checked={audioTools.saveSelection}
+              onCheckedChange={audioTools.setSaveSelection}
+              help="Process only the selected waveform range."
+            >
+              {usesModel ? "Process selection only" : "Save selection"}
+            </SwitchRow>
             {usesModel && !modelReady && (
               <SecondaryButton type="button" onClick={onOpenAudioSettings}>Audio model settings</SecondaryButton>
             )}
-          </div>
+          </div>}
 
           {audioTools.action === "transcribe" && <TranscriptionTools tools={transcription} />}
-      <SubtitleOptions tools={transcription} />
+          <SubtitleOptions tools={transcription} />
           {!usesModel && audioTools.action !== "transcribe" && <div className="panel">
             <h2>Format</h2>
             <FormRow label="Output" help="Choose the file format for the exported audio. WAV and FLAC are lossless; MP3, M4A, and OGG are compressed.">
@@ -146,12 +147,7 @@ export function AudioSidebar({ transcription, audioTools, modelReady, onOpenAudi
             <FormRow label="Name" help="Output files are saved in the Audio folder inside the general output folder.">
               <Input value={audioTools.outputName} onChange={(event) => audioTools.setOutputName(event.currentTarget.value)} />
             </FormRow>
-            <PrimaryButton type="button" disabled={transcription.busy || audioTools.isRunning || audioTools.isLoading || !audioTools.metadata || !audioTools.audioPath || (usesModel && !modelReady)} onClick={audioTools.runAudioJob}>
-              Run Action
-            </PrimaryButton>
-            <SecondaryButton type="button" className="danger-action" disabled={!audioTools.isRunning} onClick={audioTools.cancelAudioJob}>
-              Cancel
-            </SecondaryButton>
+
           </div>
 
           }
@@ -170,6 +166,6 @@ export function AudioSidebar({ transcription, audioTools, modelReady, onOpenAudi
           </div>
         </>
       )}
-    </aside>
+    </WorkspaceInspector>
   );
 }

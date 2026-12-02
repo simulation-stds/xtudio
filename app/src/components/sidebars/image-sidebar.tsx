@@ -1,8 +1,10 @@
+import { WorkspaceInspector } from "@/components/workspace-inspector";
+import { workspaceTool } from "@/lib/workspace-tools";
 import type { ReactNode, DragEvent } from "react";
 import { FieldLabel, FormRow, PrimaryButton, RangeControl, SecondaryButton, SelectControl, SwitchRow, type SelectOption } from "@/components/app-controls";
 import { GenerativeSizeControls, type GenerativeReferenceItem } from "@/components/generative-controls";
 import { DitherControls } from "@/components/sidebars/dither-controls";
-import { ImageActionPanel, ImageDropZone } from "@/components/sidebars/image-sidebar-sections";
+import { ImageDropZone } from "@/components/sidebars/image-sidebar-sections";
 import { PaletteControls } from "@/components/sidebars/palette-controls";
 import type { RealEsrganDevice } from "@/hooks/use-tool-state";
 import type { CompressorSizeSummary } from "@/hooks/use-image-tools";
@@ -60,7 +62,6 @@ type ImageSidebarProps = {
   preferredModelDevice: string;
   onDrop: (event: DragEvent<HTMLElement>) => void;
   onChooseInputImage: () => void;
-  onSetImageAction: (value: string) => void;
   onSetImageOutputName: (value: string) => void;
   onSetDitherComparePreview: (checked: boolean) => void;
   onUpdateCompressorSettings: (patch: Partial<ImageCompressorSettings>) => void;
@@ -127,7 +128,6 @@ export function ImageSidebar({
   preferredModelDevice,
   onDrop,
   onChooseInputImage,
-  onSetImageAction,
   onSetImageOutputName,
   onSetDitherComparePreview,
   onUpdateCompressorSettings,
@@ -151,8 +151,36 @@ export function ImageSidebar({
   onSetFlux2CpuOffload,
   onRemoveFlux2Reference,
 }: ImageSidebarProps) {
+  const selectedTool = workspaceTool("image", imageAction);
   return (
-    <aside className="sidebar">
+    <WorkspaceInspector title={selectedTool?.label ?? "Image"} description={selectedTool?.description}
+      actions={["dither", "palette", "compress"].includes(imageAction) && (
+        <>
+        {imageAction === "dither" && (
+          <PrimaryButton type="button" disabled={!isDitherReady} onClick={onDownloadDitherPng}>
+            Save dithered image
+          </PrimaryButton>
+        )}
+        {imageAction === "palette" && (
+          <div className="settings-grid">
+            <SecondaryButton type="button" disabled={!hasPaletteResult} onClick={onCopyPaletteCss}>
+              Copy CSS
+            </SecondaryButton>
+            <SecondaryButton type="button" disabled={!hasPaletteResult} onClick={onDownloadPaletteCss}>
+              Save CSS
+            </SecondaryButton>
+            <PrimaryButton type="button" disabled={!hasPaletteResult} onClick={onDownloadPaletteSheet}>
+              Save Sheet
+            </PrimaryButton>
+          </div>
+        )}
+        {imageAction === "compress" && (
+          <PrimaryButton type="button" disabled={!compressorOutputPath || isRunningCompressor} onClick={onSaveCompressorPreview}>
+            Save compressed image
+          </PrimaryButton>
+        )}
+        </>
+      )}>
       <ImageDropZone
         imageSrc={imageSrc}
         imageName={imageName}
@@ -164,7 +192,6 @@ export function ImageSidebar({
         onDrop={onDrop}
         onChooseInputImage={onChooseInputImage}
         onRemoveReference={onRemoveFlux2Reference} />
-      <ImageActionPanel imageAction={imageAction} onSetImageAction={onSetImageAction} disabled={vosrBusy} />
 
       {(imageAction === "dither" || imageAction === "compress") && (
         <section className="panel">
@@ -273,29 +300,7 @@ export function ImageSidebar({
         <FormRow label="Name" help="Image outputs are saved in the Image folder inside the general output folder.">
           <Input value={imageOutputName} onChange={(event) => onSetImageOutputName(event.currentTarget.value)} />
         </FormRow>
-        {imageAction === "dither" && (
-          <PrimaryButton type="button" disabled={!isDitherReady} onClick={onDownloadDitherPng}>
-            Run Action
-          </PrimaryButton>
-        )}
-        {imageAction === "palette" && (
-          <div className="settings-grid">
-            <SecondaryButton type="button" disabled={!hasPaletteResult} onClick={onCopyPaletteCss}>
-              Copy CSS
-            </SecondaryButton>
-            <SecondaryButton type="button" disabled={!hasPaletteResult} onClick={onDownloadPaletteCss}>
-              Save CSS
-            </SecondaryButton>
-            <PrimaryButton type="button" disabled={!hasPaletteResult} onClick={onDownloadPaletteSheet}>
-              Save Sheet
-            </PrimaryButton>
-          </div>
-        )}
-        {imageAction === "compress" && (
-          <PrimaryButton type="button" disabled={!compressorOutputPath || isRunningCompressor} onClick={onSaveCompressorPreview}>
-            Save
-          </PrimaryButton>
-        )}
+
       </section>
 
       <section className="panel">
@@ -324,7 +329,7 @@ export function ImageSidebar({
           <p>No image loaded</p>
         )}
       </section>
-    </aside>
+    </WorkspaceInspector>
   );
 }
 
