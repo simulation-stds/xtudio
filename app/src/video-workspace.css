@@ -276,7 +276,7 @@
   line-height: 16px;
 }
 
-.video-trim-settings .video-trim-error {
+.video-trim-settings .timecode-field-error {
   margin-top: var(--app-space-1);
   color: var(--destructive);
 }

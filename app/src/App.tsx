@@ -29,6 +29,7 @@ import "./App.css";
 import "./workspace-shell.css";
 import "./video-workspace.css";
 import "./image-workspace.css";
+import "./audio-workspace.css";
 import { useTranscription } from "@/hooks/use-transcription";
 import { actionTools } from "@/lib/tool-loading";
 
@@ -202,6 +203,12 @@ function App() {
               settingsState.selectModelTab("editing");
               settingsState.setIsSettingsOpen(true);
             }}
+            onOpenOutputFolders={() => {
+              settingsState.setSettingsTab("general");
+              settingsState.selectGeneralTab("folders");
+              settingsState.setIsSettingsOpen(true);
+            }}
+            outputFolder={appSettingsState.appSettings.defaultDownloadFolder || ""}
             log={log}
             onRetryToolChecks={retryToolChecks}
             jobProgress={jobProgress}

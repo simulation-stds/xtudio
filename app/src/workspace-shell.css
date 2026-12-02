@@ -503,11 +503,14 @@
 }
 
 .media-source-bar,
+.media-source-main,
 .media-source-actions {
   display: flex;
   align-items: center;
   gap: var(--app-space-3);
 }
+
+.media-source-main { min-width: 0; }
 
 .media-source-bar {
   justify-content: space-between;

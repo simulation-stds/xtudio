@@ -2,6 +2,7 @@ import type { Transcription } from "@/hooks/use-transcription";
 import { SubtitleTimeline } from "@/components/transcription-tools";
 import { LogPanel } from "@/components/log-panel";
 import { AudioPreview } from "@/components/previews/audio-preview";
+import { AudioSourceBar } from "@/components/previews/audio-source-bar";
 import { AudioSidebar } from "@/components/sidebars/audio-sidebar";
 import type { useAudioTools } from "@/hooks/use-audio-tools";
 import { isAudioModel } from "@/hooks/use-audio-models";
@@ -12,6 +13,8 @@ export function AudioWorkspace({
   audioTools,
   modelReady,
   onOpenAudioSettings,
+  onOpenOutputFolders,
+  outputFolder,
   log,
   onRetryToolChecks,
   jobProgress,
@@ -21,6 +24,8 @@ export function AudioWorkspace({
   audioTools: ReturnType<typeof useAudioTools>;
   modelReady: boolean;
   onOpenAudioSettings: () => void;
+  onOpenOutputFolders: () => void;
+  outputFolder: string;
   log: string[];
   onRetryToolChecks?: () => void;
   jobProgress: number;
@@ -35,9 +40,17 @@ export function AudioWorkspace({
   });
 
   return (
-    <section className="workspace">
-      <AudioSidebar transcription={transcription} audioTools={audioTools} modelReady={modelReady} onOpenAudioSettings={onOpenAudioSettings} />
-      <div className="preview-stack"><AudioPreview transcription={transcription} audioTools={audioTools} /><SubtitleTimeline tools={transcription} /></div>
+    <section className="workspace audio-workspace">
+      <AudioSidebar transcription={transcription} audioTools={audioTools} modelReady={modelReady}
+        onOpenAudioSettings={onOpenAudioSettings} onOpenOutputFolders={onOpenOutputFolders} outputFolder={outputFolder}
+        jobProgress={jobProgress} jobStep={jobStep} />
+      <div className="media-workspace-main">
+        <AudioSourceBar audio={audioTools} transcription={transcription} />
+        <div className="preview-stack audio-preview-stack">
+          <AudioPreview transcription={transcription} audioTools={audioTools} />
+          <SubtitleTimeline tools={transcription} />
+        </div>
+      </div>
       <LogPanel transcription={transcription} lines={log} onRetryToolChecks={onRetryToolChecks} eta={eta} progress={jobProgress} step={jobStep} />
     </section>
   );

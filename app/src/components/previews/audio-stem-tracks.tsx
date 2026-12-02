@@ -1,11 +1,11 @@
 import { useEffect, useRef, useState, type PointerEvent, type ReactNode } from "react";
 import { AudioTimeRuler } from "@/components/previews/audio-time-ruler";
 import { SecondaryButton } from "@/components/app-controls";
-import { PreviewControls } from "@/components/previews/video-player-shell";
+import { AudioTransport } from "@/components/previews/audio-transport";
 import { Switch } from "@/components/ui/switch";
 import type { AudioModelOutput } from "@/hooks/use-audio-tools";
 import { createAudioContext, decodeAudioBuffer, drawWaveform, getWaveformPeaks } from "@/lib/audio-waveform";
-import { formatTime, localAssetSrc } from "@/lib/media-utils";
+import { localAssetSrc } from "@/lib/media-utils";
 
 const stemColors: Readonly<Record<string, string>> = {
   Dialogue: "#a7f06b",
@@ -184,10 +184,15 @@ export function AudioStemTracks({ outputs, onCleanDialogue, speed, onSpeedChange
   }
 
   function seek(event: PointerEvent<HTMLElement>) {
-    const playback = transport.current;
     const offset = timeFromPointer(event);
-    if (!playback || offset === null) return;
+    if (offset === null) return;
     setHoverTime(offset);
+    seekTo(offset);
+  }
+
+  function seekTo(offset: number) {
+    const playback = transport.current;
+    if (!playback) return;
     if (playback.sources.length && offset < playback.duration) {
       start(playback, offset, speed);
     } else {
@@ -216,7 +221,7 @@ export function AudioStemTracks({ outputs, onCleanDialogue, speed, onSpeedChange
   return (
     <section className="audio-stem-mixer" aria-label="Audio results">
       <div className="audio-stem-tracks">
-        <AudioTimeRuler start={0} end={duration} hoverTime={hoverTime}
+        <AudioTimeRuler start={0} end={duration} hoverTime={hoverTime} currentTime={time} onSeek={seekTo}
           onPointerMove={hover} onPointerLeave={clearHover} onPointerDown={seek} />
         {outputs.map((output) => {
           const stem = decoded.find(({ output: item }) => item.path === output.path);
@@ -246,10 +251,10 @@ export function AudioStemTracks({ outputs, onCleanDialogue, speed, onSpeedChange
         })}
       </div>
       {error && <p role="status">{error}</p>}
-      <PreviewControls
+      <AudioTransport
         ready={duration > 0} playing={playing} muted={!enabled} currentTime={time} duration={duration}
-        formatTime={formatTime} onTogglePlayback={() => void togglePlayback()} onToggleMute={() => setOutputEnabled(!enabled)}
-        previewSettings={renderSettings(changeSpeed)} />
+        onToggle={() => void togglePlayback()} onMute={() => setOutputEnabled(!enabled)}
+        onStart={() => seekTo(0)} onEnd={() => seekTo(duration)} settings={renderSettings(changeSpeed)} />
     </section>
   );
 }
