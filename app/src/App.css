@@ -48,6 +48,7 @@
   --app-danger: #f0a5a5;
   --app-warning: #e4c486;
   --app-shadow: rgb(0 0 0 / 28%);
+  --app-preview-overlay: rgb(24 26 31 / 75%);
   --app-space-1: 4px;
   --app-space-2: 8px;
   --app-space-3: 12px;
@@ -140,8 +141,7 @@ code,
 .timeline-ruler,
 .log-scroll pre,
 .eta-strip code,
-.file-path-text,
-.metadata-size-row {
+.file-path-text {
   font-family: var(--app-mono-font);
 }
 
@@ -272,15 +272,6 @@ label {
   cursor: grabbing;
 }
 
-.dither-floating-controls {
-  position: absolute;
-  top: 12px;
-  right: 12px;
-  z-index: 4;
-  display: flex;
-  gap: 8px;
-}
-
 .ai-preview-image {
   display: block;
   min-width: 0;
@@ -328,15 +319,6 @@ label {
 .dither-inline-compare.is-panning,
 .dither-inline-compare:active {
   cursor: ew-resize;
-}
-
-.supir-compare-controls {
-  position: absolute;
-  top: 12px;
-  right: 12px;
-  z-index: 4;
-  display: flex;
-  gap: 8px;
 }
 
 .audio-preview-shell {
@@ -711,15 +693,6 @@ label {
   color: var(--primary);
 }
 
-.drop-preview {
-  width: 56px;
-  aspect-ratio: 1;
-  object-fit: cover;
-  border: 1px solid rgba(181, 255, 81, 0.58);
-  border-radius: 6px;
-  background: #080b09;
-}
-
 .drop-reference-grid {
   display: grid;
   grid-template-columns: repeat(4, 56px);
@@ -803,44 +776,6 @@ label {
   overflow-wrap: anywhere;
   word-break: break-word;
   white-space: normal;
-}
-
-.metadata-size-row {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  align-items: baseline;
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-
-.compressor-size-badges {
-  position: absolute;
-  left: 12px;
-  right: 12px;
-  top: 12px;
-  z-index: 5;
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  pointer-events: none;
-}
-
-.compressor-size-badges span {
-  display: inline-flex;
-  gap: 6px;
-  align-items: baseline;
-  max-width: 100%;
-  padding: 7px 10px;
-  color: var(--foreground);
-  background: rgba(8, 11, 9, 0.82);
-  border: 1px solid rgba(181, 255, 81, 0.35);
-  border-radius: 7px;
-}
-
-.compressor-size-badges code,
-.metadata-size-row code {
-  color: var(--primary);
 }
 
 .settings-grid {

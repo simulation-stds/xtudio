@@ -61,8 +61,12 @@ export function useImageTools({ toolCategory, preferredModelDevice, appendLog, r
   const [ditherComparePreview, setDitherComparePreview] = useState(false);
   const [compressorSettings, setCompressorSettings] = useState<ImageCompressorSettings>(defaultImageCompressorSettings);
   const [compressorStatus, setCompressorStatus] = useState("Choose an image to compress.");
-  const [compressorOutputPath, setCompressorOutputPath] = useState("");
-  const [compressorSizeSummary, setCompressorSizeSummary] = useState<CompressorSizeSummary | null>(null);
+  const [compressorPreview, setCompressorPreview] = useState<{
+    key: string;
+    outputPath: string;
+    sizes: CompressorSizeSummary;
+    savedPath?: string;
+  } | null>(null);
   const [isRunningCompressor, setIsRunningCompressor] = useState(false);
   const compressorPreviewRequestRef = useRef(0);
   const [ditherSettings, setDitherSettings] = useState<DitherSettings>(defaultDitherSettings);
@@ -124,14 +128,18 @@ export function useImageTools({ toolCategory, preferredModelDevice, appendLog, r
     imageSrc,
     imageObjectUrl,
     imageName,
+    imageFileName,
     imageDimensions,
     isAnimatedGif,
     chooseInputImage,
+    loadDroppedImage,
     handleImageDrop,
   } = useImageFileInput({
     appendLog,
     resetJobProgress,
     onImageLoaded: (loadedLabel) => {
+      compressorPreviewRequestRef.current++;
+      setIsRunningCompressor(false);
       vosrResultRevision.current++;
       setVosrResult(null);
       setVosrCompareDetail(false);
@@ -143,11 +151,17 @@ export function useImageTools({ toolCategory, preferredModelDevice, appendLog, r
       setPaletteStatus(`Loaded ${loadedLabel}`);
       setCompressorStatus(`Loaded ${loadedLabel}`);
       setFlux2Status("Enter a prompt to generate with Flux.2.");
-      setCompressorOutputPath("");
-      setCompressorSizeSummary(null);
+      setCompressorPreview(null);
       appendLog(`Image ready: ${loadedLabel}`);
     },
   });
+
+  const { compareOriginal: compareCompressor, ...encodingSettings } = compressorSettings;
+  const compressorKey = JSON.stringify([imagePath, encodingSettings]);
+  const activeCompressorPreview = compressorPreview?.key === compressorKey ? compressorPreview : null;
+  const compressorOutputPath = activeCompressorPreview?.outputPath ?? "";
+  const compressorSavedPath = activeCompressorPreview?.savedPath ?? "";
+  const compressorSizeSummary = activeCompressorPreview?.sizes ?? null;
 
   useDitherRenderEffect({
     imageSrc,
@@ -250,21 +264,11 @@ export function useImageTools({ toolCategory, preferredModelDevice, appendLog, r
   }, [flux2AspectRatio, flux2Width]);
 
   useEffect(() => {
-    setCompressorOutputPath("");
-    setCompressorSizeSummary(null);
-    if (imageAction === "compress" && imageName) {
-      setCompressorStatus("Ready to compress.");
-    }
-  }, [
-    compressorSettings.format,
-    compressorSettings.quality,
-    compressorSettings.lossless,
-    compressorSettings.effort,
-    compressorSettings.keepMetadata,
-    compressorSettings.preserveAnimation,
-    imageAction,
-    imageName,
-  ]);
+    compressorPreviewRequestRef.current++;
+    setCompressorPreview(null);
+    setIsRunningCompressor(false);
+    setCompressorStatus(imagePath ? "Ready to compress." : "Choose an image from disk before compressing.");
+  }, [compressorKey, imagePath]);
 
   const {
     updateDitherSettings,
@@ -683,8 +687,8 @@ export function useImageTools({ toolCategory, preferredModelDevice, appendLog, r
     const requestId = compressorPreviewRequestRef.current + 1;
     compressorPreviewRequestRef.current = requestId;
     setIsRunningCompressor(true);
-    if (mode === "manual" || !compressorSettings.compareOriginal) {
-      setCompressorOutputPath("");
+    if (mode === "manual" || !compareCompressor) {
+      setCompressorPreview(null);
     }
     setCompressorStatus(mode === "live" ? "Building live compressor preview." : "Compressing image.");
     if (mode === "manual") {
@@ -696,15 +700,7 @@ export function useImageTools({ toolCategory, preferredModelDevice, appendLog, r
         options: {
           inputPath: imagePath,
           outputName: imageOutputName,
-          format: compressorSettings.format,
-          quality: compressorSettings.quality,
-          lossless: compressorSettings.lossless,
-          effort: compressorSettings.effort,
-          keepMetadata: compressorSettings.keepMetadata,
-          preserveAnimation: compressorSettings.preserveAnimation,
-          reducePalette: compressorSettings.reducePalette,
-          paletteColors: compressorSettings.paletteColors,
-          paletteDither: compressorSettings.paletteDither,
+          ...encodingSettings,
           previewOnly: true,
         },
       });
@@ -712,11 +708,14 @@ export function useImageTools({ toolCategory, preferredModelDevice, appendLog, r
       if (mode === "manual") {
         appendTailLog(appendLog, result.log);
       }
-      setCompressorOutputPath(result.outputPath);
-      setCompressorSizeSummary({
-        before: result.inputSizeLabel,
-        after: result.outputSizeLabel,
-        saved: result.savedLabel,
+      setCompressorPreview({
+        key: compressorKey,
+        outputPath: result.outputPath,
+        sizes: {
+          before: result.inputSizeLabel,
+          after: result.outputSizeLabel,
+          saved: result.savedLabel,
+        },
       });
       setCompressorStatus(`Compressor preview: ${result.outputPath}`);
       if (mode === "manual") {
@@ -746,48 +745,37 @@ export function useImageTools({ toolCategory, preferredModelDevice, appendLog, r
       void runCompressorPreview("live");
     }, 500);
     return () => window.clearTimeout(timer);
-  }, [
-    imageAction,
-    imagePath,
-    isAnimatedGif,
-    compressorSettings.format,
-    compressorSettings.quality,
-    compressorSettings.lossless,
-    compressorSettings.effort,
-    compressorSettings.keepMetadata,
-    compressorSettings.preserveAnimation,
-    compressorSettings.reducePalette,
-    compressorSettings.paletteColors,
-    compressorSettings.paletteDither,
-  ]);
+  }, [imageAction, imagePath, isAnimatedGif, compressorKey]);
 
   async function saveCompressorPreview() {
-    if (!compressorOutputPath) {
+    if (!activeCompressorPreview || isRunningCompressor) {
       setCompressorStatus("Generate a compressor preview before saving.");
       appendLog("Image compressor save needs a preview first.");
       return;
     }
+    const requestId = ++compressorPreviewRequestRef.current;
     setIsRunningCompressor(true);
     resetJobProgress();
     appendLog("Saving image compressor preview...");
     try {
       const result = await invoke<JobResult>("save_image_compress_preview", {
         options: {
-          previewPath: compressorOutputPath,
+          previewPath: activeCompressorPreview.outputPath,
           outputName: imageOutputName,
           format: compressorSettings.format,
         },
       });
       appendLog(result.log);
-      setCompressorOutputPath(result.outputPath);
-      setCompressorStatus(`Compressor output: ${result.outputPath}`);
       appendLog(`Image compressor saved: ${result.outputPath}`);
+      if (requestId !== compressorPreviewRequestRef.current) return;
+      setCompressorPreview({ ...activeCompressorPreview, savedPath: result.outputPath });
+      setCompressorStatus(`Compressor output: ${result.outputPath}`);
     } catch (error) {
       const message = String(error).trim();
-      setCompressorStatus(`Compressor save failed: ${message}`);
+      if (requestId === compressorPreviewRequestRef.current) setCompressorStatus(`Compressor save failed: ${message}`);
       appendLog(`Image compressor save failed: ${message}`);
     } finally {
-      setIsRunningCompressor(false);
+      if (requestId === compressorPreviewRequestRef.current) setIsRunningCompressor(false);
     }
   }
 
@@ -800,6 +788,7 @@ export function useImageTools({ toolCategory, preferredModelDevice, appendLog, r
     imageSrc,
     imageObjectUrl,
     imageName,
+    imageFileName,
     isAnimatedGif,
     imageDimensions,
     imageAction,
@@ -810,6 +799,7 @@ export function useImageTools({ toolCategory, preferredModelDevice, appendLog, r
     compressorSettings,
     compressorStatus,
     compressorOutputPath,
+    compressorSavedPath,
     compressorSizeSummary,
     isRunningCompressor,
     gifFrames,
@@ -867,6 +857,7 @@ export function useImageTools({ toolCategory, preferredModelDevice, appendLog, r
     removeFlux2Reference,
     clearFlux2References,
     chooseInputImage,
+    loadDroppedImage,
     handleImageDrop,
     updateDitherSettings,
     updateDitherWidth,

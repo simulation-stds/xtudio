@@ -2,7 +2,7 @@ import { ColorControl, FormRow, RangeControl, SelectControl, SwitchRow, type Sel
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { defaultDitherSettings, type DitherAlgorithm, type DitherSettings } from "@/lib/app-options";
-import { Crop, Palette, RectangleHorizontal, RectangleVertical, Square, WandSparkles, type LucideIcon } from "lucide-react";
+import { Crop, RectangleHorizontal, RectangleVertical, Square, type LucideIcon } from "lucide-react";
 
 type AspectRatioOption = {
   value: string;
@@ -40,50 +40,54 @@ export function DitherControls({
 }) {
   return (
     <>
-      <div className="panel">
-        <h2>Image</h2>
-        <div className="settings-grid">
-          <FormRow label="Fit mode" help="How the source image is fitted into the output canvas before dithering.">
-            <SelectControl value={ditherSettings.fitMode} onChange={(value) => onUpdateDitherSettings({ fitMode: value as DitherSettings["fitMode"] })} options={[
-              { value: "contain", label: "Contain" },
-              { value: "cover", label: "Cover" },
-              { value: "original", label: "Free" },
-            ]} />
-          </FormRow>
-          <FormRow label="Aspect ratio" help="Locks output height from the width. Original uses the source image aspect ratio.">
-            <div className="ratio-options" role="radiogroup" aria-label="Aspect ratio">
-              {aspectRatios.map((item) => {
-                const AspectIcon = aspectRatioIcons[item.icon] ?? Crop;
-
-                return (
-                  <Button
-                    key={item.value}
-                    type="button"
-                    className={ditherAspectRatio === item.value ? "active" : ""}
-                    onClick={() => onUpdateDitherAspectRatio(item.value)}
-                    aria-label={item.label}
-                    aria-pressed={ditherAspectRatio === item.value}
-                  >
-                    <AspectIcon className="app-icon" />
-                    {item.label}
-                  </Button>
-                );
-              })}
-            </div>
-          </FormRow>
-          <FormRow label="Output width" help="Output PNG width in pixels. If an aspect ratio is selected, height updates automatically.">
-            <Input type="number" min="8" max="4096" value={ditherSettings.outputWidth} onChange={(event) => onUpdateDitherWidth(Number(event.currentTarget.value))} />
-          </FormRow>
-          <p className="settings-note">Height auto: {ditherSettings.outputHeight}px</p>
-        </div>
-      </div>
-
+      <FormRow label="Dither type" help={ditherAlgorithmHelp}>
+        <SelectControl value={ditherSettings.algorithm} onChange={(value) => onUpdateDitherSettings({ algorithm: value as DitherAlgorithm })} options={ditherAlgorithms} />
+      </FormRow>
       <DitherColorModeControls ditherSettings={ditherSettings} onUpdateDitherSettings={onUpdateDitherSettings} />
-      <DitherLookControls
-        ditherSettings={ditherSettings}
-        ditherAlgorithms={ditherAlgorithms}
-        ditherAlgorithmHelp={ditherAlgorithmHelp}
-        onUpdateDitherSettings={onUpdateDitherSettings} />
+      <details className="image-inspector-disclosure">
+        <summary>Advanced</summary>
+        <div className="panel">
+          <h2>Image</h2>
+          <div className="settings-grid">
+            <FormRow label="Fit mode" help="How the source image is fitted into the output canvas before dithering.">
+              <SelectControl value={ditherSettings.fitMode} onChange={(value) => onUpdateDitherSettings({ fitMode: value as DitherSettings["fitMode"] })} options={[
+                { value: "contain", label: "Contain" },
+                { value: "cover", label: "Cover" },
+                { value: "original", label: "Free" },
+              ]} />
+            </FormRow>
+            <FormRow label="Aspect ratio" help="Locks output height from the width. Original uses the source image aspect ratio.">
+              <div className="ratio-options" role="radiogroup" aria-label="Aspect ratio">
+                {aspectRatios.map((item) => {
+                  const AspectIcon = aspectRatioIcons[item.icon] ?? Crop;
+
+                  return (
+                    <Button
+                      key={item.value}
+                      type="button"
+                      className={ditherAspectRatio === item.value ? "active" : ""}
+                      onClick={() => onUpdateDitherAspectRatio(item.value)}
+                      aria-label={item.label}
+                      aria-pressed={ditherAspectRatio === item.value}
+                    >
+                      <AspectIcon className="app-icon" />
+                      {item.label}
+                    </Button>
+                  );
+                })}
+              </div>
+            </FormRow>
+            <FormRow label="Output width" help="Output PNG width in pixels. If an aspect ratio is selected, height updates automatically.">
+              <Input type="number" min="8" max="4096" value={ditherSettings.outputWidth} onChange={(event) => onUpdateDitherWidth(Number(event.currentTarget.value))} />
+            </FormRow>
+            <p className="settings-note">Height auto: {ditherSettings.outputHeight}px</p>
+          </div>
+        </div>
+
+        <DitherLookControls
+          ditherSettings={ditherSettings}
+          onUpdateDitherSettings={onUpdateDitherSettings} />
+      </details>
     </>
   );
 }
@@ -97,20 +101,26 @@ function DitherColorModeControls({
 }) {
   return (
     <>
-      <div className="dither-mode-switch" role="radiogroup" aria-label="Dither color mode">
-        <Button type="button" className={!ditherSettings.usePalette ? "active" : ""} onClick={() => onUpdateDitherSettings({ usePalette: false })} aria-pressed={!ditherSettings.usePalette}>
-          <Palette className="app-icon" />
-          Source Colors
-        </Button>
-        <Button type="button" className={ditherSettings.usePalette ? "active" : ""} onClick={() => onUpdateDitherSettings({ usePalette: true })} aria-pressed={ditherSettings.usePalette}>
-          <WandSparkles className="app-icon" />
-          Palette
-        </Button>
+      <div className="image-color-mode">
+        <span>Color mode</span>
+        <div className="dither-mode-switch" role="group" aria-label="Dither color mode">
+          <Button type="button" className={!ditherSettings.usePalette ? "active" : ""} onClick={() => onUpdateDitherSettings({ usePalette: false })} aria-pressed={!ditherSettings.usePalette}>
+            Source colors
+          </Button>
+          <Button type="button" className={ditherSettings.usePalette ? "active" : ""} onClick={() => onUpdateDitherSettings({ usePalette: true })} aria-pressed={ditherSettings.usePalette}>
+            Palette
+          </Button>
+        </div>
       </div>
 
       {ditherSettings.usePalette && (
-        <div className="panel palette-panel">
-          <h2>Palette</h2>
+        <details className="image-inspector-disclosure image-dither-palette">
+          <summary>
+            <span>Palette</span>
+            {[ditherSettings.shadowColor, ditherSettings.midColor, ditherSettings.highlightColor].map((color, index) => (
+              <span key={index} className="image-dither-palette-swatch" style={{ backgroundColor: color }} aria-hidden="true" />
+            ))}
+          </summary>
           <div className="settings-grid">
             <ColorControl
               label="Shadow"
@@ -135,7 +145,7 @@ function DitherColorModeControls({
               Invert palette
             </SwitchRow>
           </div>
-        </div>
+        </details>
       )}
     </>
   );
@@ -143,13 +153,9 @@ function DitherColorModeControls({
 
 function DitherLookControls({
   ditherSettings,
-  ditherAlgorithms,
-  ditherAlgorithmHelp,
   onUpdateDitherSettings,
 }: {
   ditherSettings: DitherSettings;
-  ditherAlgorithms: SelectOption[];
-  ditherAlgorithmHelp: string;
   onUpdateDitherSettings: (patch: Partial<DitherSettings>) => void;
 }) {
   const isBayer = ditherSettings.algorithm === "bayer";
@@ -169,9 +175,6 @@ function DitherLookControls({
     <div className="panel">
       <h2>Look</h2>
       <div className="settings-grid">
-        <FormRow label="Algorithm" help={ditherAlgorithmHelp}>
-          <SelectControl value={ditherSettings.algorithm} onChange={(value) => onUpdateDitherSettings({ algorithm: value as DitherAlgorithm })} options={ditherAlgorithms} />
-        </FormRow>
         {isBayer && (
           <FormRow label="Bayer size" help="Ordered dithering matrix size. 4x4 is balanced; larger sizes create finer, more regular threshold patterns.">
             <SelectControl value={String(ditherSettings.bayerSize)} onChange={(value) => onUpdateDitherSettings({ bayerSize: Number(value) })} options={[

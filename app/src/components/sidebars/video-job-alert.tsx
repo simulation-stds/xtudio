@@ -1,9 +1,8 @@
 import { useState } from "react";
-import { revealItemInDir } from "@tauri-apps/plugin-opener";
+import { SavedOutputAlert } from "@/components/saved-output-alert";
 import { SidebarAlert } from "@/components/sidebar-alert";
 import { Button } from "@/components/ui/button";
 import type { useVideoJobs } from "@/hooks/use-video-jobs";
-import { fileName } from "@/lib/media-utils";
 
 export function VideoJobAlert({ job, action, step, progress, onCancel, onRetry, retryDisabled }: {
   job: NonNullable<ReturnType<typeof useVideoJobs>["currentJob"]>;
@@ -18,21 +17,7 @@ export function VideoJobAlert({ job, action, step, progress, onCancel, onRetry, 
   const [cancelRequested, setCancelRequested] = useState(false);
 
   if (job.kind === "saved") {
-    const output = job.outputPath;
-    return (
-      <SidebarAlert severity="success" title="Export saved" detail={fileName(output)}
-        actions={<Button type="button" onClick={async () => {
-          setActionError("");
-          try {
-            await revealItemInDir(output);
-          } catch {
-            setActionError("Could not open the output folder.");
-          }
-        }}>Show in folder</Button>}>
-        <p>Your file is available in the output folder.</p>
-        {actionError && <p role="alert">{actionError}</p>}
-      </SidebarAlert>
-    );
+    return <SavedOutputAlert path={job.outputPath} />;
   }
 
   if (job.kind === "running") {

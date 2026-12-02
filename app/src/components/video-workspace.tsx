@@ -111,7 +111,7 @@ export function VideoWorkspace({
         onOpenUpscaleSetup={onOpenUpscaleSetup}
         jobProgress={jobProgress}
         jobStep={jobStep} />
-      <div className="video-workspace-main">
+      <div className="media-workspace-main">
         <VideoSourceBar media={videoMedia}
           canOpenProject={Boolean(transcription.source) && !transcription.busy && !transcription.blocked && !transcription.isGroupingPreview && videoForm.action === "transcribe"}
           onOpenProject={() => void transcription.importProject()} />

@@ -1,0 +1,298 @@
+.image-workspace .media-workspace-main.is-generating {
+  grid-template-rows: minmax(0, 1fr);
+}
+
+.image-workspace .image-preview-stack {
+  gap: var(--app-space-2);
+  padding: var(--app-space-2);
+}
+
+.image-preview {
+  gap: var(--app-space-2);
+}
+
+.image-preview .dither-preview-shell {
+  min-width: 0;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+
+.image-preview .image-compare-wrap {
+  display: grid;
+  place-items: center;
+  container-type: size;
+}
+
+.image-preview .image-compare-preview {
+  width: min(100%, calc(100cqh * var(--compare-aspect)));
+  height: min(100%, calc(100cqw / var(--compare-aspect)));
+  min-height: 0;
+  border: 0;
+  cursor: grab;
+  background: var(--app-canvas);
+}
+
+.image-preview .image-compare-preview:active {
+  cursor: grabbing;
+}
+
+.image-compare-preview .compare-divider:focus-visible { outline: none; }
+
+.image-compare-preview .compare-label {
+  top: var(--app-space-3);
+  bottom: auto;
+  border: 0;
+  border-radius: 0;
+  color: var(--foreground);
+  background: var(--app-preview-overlay);
+  font-size: 12px;
+  line-height: 18px;
+  pointer-events: none;
+}
+
+.image-compare-preview .compare-divider {
+  width: 30px;
+}
+
+.image-compare-preview .compare-divider::before {
+  width: 2px;
+  background: var(--primary);
+}
+
+.image-compare-preview .compare-handle {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  display: grid;
+  width: 30px;
+  height: 30px;
+  place-items: center;
+  transform: translate(-50%, -50%);
+  border: 1px solid var(--app-control-line);
+  background: var(--app-preview-overlay);
+  cursor: ew-resize;
+  pointer-events: auto;
+}
+
+.image-compare-preview .compare-divider:focus-visible .compare-handle {
+  outline: 2px solid var(--ring);
+  outline-offset: -2px;
+}
+
+.image-preview-controls {
+  position: absolute;
+  z-index: 4;
+  inset: auto auto var(--app-space-4) 50%;
+  display: flex;
+  gap: var(--app-space-1);
+  align-items: center;
+  padding: var(--app-space-1) var(--app-space-2);
+  transform: translateX(-50%);
+  border: 1px solid var(--app-control-line);
+  background: var(--app-preview-overlay);
+  backdrop-filter: blur(4px);
+}
+
+.image-preview-controls [data-slot="button"] {
+  height: var(--app-control-height);
+  font-size: 12px;
+}
+
+.image-preview-controls [data-slot="button"]:not(:disabled):hover {
+  background: var(--app-raised);
+}
+
+.image-preview .palette-results-shell {
+  flex: 0 0 auto;
+  max-height: min(42%, 272px);
+  padding: var(--app-space-4);
+  border: 0;
+  border-radius: 0;
+  background: var(--app-canvas);
+}
+
+.image-preview .palette-results {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  align-items: start;
+}
+
+.palette-results > .palette-section:last-child {
+  grid-column: 1 / -1;
+}
+
+.palette-results .swatch-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--app-space-1);
+}
+
+.palette-results .swatch-card,
+.palette-results .gradient-card {
+  gap: var(--app-space-2);
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+
+.palette-results .swatch-card {
+  grid-template-columns: 24px minmax(0, 1fr);
+  align-items: center;
+}
+
+.palette-results .swatch-card > span {
+  min-height: 24px;
+  border: 0;
+  border-radius: 0;
+}
+
+.palette-results .gradient-list {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+.palette-results .gradient-card > span:first-child {
+  min-height: 20px;
+  border: 0;
+  border-radius: 0;
+}
+
+.gradient-name,
+.image-preview-note {
+  color: var(--muted-foreground);
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.image-preview-error { color: var(--destructive); overflow-wrap: anywhere; }
+
+.image-color-mode,
+.image-palette-settings {
+  display: grid;
+  gap: var(--app-space-3);
+}
+
+.image-color-mode > span {
+  font-size: 14px;
+  line-height: 20px;
+}
+
+.image-color-mode .dither-mode-switch {
+  gap: 0;
+  padding: 1px;
+  border-radius: 0;
+}
+
+.image-color-mode .dither-mode-switch button {
+  min-height: var(--app-control-height);
+  border-color: transparent;
+  border-radius: 0;
+  color: var(--muted-foreground);
+  background: var(--app-toolbar);
+}
+
+.image-color-mode .dither-mode-switch button.active {
+  color: var(--foreground);
+  background: var(--app-selected);
+}
+
+.image-dither-palette summary > span:first-child { margin-right: var(--app-space-2); }
+
+.image-dither-palette-swatch {
+  display: inline-block;
+  width: 16px;
+  height: 16px;
+  margin-right: var(--app-space-1);
+  vertical-align: middle;
+}
+
+.image-workspace .workspace-inspector .switch-row {
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+
+.image-workspace .workspace-inspector .switch-row [data-slot="switch"] {
+  order: 1;
+}
+
+.image-workspace .workspace-inspector-settings {
+  scrollbar-gutter: auto;
+  scrollbar-width: thin;
+}
+
+.image-inspector-disclosure {
+  font-size: 12px;
+  color: var(--muted-foreground);
+}
+
+.image-inspector-disclosure summary {
+  padding-block: var(--app-space-2);
+  cursor: pointer;
+}
+
+.image-inspector-disclosure[open] > :not(summary) {
+  margin-bottom: var(--app-space-2);
+}
+
+.image-compressor-settings,
+.image-compression-actions,
+.image-compression-summary {
+  display: grid;
+  gap: var(--app-space-3);
+  width: 100%;
+}
+
+.image-compression-summary {
+  gap: var(--app-space-1);
+  padding-top: var(--app-space-3);
+  border-top: 1px solid var(--border);
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.image-compression-summary > div {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: var(--app-space-2);
+}
+
+.image-compression-summary dt { color: var(--muted-foreground); }
+.image-compression-summary dd { margin: 0; font-family: var(--app-mono-font); text-align: end; }
+.image-compression-summary dd[data-savings="true"] { color: var(--primary); }
+
+.image-format-options,
+.image-palette-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.image-format-options legend {
+  margin-bottom: var(--app-space-2);
+  color: var(--muted-foreground);
+  font-size: 12px;
+}
+
+.image-palette-actions {
+  width: 100%;
+  justify-content: end;
+}
+
+.image-format-options [data-slot="button"],
+.image-palette-actions [data-slot="button"] {
+  min-height: var(--app-control-height);
+}
+
+.image-palette-actions .primary,
+.image-workspace .workspace-inspector-actions > .primary,
+.image-compression-actions .primary {
+  width: auto;
+  border-color: transparent;
+  background: var(--primary);
+  color: var(--primary-foreground);
+}
+
+.image-workspace .workspace-inspector-actions > .primary {
+  flex: 0 0 auto;
+}

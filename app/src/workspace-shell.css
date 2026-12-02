@@ -493,3 +493,125 @@
   line-height: 18px;
   overflow-wrap: anywhere;
 }
+
+.media-workspace-main {
+  display: grid;
+  min-width: 0;
+  min-height: 0;
+  grid-template-rows: 56px minmax(0, 1fr);
+  background: var(--app-media);
+}
+
+.media-source-bar,
+.media-source-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--app-space-3);
+}
+
+.media-source-bar {
+  justify-content: space-between;
+  padding-inline: 24px;
+  background: var(--app-toolbar);
+}
+
+.media-source-bar[data-dragging="true"] {
+  outline: 1px solid var(--primary);
+  outline-offset: -1px;
+}
+
+.media-source-identity {
+  display: grid;
+  min-width: 0;
+}
+
+.media-source-identity > * {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.media-source-identity strong {
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 20px;
+}
+
+.media-source-identity span {
+  color: var(--muted-foreground);
+  font-family: var(--app-mono-font);
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.media-source-actions [data-slot="button"] {
+  height: var(--app-control-height);
+  padding-inline: var(--app-control-inset);
+  font-size: 14px;
+}
+
+.media-source-actions [data-variant="outline"] {
+  min-width: 136px;
+  border-color: var(--app-control-line);
+  background: var(--app-raised);
+}
+
+.media-source-actions [data-variant="outline"]:hover {
+  background: var(--app-selected);
+}
+
+.workspace-inspector .range-control-value {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: var(--app-space-3);
+}
+
+.workspace-inspector .range-control-value code {
+  min-width: 4ch;
+  text-align: end;
+  font-size: 12px;
+}
+
+.workspace-inspector .range-control input[type="range"] {
+  width: 100%;
+  min-width: 0;
+  height: 24px;
+  appearance: none;
+  background: transparent;
+  cursor: pointer;
+  --range-track: linear-gradient(to right, var(--primary) var(--range-progress), var(--app-control-line) var(--range-progress));
+}
+
+.workspace-inspector .range-control input[type="range"]::-webkit-slider-runnable-track {
+  height: 2px;
+  background: var(--range-track);
+}
+
+.workspace-inspector .range-control input[type="range"]::-moz-range-track {
+  height: 2px;
+  background: var(--range-track);
+}
+
+.workspace-inspector .range-control input[type="range"]::-webkit-slider-thumb {
+  width: 12px;
+  height: 12px;
+  margin-top: -5px;
+  border: 0;
+  border-radius: 0;
+  appearance: none;
+  background: var(--primary);
+}
+
+.workspace-inspector .range-control input[type="range"]::-moz-range-thumb {
+  width: 12px;
+  height: 12px;
+  border: 0;
+  border-radius: 0;
+  background: var(--primary);
+}
+
+.workspace-inspector .range-control input[type="range"]:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: -2px;
+}

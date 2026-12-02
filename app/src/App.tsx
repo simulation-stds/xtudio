@@ -28,6 +28,7 @@ import "@fontsource/roboto-mono/latin-400.css";
 import "./App.css";
 import "./workspace-shell.css";
 import "./video-workspace.css";
+import "./image-workspace.css";
 import { useTranscription } from "@/hooks/use-transcription";
 import { actionTools } from "@/lib/tool-loading";
 

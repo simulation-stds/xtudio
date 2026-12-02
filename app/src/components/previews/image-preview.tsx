@@ -1,11 +1,11 @@
 import { useEffect, useRef, useState, type CSSProperties, type Dispatch, type PointerEvent, type RefObject, type SetStateAction, type WheelEvent } from "react";
 import { SecondaryButton } from "@/components/app-controls";
+import { Button } from "@/components/ui/button";
 import { ImageComparePreview } from "@/components/previews/image-compare-preview";
 import { PaletteSection } from "@/components/palette-section";
 import type { PaletteResult } from "@/lib/app-options";
 import type { DitherViewport } from "@/lib/dither";
 import type { AnimatedImageFrame } from "@/hooks/use-image-render-effects";
-import type { CompressorSizeSummary } from "@/hooks/use-image-tools";
 import { localAssetSrc } from "@/lib/media-utils";
 import type { ColorFormat } from "@/lib/palette";
 import { ZoomIn, ZoomOut } from "lucide-react";
@@ -20,7 +20,7 @@ type ImagePreviewProps = {
   ditherComparePreview: boolean;
   compressorComparePreview: boolean;
   compressorOutputPath: string;
-  compressorSizeSummary: CompressorSizeSummary | null;
+  onToggleDitherCompare: () => void;
   ditherViewport: DitherViewport;
   onSetDitherViewport: Dispatch<SetStateAction<DitherViewport>>;
   vosrOutputPath: string;
@@ -47,7 +47,7 @@ export function ImagePreview({
   ditherComparePreview,
   compressorComparePreview,
   compressorOutputPath,
-  compressorSizeSummary,
+  onToggleDitherCompare,
   ditherViewport,
   onSetDitherViewport,
   vosrOutputPath,
@@ -80,6 +80,9 @@ export function ImagePreview({
   const currentDitherGifFrame = ditherGifFrames[gifFrameIndex % Math.max(1, ditherGifFrames.length)];
   const currentSourceGifFrame = gifFrames[gifFrameIndex % Math.max(1, gifFrames.length)];
   const compressorInputSrc = gifFrames[0]?.dataUrl || imageSrc;
+  const canCompareDither = isDitherReady && (isAnimatedDither
+    ? Boolean(currentSourceGifFrame && currentDitherGifFrame)
+    : Boolean(ditherOriginalDataUrl && ditherDataUrl));
 
   useEffect(() => {
     if (isAnimatedDither || imageAction !== "dither" || !isDitherReady || !ditherCanvasRef.current) {
@@ -252,20 +255,23 @@ export function ImagePreview({
   }
 
   return (
-    <section className="preview">
+    <section className="preview image-preview">
       {imageAction === "dither" && (
         <>
           <div
             ref={ditherShellRef}
             className={`dither-preview-shell ${isOriginalSizeDither ? "is-original-size" : ""} ${ditherComparePreview && isDitherReady ? "is-compare" : ""} ${isDitherPanning ? "is-panning" : ""}`}
           >
-            {!isDitherReady && <div className="empty-state"><strong>Ready for an image</strong><p>Choose an image to render ordered dithering.</p></div>}
+            {!isDitherReady && (imageSrc
+              ? <img className="ai-preview-image" src={imageSrc} alt="Original image preview" />
+              : <p className="image-preview-note">Choose an image to start.</p>)}
             {ditherComparePreview && isAnimatedDither && currentSourceGifFrame && currentDitherGifFrame && (
               <ImageComparePreview
                 beforeSrc={currentSourceGifFrame.dataUrl}
                 afterSrc={currentDitherGifFrame.dataUrl}
                 beforeLabel="Original"
-                afterLabel="Dither"
+                afterLabel="Dither result"
+                onExitCompare={onToggleDitherCompare}
                 className="dither-inline-compare" />
             )}
             {ditherComparePreview && !isAnimatedDither && isDitherReady && ditherOriginalDataUrl && ditherDataUrl && (
@@ -273,7 +279,8 @@ export function ImagePreview({
                 beforeSrc={ditherOriginalDataUrl}
                 afterSrc={ditherDataUrl}
                 beforeLabel="Original"
-                afterLabel="Dither"
+                afterLabel="Dither result"
+                onExitCompare={onToggleDitherCompare}
                 className="dither-inline-compare" />
             )}
             {!ditherComparePreview && isAnimatedDither && currentDitherGifFrame && (
@@ -289,7 +296,7 @@ export function ImagePreview({
               onPointerUp={stopDitherPan}
               onPointerCancel={stopDitherPan} />
             {isOriginalSizeDither && !ditherComparePreview && isDitherReady && (
-              <div className="dither-floating-controls">
+              <div className="image-preview-controls" role="group" aria-label="Preview controls">
                 <SecondaryButton type="button" title="Zoom out" onClick={() => updateDitherZoom(ditherViewport.zoom - 0.25)}>
                   <ZoomOut className="app-icon" />
                 </SecondaryButton>
@@ -299,6 +306,12 @@ export function ImagePreview({
                 <SecondaryButton type="button" title="Zoom in" onClick={() => updateDitherZoom(ditherViewport.zoom + 0.25)}>
                   <ZoomIn className="app-icon" />
                 </SecondaryButton>
+                <Button type="button" variant="ghost" disabled={!canCompareDither} onClick={onToggleDitherCompare}>Compare original</Button>
+              </div>
+            )}
+            {!isOriginalSizeDither && !ditherComparePreview && isDitherReady && (
+              <div className="image-preview-controls" role="group" aria-label="Preview controls">
+                <Button type="button" variant="ghost" disabled={!canCompareDither} onClick={onToggleDitherCompare}>Compare original</Button>
               </div>
             )}
           </div>
@@ -310,28 +323,29 @@ export function ImagePreview({
         <>
           <canvas ref={paletteCanvasRef} className="source-canvas" />
           <canvas ref={paletteSourceCanvasRef} className="source-canvas" />
-          <div className="palette-results-shell">
-            {!paletteResult ? (
-              <div className="empty-state"><strong>Ready for an image</strong><p>Choose an image to extract brand-ready colors.</p></div>
-            ) : (
+          <div className="dither-preview-shell">
+            {imageSrc ? <img className="ai-preview-image" src={imageSrc} alt="Source image preview" />
+              : <p className="image-preview-note">Choose an image to extract colors.</p>}
+          </div>
+          {paletteResult && (
+            <section className="palette-results-shell" aria-label="Extracted palette">
               <div className="palette-results">
                 <PaletteSection title="Primary" colors={paletteResult.primary} format={paletteColorFormat} />
                 <PaletteSection title="Secondary" colors={paletteResult.secondary} format={paletteColorFormat} />
                 <PaletteSection title="Tertiary" colors={paletteResult.tertiary} format={paletteColorFormat} />
                 <div className="palette-section">
-                  <h3>Gradients</h3>
                   <div className="gradient-list">
                     {paletteResult.gradients.map((gradient) => (
                       <div className="gradient-card" key={gradient.name}>
                         <span style={{ background: `linear-gradient(135deg, ${gradient.colors[0].hex}, ${gradient.colors[1].hex})` }} />
-                        <code>{gradient.name}</code>
+                        <span className="gradient-name">{gradient.name}</span>
                       </div>
                     ))}
                   </div>
                 </div>
               </div>
-            )}
-          </div>
+            </section>
+          )}
         </>
       )}
 
@@ -348,13 +362,6 @@ export function ImagePreview({
               className="dither-inline-compare" />
           ) : (
             <img className="ai-preview-image" src={compressorSrc || compressorInputSrc} alt={compressorSrc ? "Compressed image preview" : "Source image preview"} />
-          )}
-          {compressorSizeSummary && (
-            <div className="compressor-size-badges" aria-label="Compression disk size">
-              <span>Before <code>{compressorSizeSummary.before}</code></span>
-              <span>After <code>{compressorSizeSummary.after}</code></span>
-              <span>{compressorSizeSummary.saved}</span>
-            </div>
           )}
         </div>
       )}

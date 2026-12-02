@@ -1,18 +1,19 @@
 import { WorkspaceInspector } from "@/components/workspace-inspector";
+import { SavedOutputAlert } from "@/components/saved-output-alert";
 import { workspaceTool } from "@/lib/workspace-tools";
 import type { ReactNode, DragEvent } from "react";
-import { FieldLabel, FormRow, PrimaryButton, RangeControl, SecondaryButton, SelectControl, SwitchRow, type SelectOption } from "@/components/app-controls";
+import { FormRow, PrimaryButton, RangeControl, SecondaryButton, SelectControl, SwitchRow, type SelectOption } from "@/components/app-controls";
 import { GenerativeSizeControls, type GenerativeReferenceItem } from "@/components/generative-controls";
 import { DitherControls } from "@/components/sidebars/dither-controls";
-import { ImageDropZone } from "@/components/sidebars/image-sidebar-sections";
+import { ImageReferenceDropZone } from "@/components/sidebars/image-sidebar-sections";
 import { PaletteControls } from "@/components/sidebars/palette-controls";
 import type { RealEsrganDevice } from "@/hooks/use-tool-state";
 import type { CompressorSizeSummary } from "@/hooks/use-image-tools";
 import type { DitherSettings, ImageCompressorSettings, PaletteSettings } from "@/lib/app-options";
-import type { ImageDimensions } from "@/hooks/use-image-file-input";
 import type { GenerativeAspectOrientation } from "@/lib/generative-sizing";
 import { modelDeviceOptions } from "@/lib/model-devices";
 import { Input } from "@/components/ui/input";
+import { Button } from "@/components/ui/button";
 
 type AspectRatioOption = {
   value: string;
@@ -22,20 +23,15 @@ type AspectRatioOption = {
 
 type ImageSidebarProps = {
   vosrControls: ReactNode;
-  vosrBusy: boolean;
-  imageSrc: string;
-  imageName: string;
   imagePath: string;
-  imageObjectUrl: string;
-  imageDimensions: ImageDimensions | null;
   isAnimatedGif: boolean;
   imageAction: string;
   imageOutputName: string;
   imageMeta: string;
-  ditherComparePreview: boolean;
   compressorSettings: ImageCompressorSettings;
   compressorStatus: string;
   compressorOutputPath: string;
+  compressorSavedPath: string;
   compressorSizeSummary: CompressorSizeSummary | null;
   isRunningCompressor: boolean;
   isDitherReady: boolean;
@@ -63,7 +59,6 @@ type ImageSidebarProps = {
   onDrop: (event: DragEvent<HTMLElement>) => void;
   onChooseInputImage: () => void;
   onSetImageOutputName: (value: string) => void;
-  onSetDitherComparePreview: (checked: boolean) => void;
   onUpdateCompressorSettings: (patch: Partial<ImageCompressorSettings>) => void;
   onUpdateDitherSettings: (patch: Partial<DitherSettings>) => void;
   onUpdateDitherWidth: (width: number) => void;
@@ -88,20 +83,15 @@ type ImageSidebarProps = {
 
 export function ImageSidebar({
   vosrControls,
-  vosrBusy,
-  imageSrc,
-  imageName,
   imagePath,
-  imageObjectUrl,
-  imageDimensions,
   isAnimatedGif,
   imageAction,
   imageOutputName,
   imageMeta,
-  ditherComparePreview,
   compressorSettings,
   compressorStatus,
   compressorOutputPath,
+  compressorSavedPath,
   compressorSizeSummary,
   isRunningCompressor,
   isDitherReady,
@@ -129,7 +119,6 @@ export function ImageSidebar({
   onDrop,
   onChooseInputImage,
   onSetImageOutputName,
-  onSetDitherComparePreview,
   onUpdateCompressorSettings,
   onUpdateDitherSettings,
   onUpdateDitherWidth,
@@ -152,76 +141,57 @@ export function ImageSidebar({
   onRemoveFlux2Reference,
 }: ImageSidebarProps) {
   const selectedTool = workspaceTool("image", imageAction);
+  const savedPercent = compressorSizeSummary?.saved.match(/\(([\d.]+)%\)$/)?.[1];
   return (
-    <WorkspaceInspector title={selectedTool?.label ?? "Image"} description={selectedTool?.description}
+    <WorkspaceInspector title={imageAction === "dither" ? "Dither" : selectedTool?.label ?? "Image"} description={selectedTool?.description}
+      status={imageAction === "compress" && compressorSavedPath && <SavedOutputAlert key={compressorSavedPath} path={compressorSavedPath} />}
       actions={["dither", "palette", "compress"].includes(imageAction) && (
         <>
-        {imageAction === "dither" && (
-          <PrimaryButton type="button" disabled={!isDitherReady} onClick={onDownloadDitherPng}>
-            Save dithered image
-          </PrimaryButton>
-        )}
-        {imageAction === "palette" && (
-          <div className="settings-grid">
-            <SecondaryButton type="button" disabled={!hasPaletteResult} onClick={onCopyPaletteCss}>
-              Copy CSS
-            </SecondaryButton>
-            <SecondaryButton type="button" disabled={!hasPaletteResult} onClick={onDownloadPaletteCss}>
-              Save CSS
-            </SecondaryButton>
-            <PrimaryButton type="button" disabled={!hasPaletteResult} onClick={onDownloadPaletteSheet}>
-              Save Sheet
-            </PrimaryButton>
-          </div>
-        )}
-        {imageAction === "compress" && (
-          <PrimaryButton type="button" disabled={!compressorOutputPath || isRunningCompressor} onClick={onSaveCompressorPreview}>
-            Save compressed image
-          </PrimaryButton>
-        )}
-        </>
-      )}>
-      <ImageDropZone
-        imageSrc={imageSrc}
-        imageName={imageName}
-        imagePath={imagePath}
-        imageObjectUrl={imageObjectUrl}
-        isGenerative={imageAction === "flux2"}
-        disabled={vosrBusy || (imageAction === "flux2" && isRunningFlux2)}
-        references={flux2References}
-        onDrop={onDrop}
-        onChooseInputImage={onChooseInputImage}
-        onRemoveReference={onRemoveFlux2Reference} />
-
-      {(imageAction === "dither" || imageAction === "compress") && (
-        <section className="panel">
-          <h2>Preview</h2>
           {imageAction === "dither" && (
-            <SwitchRow
-              checked={ditherComparePreview}
-              onCheckedChange={onSetDitherComparePreview}
-              help="Compare the original image against the current dither preview with a split view."
-            >
-              Compare original
-            </SwitchRow>
+            <PrimaryButton type="button" disabled={!isDitherReady} onClick={onDownloadDitherPng}>
+              Save dithered image
+            </PrimaryButton>
+          )}
+          {imageAction === "palette" && (
+            <div className="image-palette-actions">
+              <SecondaryButton type="button" disabled={!hasPaletteResult} onClick={onCopyPaletteCss}>
+                Copy CSS
+              </SecondaryButton>
+              <SecondaryButton type="button" disabled={!hasPaletteResult} onClick={onDownloadPaletteCss}>
+                Save CSS
+              </SecondaryButton>
+              <PrimaryButton type="button" disabled={!hasPaletteResult} onClick={onDownloadPaletteSheet}>
+                Save Sheet
+              </PrimaryButton>
+            </div>
           )}
           {imageAction === "compress" && (
-            <>
-              <SwitchRow
-                checked={compressorSettings.compareOriginal}
-                onCheckedChange={(checked) => onUpdateCompressorSettings({ compareOriginal: checked })}
-                help="Compare the original image against the compressed output with a split view."
-              >
-                Compare original
-              </SwitchRow>
-              {isAnimatedGif && (
-                <SecondaryButton type="button" disabled={!imagePath || isRunningCompressor} onClick={onPreviewCompressor}>
-                  Preview
-                </SecondaryButton>
+            <div className="image-compression-actions">
+              {compressorSizeSummary && (
+                <dl className="image-compression-summary" aria-label="Compression file sizes">
+                  <div><dt>Original</dt><dd>{compressorSizeSummary.before}</dd></div>
+                  <div><dt>Compressed</dt><dd>{compressorSizeSummary.after}</dd></div>
+                  <div><dt>Savings</dt><dd data-savings={savedPercent !== undefined}>
+                    {savedPercent === undefined ? compressorSizeSummary.saved : `${Number(savedPercent)}% smaller`}
+                  </dd></div>
+                </dl>
               )}
-            </>
+              {isRunningCompressor && <p className="image-preview-note" role="status">{compressorStatus}</p>}
+              {!isRunningCompressor && compressorStatus.includes("failed:") && <p className="image-preview-note image-preview-error" role="alert">{compressorStatus}</p>}
+              {isAnimatedGif && (
+                <SecondaryButton type="button" disabled={!imagePath || isRunningCompressor} onClick={onPreviewCompressor}>Preview</SecondaryButton>
+              )}
+              <PrimaryButton type="button" disabled={!compressorOutputPath || isRunningCompressor} onClick={onSaveCompressorPreview}>
+                Save compressed image
+              </PrimaryButton>
+            </div>
           )}
-        </section>
+        </>
+      )}>
+      {imageAction === "flux2" && (
+        <ImageReferenceDropZone disabled={isRunningFlux2}
+          references={flux2References} onDrop={onDrop} onChooseInputImage={onChooseInputImage}
+          onRemoveReference={onRemoveFlux2Reference} />
       )}
 
       {imageAction === "dither" && (
@@ -295,40 +265,14 @@ export function ImageSidebar({
         </section>
       )}
 
-      <section className="panel">
-        <h2>Output</h2>
+      <details className="image-inspector-disclosure">
+        <summary>Output name</summary>
         <FormRow label="Name" help="Image outputs are saved in the Image folder inside the general output folder.">
           <Input value={imageOutputName} onChange={(event) => onSetImageOutputName(event.currentTarget.value)} />
         </FormRow>
-
-      </section>
-
-      <section className="panel">
-        <h2>Metadata</h2>
-        {imagePath || imageObjectUrl || imageAction === "flux2" ? (
-          <>
-            {imageAction !== "flux2" && (
-              <>
-                <p><FieldLabel help="Original image dimensions detected from the loaded file.">Source</FieldLabel> {imageDimensions ? `${imageDimensions.width}x${imageDimensions.height}` : "Detecting..."}</p>
-                <p><FieldLabel help="Current preview or sampling metadata for the selected image tool.">Preview</FieldLabel> <MetadataValue value={imageMeta || "Pending"} /></p>
-              </>
-            )}
-            {imageAction === "compress" && (
-              <>
-                <p><FieldLabel help="Latest compressor output status.">Compressor</FieldLabel> <MetadataValue value={compressorStatus} /></p>
-                {compressorSizeSummary && (
-                  <p><FieldLabel help="Source size, preview output size, and estimated savings.">Disk</FieldLabel> <span className="metadata-size-row"><code>{compressorSizeSummary.before}</code><span>to</span><code>{compressorSizeSummary.after}</code><span>{compressorSizeSummary.saved}</span></span></p>
-                )}
-              </>
-            )}
-            {imageAction === "flux2" && (
-              <p><FieldLabel help="Latest Flux.2 generation status.">Flux.2</FieldLabel> <MetadataValue value={flux2Status} /></p>
-            )}
-          </>
-        ) : (
-          <p>No image loaded</p>
-        )}
-      </section>
+      </details>
+      {imageAction === "flux2" && <p className="image-preview-note">{flux2Status}</p>}
+      {imageAction === "dither" && imageMeta && <p className="image-preview-note"><code>{imageMeta}</code></p>}
     </WorkspaceInspector>
   );
 }
@@ -351,21 +295,22 @@ function ImageCompressorControls({
         { value: "apng", label: "APNG" },
       ]
     : [
-        { value: "png", label: "PNG" },
-        { value: "jpg", label: "JPEG" },
         { value: "webp", label: "WebP" },
+        { value: "jpg", label: "JPEG" },
+        { value: "png", label: "PNG" },
         { value: "avif", label: "AVIF" },
       ];
 
   return (
-    <section className="panel">
-      <h2>Setup</h2>
-      <FormRow label="Format" help="Choose the compressed output format. Animated GIF input can be preserved for GIF, WebP, and APNG outputs.">
-        <SelectControl
-          value={settings.format}
-          onChange={(value) => onUpdate({ format: value as ImageCompressorSettings["format"] })}
-          options={formatOptions} />
-      </FormRow>
+    <section className="image-compressor-settings">
+      <fieldset className="image-format-options">
+        <legend>Format</legend>
+        {formatOptions.map(option => (
+          <Button key={option.value} type="button" data-selected={settings.format === option.value}
+            variant={settings.format === option.value ? "default" : "outline"} aria-pressed={settings.format === option.value}
+            onClick={() => onUpdate({ format: option.value as ImageCompressorSettings["format"] })}>{option.label}</Button>
+        ))}
+      </fieldset>
       {lossy && !settings.lossless && (
         <RangeControl
           label="Quality"
@@ -377,53 +322,54 @@ function ImageCompressorControls({
           displayValue={`${settings.quality}%`}
           onChange={(value) => onUpdate({ quality: Number(value) })} />
       )}
+      <SwitchRow checked={settings.compareOriginal} onCheckedChange={checked => onUpdate({ compareOriginal: checked })}>
+        Compare original
+      </SwitchRow>
       {canLossless && (
         <SwitchRow checked={settings.lossless} onCheckedChange={(checked) => onUpdate({ lossless: checked })} help="Lossless keeps exact pixels where supported, usually with larger files.">
-          Lossless
+          {settings.format === "webp" ? "Lossless WebP" : "Lossless AVIF"}
         </SwitchRow>
       )}
-      <SwitchRow checked={settings.reducePalette} onCheckedChange={(checked) => onUpdate({ reducePalette: checked })} help="Reduce color count before encoding. This can make PNG, GIF, APNG, and lossless WebP much smaller.">
-        Reduce palette
-      </SwitchRow>
-      {settings.reducePalette && (
-        <>
-          <RangeControl
-            label="Palette colors"
-            help="Maximum number of colors kept before compression."
-            min="2"
-            max="256"
-            step="1"
-            value={settings.paletteColors}
-            displayValue={`${settings.paletteColors}`}
-            onChange={(value) => onUpdate({ paletteColors: Number(value) })} />
-          <SwitchRow checked={settings.paletteDither} onCheckedChange={(checked) => onUpdate({ paletteDither: checked })} help="Dither color reduction to hide banding. Turning it off can compress flatter graphics better.">
-            Palette dithering
+      <details className="image-inspector-disclosure">
+        <summary>Advanced</summary>
+        <SwitchRow checked={settings.reducePalette} onCheckedChange={(checked) => onUpdate({ reducePalette: checked })} help="Reduce color count before encoding. This can make PNG, GIF, APNG, and lossless WebP much smaller.">
+          Reduce palette
+        </SwitchRow>
+        {settings.reducePalette && (
+          <>
+            <RangeControl
+              label="Palette colors"
+              help="Maximum number of colors kept before compression."
+              min="2"
+              max="256"
+              step="1"
+              value={settings.paletteColors}
+              displayValue={`${settings.paletteColors}`}
+              onChange={(value) => onUpdate({ paletteColors: Number(value) })} />
+            <SwitchRow checked={settings.paletteDither} onCheckedChange={(checked) => onUpdate({ paletteDither: checked })} help="Dither color reduction to hide banding. Turning it off can compress flatter graphics better.">
+              Palette dithering
+            </SwitchRow>
+          </>
+        )}
+        <FormRow label="Effort" help="Higher effort can make smaller files but takes longer.">
+          <SelectControl
+            value={settings.effort}
+            onChange={(value) => onUpdate({ effort: value as ImageCompressorSettings["effort"] })}
+            options={[
+              { value: "fast", label: "Fast" },
+              { value: "balanced", label: "Balanced" },
+              { value: "smallest", label: "Smallest" },
+            ]} />
+        </FormRow>
+        <SwitchRow checked={settings.keepMetadata} onCheckedChange={(checked) => onUpdate({ keepMetadata: checked })} help="Keep metadata when the selected codec supports it. Stripping metadata usually makes files smaller.">
+          Keep metadata
+        </SwitchRow>
+        {isAnimatedGif && (
+          <SwitchRow checked={settings.preserveAnimation} onCheckedChange={(checked) => onUpdate({ preserveAnimation: checked })} help="When enabled, animated GIF inputs stay animated for GIF, WebP, or APNG outputs.">
+            Preserve animation
           </SwitchRow>
-        </>
-      )}
-      <FormRow label="Effort" help="Higher effort can make smaller files but takes longer.">
-        <SelectControl
-          value={settings.effort}
-          onChange={(value) => onUpdate({ effort: value as ImageCompressorSettings["effort"] })}
-          options={[
-            { value: "fast", label: "Fast" },
-            { value: "balanced", label: "Balanced" },
-            { value: "smallest", label: "Smallest" },
-          ]} />
-      </FormRow>
-      <SwitchRow checked={settings.keepMetadata} onCheckedChange={(checked) => onUpdate({ keepMetadata: checked })} help="Keep metadata when the selected codec supports it. Stripping metadata usually makes files smaller.">
-        Keep metadata
-      </SwitchRow>
-      {isAnimatedGif && (
-        <SwitchRow checked={settings.preserveAnimation} onCheckedChange={(checked) => onUpdate({ preserveAnimation: checked })} help="When enabled, animated GIF inputs stay animated for GIF, WebP, or APNG outputs.">
-          Preserve animation
-        </SwitchRow>
-      )}
+        )}
+      </details>
     </section>
   );
-}
-
-function MetadataValue({ value }: { value: string }) {
-  const looksLikePath = /(^[a-zA-Z]:[\\/])|([\\/][^\\/]+[\\/])/.test(value);
-  return <span className={looksLikePath ? "metadata-value file-path-text" : "metadata-value"}>{value}</span>;
 }

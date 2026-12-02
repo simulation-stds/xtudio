@@ -1,7 +1,7 @@
 import { useContext } from "react";
 import { ToolCheckContext } from "@/components/settings/tool-check-context";
 import type { ToolKey } from "@/hooks/use-tool-state";
-import type { ComponentProps, ReactNode } from "react";
+import type { ComponentProps, CSSProperties, ReactNode } from "react";
 import { AccordionContent, AccordionItem, AccordionTrigger } from "@/components/ui/accordion";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -121,19 +121,22 @@ export function RangeControl({
   displayValue?: ReactNode;
   onChange: (value: string) => void;
 }) {
+  const progress = (Number(value) - Number(min)) / (Number(max) - Number(min)) * 100;
   return (
     <label className="range-control">
-      <FieldLabel help={help}>
-        {label}
-        {displayValue !== undefined && <span>{displayValue}</span>}
-      </FieldLabel>
-      <input
-        type="range"
-        min={min}
-        max={max}
-        step={step}
-        value={value}
-        onChange={(event) => onChange(event.currentTarget.value)} />
+      <FieldLabel help={help}>{label}</FieldLabel>
+      <span className="range-control-value">
+        <input
+          type="range"
+          min={min}
+          max={max}
+          step={step}
+          value={value}
+          aria-valuetext={typeof displayValue === "string" ? displayValue : undefined}
+          style={{ "--range-progress": `${Math.max(0, Math.min(100, progress))}%` } as CSSProperties}
+          onChange={(event) => onChange(event.currentTarget.value)} />
+        {displayValue !== undefined && <code aria-hidden="true">{displayValue}</code>}
+      </span>
     </label>
   );
 }

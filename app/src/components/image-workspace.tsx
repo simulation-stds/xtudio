@@ -9,6 +9,10 @@ import type { useImageTools } from "@/hooks/use-image-tools";
 import type { RealEsrganDevice, VosrDevice } from "@/hooks/use-tool-state";
 import type { aspectRatios, ditherAlgorithms } from "@/lib/app-options";
 import { estimateImageEta } from "@/lib/eta";
+import { MediaSourceBar } from "@/components/previews/media-source-bar";
+import { SecondaryButton } from "@/components/app-controls";
+import { useNativeMediaDrop } from "@/hooks/use-native-media-drop";
+import { FolderOpen, Upload } from "lucide-react";
 
 type ImageWorkspaceProps = {
   imageTools: ReturnType<typeof useImageTools>;
@@ -47,26 +51,32 @@ export function ImageWorkspace({
     imageAction: imageTools.imageAction,
     dimensions: imageTools.imageDimensions,
   });
+  const isGenerating = imageTools.imageAction === "flux2";
+  const sourceFormat = /\.([a-z0-9]+)$/i.exec(imageTools.imageFileName)?.[1]?.toUpperCase();
+  const hasSource = Boolean(imageTools.imageSrc);
+  const sourceDetails = hasSource
+    ? [
+      imageTools.imageDimensions && `${imageTools.imageDimensions.width} × ${imageTools.imageDimensions.height}`,
+      sourceFormat,
+    ].filter(Boolean).join(" · ")
+    : "Drop an image here or browse for a file.";
+  const sourceLocked = imageTools.isRunningVosr || imageTools.isEnhancingVosr || imageTools.isDetectingSkin;
+  const { dropTarget, dragging } = useNativeMediaDrop(imageTools.loadDroppedImage, sourceLocked || isGenerating);
 
   return (
-    <section className="workspace">
+    <section className="workspace image-workspace">
       <ImageSidebar
         vosrControls={<VosrControls tools={imageTools} ready={vosrReady} setupMessage={vosrMessage} installing={vosrInstalling}
           devices={vosrDevices} />}
-        vosrBusy={imageTools.isRunningVosr || imageTools.isEnhancingVosr || imageTools.isDetectingSkin}
-        imageSrc={imageTools.imageSrc}
-        imageName={imageTools.imageName}
         imagePath={imageTools.imagePath}
-        imageObjectUrl={imageTools.imageObjectUrl}
-        imageDimensions={imageTools.imageDimensions}
         isAnimatedGif={imageTools.isAnimatedGif}
         imageAction={imageTools.imageAction}
         imageOutputName={imageTools.imageOutputName}
         imageMeta={imageTools.imageMeta}
-        ditherComparePreview={imageTools.ditherComparePreview}
         compressorSettings={imageTools.compressorSettings}
         compressorStatus={imageTools.compressorStatus}
         compressorOutputPath={imageTools.compressorOutputPath}
+        compressorSavedPath={imageTools.compressorSavedPath}
         compressorSizeSummary={imageTools.compressorSizeSummary}
         isRunningCompressor={imageTools.isRunningCompressor}
         isDitherReady={imageTools.isDitherReady}
@@ -91,10 +101,9 @@ export function ImageWorkspace({
         flux2Status={imageTools.flux2Status}
         devices={devices}
         preferredModelDevice={preferredModelDevice}
-        onDrop={imageTools.imageAction === "flux2" ? imageTools.handleFlux2ReferenceDrop : imageTools.handleImageDrop}
-        onChooseInputImage={imageTools.imageAction === "flux2" ? imageTools.addFlux2References : imageTools.chooseInputImage}
+        onDrop={imageTools.handleFlux2ReferenceDrop}
+        onChooseInputImage={imageTools.addFlux2References}
         onSetImageOutputName={imageTools.setImageOutputName}
-        onSetDitherComparePreview={imageTools.setDitherComparePreview}
         onUpdateCompressorSettings={imageTools.updateCompressorSettings}
         onUpdateDitherSettings={imageTools.updateDitherSettings}
         onUpdateDitherWidth={imageTools.updateDitherWidth}
@@ -115,60 +124,75 @@ export function ImageWorkspace({
         onSetFlux2Device={imageTools.setFlux2Device}
         onSetFlux2CpuOffload={imageTools.setFlux2CpuOffload}
         onRemoveFlux2Reference={imageTools.removeFlux2Reference} />
-      <div className="preview-stack">
-        {imageTools.imageAction === "vosr" && imageTools.skinMaskEditing ? (
-          <SkinMaskEditor key={imageTools.vosrOutputPath}
-            src={localAssetSrc(imageTools.vosrOutputPath)}
-            autoMask={imageTools.detectedSkinMask}
-            mode={imageTools.skinDetectionMode}
-            onModeChange={imageTools.setSkinDetectionMode}
-            crop={imageTools.skinCrop}
-            onCropChange={imageTools.setSkinCrop}
-            coverage={imageTools.skinMaskCoverage}
-            onCoverageChange={imageTools.setSkinMaskCoverage}
-            strokes={imageTools.skinStrokes}
-            onDetect={imageTools.detectSkinMask}
-            onClear={imageTools.clearSkinMask}
-            onStrokesChange={imageTools.setSkinStrokes}
-            onApply={imageTools.enhanceVosrSkin}
-            onClose={() => imageTools.setSkinMaskEditing(false)}
-            detecting={imageTools.isDetectingSkin}
-            busy={imageTools.isEnhancingVosr || imageTools.isDetectingSkin} />
-        ) : (
-          <ImagePreview
-            imageAction={imageTools.imageAction}
-            imageSrc={imageTools.imageSrc}
-            gifFrames={imageTools.gifFrames}
-            ditherGifFrames={imageTools.ditherGifFrames}
-            isDitherReady={imageTools.isDitherReady}
-            ditherFitMode={imageTools.ditherSettings.fitMode}
-            ditherComparePreview={imageTools.ditherComparePreview}
-            compressorComparePreview={imageTools.compressorSettings.compareOriginal}
-            compressorOutputPath={imageTools.compressorOutputPath}
-            compressorSizeSummary={imageTools.compressorSizeSummary}
-            ditherViewport={imageTools.ditherViewport}
-            onSetDitherViewport={imageTools.setDitherViewport}
-            vosrOutputPath={imageTools.vosrOutputPath}
-            vosrBlendSource={imageTools.vosrBlendSource}
-            vosrDetailPath={imageTools.vosrCompareDetail ? imageTools.vosrDetailPath : ""}
-            vosrStrength={imageTools.vosrStrength}
-            skinStrength={imageTools.skinStrength}
-            flux2OutputPath={imageTools.flux2OutputPath}
-            paletteResult={imageTools.paletteResult}
-            paletteColorFormat={imageTools.paletteSettings.colorFormat}
-            ditherCanvasRef={imageTools.ditherCanvasRef}
-            ditherSourceCanvasRef={imageTools.ditherSourceCanvasRef}
-            paletteCanvasRef={imageTools.paletteCanvasRef}
-            paletteSourceCanvasRef={imageTools.paletteSourceCanvasRef} />
+      <div className={isGenerating ? "media-workspace-main is-generating" : "media-workspace-main"}>
+        {!isGenerating && (
+          <MediaSourceBar ref={dropTarget} data-dragging={dragging}
+            aria-label="Image file drop zone" name={imageTools.imageFileName || "No image loaded"}
+            metadata={sourceDetails} path={imageTools.imagePath || undefined}
+            onDragOver={event => event.preventDefault()} onDrop={event => {
+              event.preventDefault();
+              if (!sourceLocked) void imageTools.handleImageDrop(event);
+            }}
+            actions={<SecondaryButton type="button" disabled={sourceLocked} onClick={() => void imageTools.chooseInputImage()}>
+              {hasSource ? <FolderOpen aria-hidden="true" /> : <Upload aria-hidden="true" />}
+              {hasSource ? "Replace file" : "Browse image"}
+            </SecondaryButton>} />
         )}
-        {imageTools.imageAction === "flux2" && (
-          <GenerativePromptBox
-            prompt={imageTools.flux2Prompt}
-            isRunning={imageTools.isRunningFlux2}
-            onPromptChange={imageTools.setFlux2Prompt}
-            onSubmit={imageTools.runFlux2}
-            onCancel={imageTools.cancelFlux2} />
-        )}
+        <div className="preview-stack image-preview-stack">
+          {imageTools.imageAction === "vosr" && imageTools.skinMaskEditing ? (
+            <SkinMaskEditor key={imageTools.vosrOutputPath}
+              src={localAssetSrc(imageTools.vosrOutputPath)}
+              autoMask={imageTools.detectedSkinMask}
+              mode={imageTools.skinDetectionMode}
+              onModeChange={imageTools.setSkinDetectionMode}
+              crop={imageTools.skinCrop}
+              onCropChange={imageTools.setSkinCrop}
+              coverage={imageTools.skinMaskCoverage}
+              onCoverageChange={imageTools.setSkinMaskCoverage}
+              strokes={imageTools.skinStrokes}
+              onDetect={imageTools.detectSkinMask}
+              onClear={imageTools.clearSkinMask}
+              onStrokesChange={imageTools.setSkinStrokes}
+              onApply={imageTools.enhanceVosrSkin}
+              onClose={() => imageTools.setSkinMaskEditing(false)}
+              detecting={imageTools.isDetectingSkin}
+              busy={imageTools.isEnhancingVosr || imageTools.isDetectingSkin} />
+          ) : (
+            <ImagePreview
+              imageAction={imageTools.imageAction}
+              imageSrc={imageTools.imageSrc}
+              gifFrames={imageTools.gifFrames}
+              ditherGifFrames={imageTools.ditherGifFrames}
+              isDitherReady={imageTools.isDitherReady}
+              ditherFitMode={imageTools.ditherSettings.fitMode}
+              ditherComparePreview={imageTools.ditherComparePreview}
+              compressorComparePreview={imageTools.compressorSettings.compareOriginal}
+              compressorOutputPath={imageTools.compressorOutputPath}
+              onToggleDitherCompare={() => imageTools.setDitherComparePreview(value => !value)}
+              ditherViewport={imageTools.ditherViewport}
+              onSetDitherViewport={imageTools.setDitherViewport}
+              vosrOutputPath={imageTools.vosrOutputPath}
+              vosrBlendSource={imageTools.vosrBlendSource}
+              vosrDetailPath={imageTools.vosrCompareDetail ? imageTools.vosrDetailPath : ""}
+              vosrStrength={imageTools.vosrStrength}
+              skinStrength={imageTools.skinStrength}
+              flux2OutputPath={imageTools.flux2OutputPath}
+              paletteResult={imageTools.paletteResult}
+              paletteColorFormat={imageTools.paletteSettings.colorFormat}
+              ditherCanvasRef={imageTools.ditherCanvasRef}
+              ditherSourceCanvasRef={imageTools.ditherSourceCanvasRef}
+              paletteCanvasRef={imageTools.paletteCanvasRef}
+              paletteSourceCanvasRef={imageTools.paletteSourceCanvasRef} />
+          )}
+          {imageTools.imageAction === "flux2" && (
+            <GenerativePromptBox
+              prompt={imageTools.flux2Prompt}
+              isRunning={imageTools.isRunningFlux2}
+              onPromptChange={imageTools.setFlux2Prompt}
+              onSubmit={imageTools.runFlux2}
+              onCancel={imageTools.cancelFlux2} />
+          )}
+        </div>
       </div>
       <LogPanel lines={log} onRetryToolChecks={onRetryToolChecks} eta={eta} progress={jobProgress} step={jobStep} />
     </section>
