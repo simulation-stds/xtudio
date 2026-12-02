@@ -88,6 +88,7 @@ export function useImageTools({ toolCategory, preferredModelDevice, appendLog, r
   const [vosrSeed, setVosrSeed] = useState("42");
   const [vosrDevice, setVosrDevice] = useState("");
   const [vosrStatus, setVosrStatus] = useState("Choose a photo to upscale with VOSR 2.0.");
+  const [vosrOutcome, setVosrOutcome] = useState<{ kind: "failed" | "cancelled" } | { kind: "saved"; path: string } | null>(null);
   const [vosrResult, setVosrResult] = useState<{ path: string; blendSource: string; detailPath?: string } | null>(null);
   const vosrOutputPath = vosrResult?.path ?? "";
   const vosrBlendSource = vosrResult?.blendSource ?? "";
@@ -147,6 +148,7 @@ export function useImageTools({ toolCategory, preferredModelDevice, appendLog, r
       resetSkinMask();
       setVosrStrength(100);
       setVosrStatus("Choose a photo to upscale with VOSR 2.0.");
+      setVosrOutcome(null);
       setDitherStatus(`Loaded ${loadedLabel}`);
       setPaletteStatus(`Loaded ${loadedLabel}`);
       setCompressorStatus(`Loaded ${loadedLabel}`);
@@ -316,11 +318,13 @@ export function useImageTools({ toolCategory, preferredModelDevice, appendLog, r
     const seed = Number(vosrSeed);
     if (!/^\d+$/.test(vosrSeed) || !Number.isInteger(seed) || seed > 4294967295) {
       setVosrStatus("Enter a whole-number seed between 0 and 4294967295.");
+      setVosrOutcome({ kind: "failed" });
       return;
     }
     const revision = ++vosrResultRevision.current;
     vosrRunningRef.current = true;
     setVosrJob("upscale");
+    setVosrOutcome(null);
     setVosrResult(null);
     setVosrCompareDetail(false);
     setSkinMaskEditing(false);
@@ -341,11 +345,17 @@ export function useImageTools({ toolCategory, preferredModelDevice, appendLog, r
         setVosrResult({ path: result.outputPath, blendSource: imageSrc });
         setVosrStrength(100);
         setVosrStatus(`Saved: ${result.outputPath}`);
+        setVosrOutcome({ kind: "saved", path: result.outputPath });
       }
       appendLog(`VOSR complete: ${result.outputPath}`);
     } catch (error) {
-      if (revision === vosrResultRevision.current) setVosrStatus(String(error));
-      appendLog(`VOSR failed: ${String(error)}`);
+      const message = String(error);
+      const cancelled = /\bcancell?ed\b/i.test(message);
+      if (revision === vosrResultRevision.current) {
+        setVosrStatus(message);
+        setVosrOutcome({ kind: cancelled ? "cancelled" : "failed" });
+      }
+      appendLog(cancelled ? "VOSR cancelled." : `VOSR failed: ${message}`);
     } finally {
       vosrRunningRef.current = false;
       setVosrJob(null);
@@ -370,6 +380,7 @@ export function useImageTools({ toolCategory, preferredModelDevice, appendLog, r
       resetSkinMask();
       setVosrStrength(100);
       setVosrStatus(`Opened: ${path}`);
+      setVosrOutcome(null);
     } catch (error) {
       if (revision === vosrResultRevision.current) setVosrStatus(String(error));
     }
@@ -414,7 +425,10 @@ export function useImageTools({ toolCategory, preferredModelDevice, appendLog, r
       const result = await invoke<JobResult>("save_data_url_to_downloads", {
         outputName, dataUrl, preserveExisting: true,
       });
-      if (revision === vosrResultRevision.current) setVosrStatus(`Saved ${strength}% ${model} blend: ${result.outputPath}`);
+      if (revision === vosrResultRevision.current) {
+        setVosrStatus(`Saved ${strength}% ${model} blend: ${result.outputPath}`);
+        setVosrOutcome({ kind: "saved", path: result.outputPath });
+      }
       appendLog(`Saved ${model} blend (${strength}%): ${result.outputPath}`);
     } catch (error) {
       const message = `Could not save ${model} blend: ${String(error)}`;
@@ -816,7 +830,7 @@ export function useImageTools({ toolCategory, preferredModelDevice, appendLog, r
     vosrBackend, setVosrBackend, vosrColorCorrection, setVosrColorCorrection,
     vosrTileOverlap, setVosrTileOverlap, vosrVaeTileSize, setVosrVaeTileSize,
     vosrVaeTileOverlap, setVosrVaeTileOverlap,
-    vosrStatus, vosrOutputPath, isRunningVosr, runVosr, cancelVosr,
+    vosrStatus, vosrOutcome, vosrOutputPath, isRunningVosr, runVosr, cancelVosr,
     vosrStrength, setVosrStrength, openVosrResult, vosrBlendSource, isSavingVosrBlend, saveVosrBlend,
     vosrDetailPath, vosrCompareDetail, setVosrCompareDetail, isEnhancingVosr, enhanceVosrSkin,
     skinStrength, setSkinStrength, openSkinResult,

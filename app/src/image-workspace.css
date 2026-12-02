@@ -167,6 +167,45 @@
 
 .image-preview-error { color: var(--destructive); overflow-wrap: anywhere; }
 
+.vosr-inspector {
+  display: grid;
+  gap: var(--app-space-3);
+  min-width: 0;
+}
+
+.vosr-inspector h3 { font-weight: 500; }
+
+.vosr-engine {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--app-space-2);
+  color: var(--muted-foreground);
+  font-size: 12px;
+}
+
+.vosr-review-actions {
+  display: grid;
+  justify-items: end;
+  gap: var(--app-space-2);
+  width: 100%;
+}
+
+.vosr-review-skin {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: end;
+  gap: 6px;
+  width: 100%;
+  padding-top: var(--app-space-2);
+  border-top: 1px solid var(--border);
+}
+
+.vosr-review-skin h3 {
+  width: 100%;
+  font-size: 14px;
+  font-weight: 500;
+}
+
 .image-color-mode,
 .image-palette-settings {
   display: grid;

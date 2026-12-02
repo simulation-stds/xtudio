@@ -1,6 +1,7 @@
-import { VosrControls } from "@/components/sidebars/vosr-controls";
+import { useEffect, useState } from "react";
+import { VosrControls, VosrJobStatus, VosrReviewActions } from "@/components/sidebars/vosr-controls";
 import { SkinMaskEditor } from "@/components/previews/skin-mask-editor";
-import { localAssetSrc } from "@/lib/media-utils";
+import { fileName, localAssetSrc } from "@/lib/media-utils";
 import { ImagePreview } from "@/components/previews/image-preview";
 import { GenerativePromptBox } from "@/components/generative-controls";
 import { ImageSidebar } from "@/components/sidebars/image-sidebar";
@@ -23,6 +24,7 @@ type ImageWorkspaceProps = {
   vosrMessage?: string;
   vosrInstalling: boolean;
   vosrDevices: VosrDevice[];
+  onOpenVosrSetup: () => void;
   devices: RealEsrganDevice[];
   preferredModelDevice: string;
   log: string[];
@@ -40,6 +42,7 @@ export function ImageWorkspace({
   vosrMessage,
   vosrInstalling,
   vosrDevices,
+  onOpenVosrSetup,
   devices,
   preferredModelDevice,
   log,
@@ -47,27 +50,55 @@ export function ImageWorkspace({
   jobProgress,
   jobStep,
 }: ImageWorkspaceProps) {
+  const [vosrSetupPath, setVosrSetupPath] = useState("");
+  const [resultInfo, setResultInfo] = useState<{ path: string; dimensions: string } | null>(null);
   const eta = estimateImageEta({
     imageAction: imageTools.imageAction,
     dimensions: imageTools.imageDimensions,
   });
   const isGenerating = imageTools.imageAction === "flux2";
+  const isVosr = imageTools.imageAction === "vosr";
+  const resultPath = isVosr ? imageTools.vosrOutputPath : "";
+  const reviewingVosr = Boolean(resultPath && (vosrSetupPath !== resultPath || imageTools.skinMaskEditing));
+  const visibleResultPath = reviewingVosr ? resultPath : "";
+  useEffect(() => {
+    if (!resultPath) setVosrSetupPath("");
+  }, [resultPath]);
+  useEffect(() => {
+    if (!visibleResultPath) return;
+    const image = new Image();
+    image.onload = () => setResultInfo({ path: visibleResultPath, dimensions: `${image.naturalWidth} × ${image.naturalHeight}` });
+    image.src = localAssetSrc(visibleResultPath);
+    return () => { image.onload = null; };
+  }, [visibleResultPath]);
   const sourceFormat = /\.([a-z0-9]+)$/i.exec(imageTools.imageFileName)?.[1]?.toUpperCase();
   const hasSource = Boolean(imageTools.imageSrc);
-  const sourceDetails = hasSource
+  const sourceDetails = reviewingVosr
+    ? resultInfo?.path === resultPath ? `${resultInfo.dimensions} · PNG` : "PNG"
+    : hasSource
     ? [
       imageTools.imageDimensions && `${imageTools.imageDimensions.width} × ${imageTools.imageDimensions.height}`,
       sourceFormat,
     ].filter(Boolean).join(" · ")
     : "Drop an image here or browse for a file.";
   const sourceLocked = imageTools.isRunningVosr || imageTools.isEnhancingVosr || imageTools.isDetectingSkin;
-  const { dropTarget, dragging } = useNativeMediaDrop(imageTools.loadDroppedImage, sourceLocked || isGenerating);
+  const { dropTarget, dragging } = useNativeMediaDrop(imageTools.loadDroppedImage, sourceLocked || isGenerating || reviewingVosr);
 
   return (
     <section className="workspace image-workspace">
       <ImageSidebar
-        vosrControls={<VosrControls tools={imageTools} ready={vosrReady} setupMessage={vosrMessage} installing={vosrInstalling}
-          devices={vosrDevices} />}
+        vosrControls={<VosrControls tools={imageTools} reviewing={reviewingVosr} devices={vosrDevices} />}
+        vosrActions={reviewingVosr ? <VosrReviewActions tools={imageTools} /> : isVosr && (
+          <>
+            <SecondaryButton type="button" disabled={sourceLocked} onClick={() => void imageTools.openVosrResult()}>
+              Open VOSR result
+            </SecondaryButton>
+            {resultPath && <SecondaryButton type="button" onClick={() => setVosrSetupPath("")}>Review result</SecondaryButton>}
+          </>
+        )}
+        hideOutputName={reviewingVosr}
+        vosrStatus={isVosr && <VosrJobStatus tools={imageTools} ready={vosrReady} installing={vosrInstalling}
+          setupMessage={vosrMessage} reviewing={reviewingVosr} progress={jobProgress} onOpenSetup={onOpenVosrSetup} />}
         imagePath={imageTools.imagePath}
         isAnimatedGif={imageTools.isAnimatedGif}
         imageAction={imageTools.imageAction}
@@ -127,13 +158,19 @@ export function ImageWorkspace({
       <div className={isGenerating ? "media-workspace-main is-generating" : "media-workspace-main"}>
         {!isGenerating && (
           <MediaSourceBar ref={dropTarget} data-dragging={dragging}
-            aria-label="Image file drop zone" name={imageTools.imageFileName || "No image loaded"}
-            metadata={sourceDetails} path={imageTools.imagePath || undefined}
+            aria-label={reviewingVosr ? "Image result" : "Image file drop zone"}
+            name={reviewingVosr ? fileName(resultPath) : imageTools.imageFileName || "No image loaded"}
+            metadata={sourceDetails} path={(reviewingVosr ? resultPath : imageTools.imagePath) || undefined}
             onDragOver={event => event.preventDefault()} onDrop={event => {
               event.preventDefault();
-              if (!sourceLocked) void imageTools.handleImageDrop(event);
+              if (!sourceLocked && !reviewingVosr) void imageTools.handleImageDrop(event);
             }}
-            actions={<SecondaryButton type="button" disabled={sourceLocked} onClick={() => void imageTools.chooseInputImage()}>
+            actions={reviewingVosr ? (
+              <SecondaryButton type="button" disabled={sourceLocked} onClick={() => {
+                imageTools.setSkinMaskEditing(false);
+                setVosrSetupPath(resultPath);
+              }}>Back to tool</SecondaryButton>
+            ) : <SecondaryButton type="button" disabled={sourceLocked} onClick={() => void imageTools.chooseInputImage()}>
               {hasSource ? <FolderOpen aria-hidden="true" /> : <Upload aria-hidden="true" />}
               {hasSource ? "Replace file" : "Browse image"}
             </SecondaryButton>} />
@@ -171,9 +208,9 @@ export function ImageWorkspace({
               onToggleDitherCompare={() => imageTools.setDitherComparePreview(value => !value)}
               ditherViewport={imageTools.ditherViewport}
               onSetDitherViewport={imageTools.setDitherViewport}
-              vosrOutputPath={imageTools.vosrOutputPath}
+              vosrOutputPath={visibleResultPath}
               vosrBlendSource={imageTools.vosrBlendSource}
-              vosrDetailPath={imageTools.vosrCompareDetail ? imageTools.vosrDetailPath : ""}
+              vosrDetailPath={reviewingVosr && imageTools.vosrCompareDetail ? imageTools.vosrDetailPath : ""}
               vosrStrength={imageTools.vosrStrength}
               skinStrength={imageTools.skinStrength}
               flux2OutputPath={imageTools.flux2OutputPath}

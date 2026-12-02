@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import { CircleAlert, CircleCheck, LoaderCircle, SlidersHorizontal } from "lucide-react";
 
 const severityIcons = {
+  ready: CircleCheck,
   setup: SlidersHorizontal,
   failure: CircleAlert,
   cancelled: CircleAlert,

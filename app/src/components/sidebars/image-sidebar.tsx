@@ -23,6 +23,9 @@ type AspectRatioOption = {
 
 type ImageSidebarProps = {
   vosrControls: ReactNode;
+  vosrActions: ReactNode;
+  vosrStatus: ReactNode;
+  hideOutputName: boolean;
   imagePath: string;
   isAnimatedGif: boolean;
   imageAction: string;
@@ -83,6 +86,9 @@ type ImageSidebarProps = {
 
 export function ImageSidebar({
   vosrControls,
+  vosrActions,
+  vosrStatus,
+  hideOutputName,
   imagePath,
   isAnimatedGif,
   imageAction,
@@ -144,8 +150,8 @@ export function ImageSidebar({
   const savedPercent = compressorSizeSummary?.saved.match(/\(([\d.]+)%\)$/)?.[1];
   return (
     <WorkspaceInspector title={imageAction === "dither" ? "Dither" : selectedTool?.label ?? "Image"} description={selectedTool?.description}
-      status={imageAction === "compress" && compressorSavedPath && <SavedOutputAlert key={compressorSavedPath} path={compressorSavedPath} />}
-      actions={["dither", "palette", "compress"].includes(imageAction) && (
+      status={imageAction === "vosr" ? vosrStatus : imageAction === "compress" && compressorSavedPath && <SavedOutputAlert key={compressorSavedPath} path={compressorSavedPath} />}
+      actions={imageAction === "vosr" ? vosrActions : ["dither", "palette", "compress"].includes(imageAction) && (
         <>
           {imageAction === "dither" && (
             <PrimaryButton type="button" disabled={!isDitherReady} onClick={onDownloadDitherPng}>
@@ -265,12 +271,12 @@ export function ImageSidebar({
         </section>
       )}
 
-      <details className="image-inspector-disclosure">
+      {!hideOutputName && <details className="image-inspector-disclosure">
         <summary>Output name</summary>
         <FormRow label="Name" help="Image outputs are saved in the Image folder inside the general output folder.">
           <Input value={imageOutputName} onChange={(event) => onSetImageOutputName(event.currentTarget.value)} />
         </FormRow>
-      </details>
+      </details>}
       {imageAction === "flux2" && <p className="image-preview-note">{flux2Status}</p>}
       {imageAction === "dither" && imageMeta && <p className="image-preview-note"><code>{imageMeta}</code></p>}
     </WorkspaceInspector>

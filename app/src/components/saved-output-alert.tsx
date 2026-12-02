@@ -4,11 +4,11 @@ import { SidebarAlert } from "@/components/sidebar-alert";
 import { Button } from "@/components/ui/button";
 import { fileName } from "@/lib/media-utils";
 
-export function SavedOutputAlert({ path }: { path: string }) {
+export function SavedOutputAlert({ path, title = "Export saved" }: { path: string; title?: string }) {
   const [revealFailed, setRevealFailed] = useState(false);
 
   return (
-    <SidebarAlert severity="success" title="Export saved" detail={fileName(path)}
+    <SidebarAlert severity="success" title={title} detail={fileName(path)}
       actions={<Button type="button" onClick={async () => {
         setRevealFailed(false);
         try {

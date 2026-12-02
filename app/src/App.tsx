@@ -176,6 +176,11 @@ function App() {
             vosrDevices={toolState.vosrStatus?.cudaDevices ?? []}
             vosrMessage={toolState.vosrStatus?.message}
             vosrInstalling={toolManagement.isInstallingVosr}
+            onOpenVosrSetup={() => {
+              settingsState.setSettingsTab("image");
+              settingsState.selectModelTab("editing");
+              settingsState.setIsSettingsOpen(true);
+            }}
             aspectRatios={aspectRatios}
             ditherAlgorithms={ditherAlgorithms}
             ditherAlgorithmHelp={ditherAlgorithmHelp(imageTools.ditherSettings.algorithm)}

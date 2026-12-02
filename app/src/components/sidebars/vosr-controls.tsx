@@ -1,46 +1,24 @@
-import { FormRow, HelpIcon, PrimaryButton, RangeControl, SecondaryButton, SelectControl } from "@/components/app-controls";
+import { FormRow, HelpIcon, RangeControl, SecondaryButton, SelectControl } from "@/components/app-controls";
+import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import type { useImageTools } from "@/hooks/use-image-tools";
 import type { VosrDevice } from "@/hooks/use-tool-state";
 import { vosrDeviceOptions } from "@/lib/vosr-devices";
+import { SidebarAlert } from "@/components/sidebar-alert";
+import { SavedOutputAlert } from "@/components/saved-output-alert";
 
-export function VosrControls({ tools, ready, setupMessage, installing, devices }: {
+export function VosrControls({ tools, reviewing, devices }: {
   tools: ReturnType<typeof useImageTools>;
-  ready: boolean;
-  setupMessage?: string;
-  installing: boolean;
+  reviewing: boolean;
   devices: VosrDevice[];
 }) {
   const busy = tools.isRunningVosr || tools.isEnhancingVosr || tools.isDetectingSkin;
-  const actionsDisabled = busy || tools.isSavingVosrBlend;
-  const hasVosrResult = Boolean(tools.vosrOutputPath);
   const detailBlend = tools.vosrCompareDetail && Boolean(tools.vosrDetailPath);
   const strength = detailBlend ? tools.skinStrength : tools.vosrStrength;
   const setStrength = detailBlend ? tools.setSkinStrength : tools.setVosrStrength;
   return (
-    <section className="panel">
-      <h2>VOSR 2.0</h2>
-      {!ready && <p role="status">{installing ? "VOSR setup is running." : setupMessage || "Checking VOSR installation… Install it in Settings → Image → Editing."}</p>}
-      {tools.isAnimatedGif && <p>Choose a still image to use VOSR.</p>}
-      <PrimaryButton disabled={!ready || installing || !tools.imagePath || tools.isAnimatedGif || actionsDisabled}
-        onClick={tools.runVosr}>{tools.isRunningVosr ? "Upscaling…" : "Upscale image"}</PrimaryButton>
-      {busy && <SecondaryButton onClick={tools.cancelVosr}>Cancel</SecondaryButton>}
-      <SecondaryButton type="button" disabled={actionsDisabled}
-        onClick={tools.openVosrResult}>Open VOSR result</SecondaryButton>
-      <section className="grid gap-2 border-t border-border pt-2" aria-labelledby="skin-enhance-heading">
-        <h3 id="skin-enhance-heading" className="setting-label text-sm font-semibold">
-          Skin Enhance
-          <HelpIcon text="Adds fine brightness detail inside a skin mask you can detect and refine at the current image size." />
-        </h3>
-        {!hasVosrResult && <p className="text-sm">Upscale an image or open a saved VOSR result to enhance skin.</p>}
-        <SecondaryButton type="button" disabled={!hasVosrResult || actionsDisabled || tools.skinMaskEditing}
-          onClick={() => tools.setSkinMaskEditing(true)}>
-          {tools.skinMaskEditing ? "Editing skin mask" : "Edit skin mask"}
-        </SecondaryButton>
-        <SecondaryButton type="button" disabled={!hasVosrResult || actionsDisabled} onClick={tools.openSkinResult}>
-          Open skin result
-        </SecondaryButton>
-      </section>
+    <section className="vosr-inspector">
+      {reviewing && <>
       {!tools.skinMaskEditing && tools.vosrDetailPath && tools.vosrBlendSource && (
         <FormRow label="Preview">
           <SelectControl value={tools.vosrCompareDetail ? "detail" : "blend"}
@@ -49,27 +27,30 @@ export function VosrControls({ tools, ready, setupMessage, installing, devices }
         </FormRow>
       )}
       {!tools.skinMaskEditing && (detailBlend || tools.vosrBlendSource) && (
-        <>
           <RangeControl label={detailBlend ? "Skin strength" : "VOSR strength"}
             help={detailBlend ? "0% shows the VOSR result and 100% shows full skin enhancement." : "0% shows the original and 100% shows the full VOSR result."}
             min={0} max={100} step={1} value={strength} displayValue={`${strength}%`}
             onChange={value => setStrength(Number(value))} />
-          <SecondaryButton type="button" disabled={actionsDisabled}
-            onClick={() => tools.saveVosrBlend(detailBlend ? "skin" : "vosr")}>
-            {tools.isSavingVosrBlend ? "Saving blend…" : "Save blend"}
-          </SecondaryButton>
-        </>
       )}
-      <p role="status" className="file-path-text">{tools.vosrStatus}</p>
-      <fieldset className="border-t border-border pt-2" disabled={busy}>
-        <FormRow label="Upscale" help="Enlarge the photo, or restore it at its original size.">
-          <SelectControl value={tools.vosrUpscale} onChange={tools.setVosrUpscale}
-            options={[{ value: "1", label: "1× Restore" }, { value: "2", label: "2×" }, { value: "4", label: "4×" }]} />
-        </FormRow>
-        <FormRow label="Memory use" help="Smaller tiles reduce memory use and can take longer.">
-          <SelectControl value={tools.vosrTileSize} onChange={tools.setVosrTileSize}
-            options={[{ value: "512", label: "Standard" }, { value: "256", label: "Lower memory" }]} />
-        </FormRow>
+      {tools.vosrStatus && (!tools.vosrOutcome || tools.skinMaskEditing) && <p role="status" className="image-preview-note">{tools.vosrStatus}</p>}
+      </>}
+      {!reviewing && <fieldset className="vosr-inspector" disabled={busy}>
+        <h3>Upscale settings</h3>
+        <div className="vosr-engine"><span>Engine</span><code>VOSR 2.0</code></div>
+        <fieldset className="image-format-options">
+          <legend>Upscale</legend>
+          {[{ value: "1", label: "1× Restore" }, { value: "2", label: "2×" }, { value: "4", label: "4×" }].map(option => (
+            <Button key={option.value} type="button" variant={tools.vosrUpscale === option.value ? "default" : "outline"}
+              aria-pressed={tools.vosrUpscale === option.value} onClick={() => tools.setVosrUpscale(option.value)}>{option.label}</Button>
+          ))}
+        </fieldset>
+        <fieldset className="image-format-options">
+          <legend>Memory use</legend>
+          {[{ value: "512", label: "Standard" }, { value: "256", label: "Lower memory" }].map(option => (
+            <Button key={option.value} type="button" variant={tools.vosrTileSize === option.value ? "default" : "outline"}
+              aria-pressed={tools.vosrTileSize === option.value} onClick={() => tools.setVosrTileSize(option.value)}>{option.label}</Button>
+          ))}
+        </fieldset>
         <FormRow label="Device" help="Choose the NVIDIA GPU used for upscaling.">
           <SelectControl value={tools.vosrDevice} onChange={tools.setVosrDevice}
             options={vosrDeviceOptions(devices)} />
@@ -104,7 +85,85 @@ export function VosrControls({ tools, ready, setupMessage, installing, devices }
             tools.setVosrTileOverlap("64"); tools.setVosrVaeTileSize("1024"); tools.setVosrVaeTileOverlap("128");
           }}>Reset advanced settings</SecondaryButton>
         </details>
-      </fieldset>
+      </fieldset>}
     </section>
+  );
+}
+
+export function VosrReviewActions({ tools }: { tools: ReturnType<typeof useImageTools> }) {
+  const disabled = tools.isRunningVosr || tools.isEnhancingVosr || tools.isDetectingSkin || tools.isSavingVosrBlend;
+  const detailBlend = tools.vosrCompareDetail && Boolean(tools.vosrDetailPath);
+  return (
+    <div className="vosr-review-actions">
+      {!tools.skinMaskEditing && (detailBlend || tools.vosrBlendSource) && (
+        <SecondaryButton type="button" disabled={disabled}
+          onClick={() => void tools.saveVosrBlend(detailBlend ? "skin" : "vosr")}>
+          {tools.isSavingVosrBlend ? "Saving blend…" : "Save blend"}
+        </SecondaryButton>
+      )}
+      <section className="vosr-review-skin" aria-labelledby="skin-enhance-heading">
+        <h3 id="skin-enhance-heading" className="setting-label">
+          Skin Enhance
+          <HelpIcon text="Adds fine brightness detail inside a skin mask you can detect and refine at the current image size." />
+        </h3>
+        <SecondaryButton type="button" disabled={disabled || tools.skinMaskEditing}
+          onClick={() => tools.setSkinMaskEditing(true)}>
+          {tools.skinMaskEditing ? "Editing mask…" : "Edit skin mask"}
+        </SecondaryButton>
+        <SecondaryButton type="button" disabled={disabled} onClick={tools.openSkinResult}>
+          Open skin result
+        </SecondaryButton>
+      </section>
+    </div>
+  );
+}
+
+export function VosrJobStatus({ tools, ready, installing, setupMessage, reviewing, progress, onOpenSetup }: {
+  tools: ReturnType<typeof useImageTools>;
+  ready: boolean;
+  installing: boolean;
+  setupMessage?: string;
+  reviewing: boolean;
+  progress: number;
+  onOpenSetup: () => void;
+}) {
+  if (tools.isRunningVosr || tools.isEnhancingVosr || tools.isDetectingSkin) {
+    const title = tools.isRunningVosr ? "Upscaling image" : tools.isEnhancingVosr ? "Enhancing skin texture" : "Detecting skin";
+    return (
+      <SidebarAlert severity="running" title={title} progress={progress > 0 ? progress : undefined}
+        actions={<Button type="button" variant="outline" disabled={tools.vosrStatus === "Cancellation requested."}
+          onClick={() => void tools.cancelVosr()}>Cancel</Button>}>
+        <p>{tools.vosrStatus}</p>
+      </SidebarAlert>
+    );
+  }
+
+  if (reviewing && tools.vosrOutcome?.kind === "saved") {
+    return <SavedOutputAlert key={tools.vosrOutcome.path} path={tools.vosrOutcome.path} title="Image saved" />;
+  }
+
+  if (!tools.imagePath || reviewing) return null;
+
+  if (!ready || installing) {
+    return (
+      <SidebarAlert severity="setup" title={installing ? "Installing VOSR" : "VOSR setup required"} detail="VOSR 2.0"
+        actions={!installing && <Button type="button" onClick={onOpenSetup}>Set up VOSR</Button>}>
+        <p>{installing ? "Setup is running. Check progress in Log." : setupMessage || "Set up the model and a compatible device in Settings."}</p>
+      </SidebarAlert>
+    );
+  }
+
+  if (tools.isAnimatedGif) {
+    return <SidebarAlert severity="setup" title="Still image required"><p>Choose a still image to use VOSR.</p></SidebarAlert>;
+  }
+
+  const failed = tools.vosrOutcome?.kind === "failed";
+  const cancelled = tools.vosrOutcome?.kind === "cancelled";
+  return (
+    <SidebarAlert severity={failed ? "failure" : cancelled ? "cancelled" : "ready"}
+      title={failed ? "Upscale failed" : cancelled ? "Upscale cancelled" : "Ready to upscale"}
+      actions={<Button type="button" onClick={() => void tools.runVosr()}>{failed || cancelled ? "Retry upscale" : "Upscale image"}</Button>}>
+      <p>{failed || cancelled ? tools.vosrStatus : "Your source image and upscale settings are ready."}</p>
+    </SidebarAlert>
   );
 }

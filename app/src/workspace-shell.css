@@ -341,7 +341,7 @@
   background-color: color-mix(in srgb, var(--alert-tint) 7%, var(--app-canvas));
 }
 
-.sidebar-alert[data-severity="running"] {
+.sidebar-alert:is([data-severity="running"], [data-severity="ready"]) {
   background-image: none;
 }
 

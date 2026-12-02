@@ -73,6 +73,7 @@ export function ImagePreview({
   const [gifFrameIndex, setGifFrameIndex] = useState(0);
   const [ditherDisplaySize, setDitherDisplaySize] = useState<{ width: number; height: number } | null>(null);
   const [isDitherPanning, setIsDitherPanning] = useState(false);
+  const [vosrSingleImage, setVosrSingleImage] = useState("");
   const ditherPanStartRef = useRef({ pointerX: 0, pointerY: 0, panX: 0, panY: 0 });
   const ditherShellRef = useRef<HTMLDivElement | null>(null);
   const isOriginalSizeDither = imageAction === "dither" && ditherFitMode === "original";
@@ -80,6 +81,7 @@ export function ImagePreview({
   const currentDitherGifFrame = ditherGifFrames[gifFrameIndex % Math.max(1, ditherGifFrames.length)];
   const currentSourceGifFrame = gifFrames[gifFrameIndex % Math.max(1, gifFrames.length)];
   const compressorInputSrc = gifFrames[0]?.dataUrl || imageSrc;
+  const vosrResultSrc = detailSrc || restoreSrc;
   const canCompareDither = isDitherReady && (isAnimatedDither
     ? Boolean(currentSourceGifFrame && currentDitherGifFrame)
     : Boolean(ditherOriginalDataUrl && ditherDataUrl));
@@ -369,7 +371,7 @@ export function ImagePreview({
       {imageAction === "vosr" && (
         <>
           <div className="dither-preview-shell">
-            {restoreBeforeSrc && restoreSrc ? (
+            {restoreBeforeSrc && restoreSrc && vosrSingleImage !== vosrResultSrc ? (
               <div className="supir-preview-wrap">
                 <ImageComparePreview
                   beforeSrc={restoreBeforeSrc}
@@ -378,10 +380,18 @@ export function ImagePreview({
                   afterLabel={detailSrc ? `${skinStrength}% skin detail` : `${vosrStrength}% VOSR`}
                   afterOpacity={(detailSrc ? skinStrength : vosrStrength) / 100}
                   crossfade={Boolean(detailSrc)}
+                  onExitCompare={() => setVosrSingleImage(vosrResultSrc)}
                   className="supir-inline-compare" />
               </div>
             ) : restoreSrc || imageSrc ? (
-              <img className="ai-preview-image" src={restoreSrc || imageSrc} alt={restoreSrc ? "VOSR result" : ""} />
+              <>
+                <img className="ai-preview-image" src={vosrResultSrc || imageSrc} alt={restoreSrc ? "VOSR result" : "Source image preview"} />
+                {restoreBeforeSrc && restoreSrc && (
+                  <div className="image-preview-controls" role="group" aria-label="Preview controls">
+                    <Button type="button" variant="ghost" onClick={() => setVosrSingleImage("")}>Compare</Button>
+                  </div>
+                )}
+              </>
             ) : (
               <div className="empty-state"><strong>Ready for an image</strong><p>Choose an image to restore with VOSR 2.0.</p></div>
             )}
