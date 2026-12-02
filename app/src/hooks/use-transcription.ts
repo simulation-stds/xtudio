@@ -236,6 +236,7 @@ export function useTranscription(context: Context, appendLog: (message: string) 
       if (!path) return;
       await invoke("export_transcript", { path, text: format === "json" ? JSON.stringify(project, null, 2) : format === "ass" ? exportAss(project, shiftToZero, includeSpeakers, context.frame) : exportSubtitles(project, format, shiftToZero, includeSpeakers) });
       setStep(`Saved ${format.toUpperCase()} file`); setError("");
+      return path;
     } catch (e) { setError(String(e)); }
   }
   async function exportVideo(sidecarFormat?: "srt" | "vtt" | "ass", includeSpeakers = false, includeCaptions = true, selection = false) {
@@ -250,10 +251,13 @@ export function useTranscription(context: Context, appendLog: (message: string) 
       if (!path) return;
       const sidecar = sidecarFormat && project ? { extension: sidecarFormat, text: sidecarFormat === "ass" ? exportAss(project, false, includeSpeakers, context.frame) : exportSubtitles(project, sidecarFormat, false, includeSpeakers) } : undefined;
       if (sidecar && !await confirm(`Save the video and a matching .${sidecar.extension} subtitle file? An existing subtitle file with the same name will be replaced.`, { title: "Export video and subtitles" })) return;
+      let savedPath: string | undefined;
       await operation(async () => {
         await captionExport.run(renderProject, context.frame!, context.duration, path, fontLibrary.ensureFont, sidecar, {effects:videoEffects.settings,start,end});
         setStep("MP4 saved"); appendLog(`Saved MP4: ${path}`);
+        savedPath = path;
       }, true);
+      return savedPath;
     } catch (failure) { setError(String(failure)); }
   }
   function previewGrouping(options: SubtitleGroupingOptions) {

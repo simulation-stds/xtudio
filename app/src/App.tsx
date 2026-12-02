@@ -88,6 +88,10 @@ function App() {
   const { derivedState, filePickers, modelCompare, videoForm } = videoController;
   const lastNotificationIdRef = useRef(0);
   const { ensureTool } = toolState;
+  function openFontSettings() {
+    settingsState.setSettingsTab("fonts");
+    settingsState.setIsSettingsOpen(true);
+  }
   const requiredTools = actionTools(toolCategory, toolCategory === "video" ? videoForm.action : imageTools.imageAction, (videoController.videoMedia.isLoading || Boolean(videoController.videoMedia.metadata)), imageTools.compressorSettings.format);
   const pendingTools = requiredTools.filter(tool => toolState.checks[tool] !== "checked");
   const failedTools = pendingTools.filter(tool => toolState.checks[tool] === "failed");
@@ -162,6 +166,7 @@ function App() {
             preferredModelDevice={appSettingsState.appSettings.preferredModelDevice}
             log={log}
             onRetryToolChecks={retryToolChecks}
+            onOpenFonts={openFontSettings}
             onOpenUpscaleSetup={() => {
               settingsState.setSettingsTab("video");
               settingsState.setIsSettingsOpen(true);
@@ -219,6 +224,7 @@ function App() {
               settingsState.setIsSettingsOpen(true);
             }}
             outputFolder={appSettingsState.appSettings.defaultDownloadFolder || ""}
+            onOpenFonts={openFontSettings}
             log={log}
             onRetryToolChecks={retryToolChecks}
             jobProgress={jobProgress}

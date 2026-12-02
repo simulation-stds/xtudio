@@ -1,5 +1,5 @@
 import type { Transcription } from "@/hooks/use-transcription";
-import { SubtitleCaption } from "@/components/transcription-tools";
+import { SubtitleCaption, SubtitleTimeline } from "@/components/transcription-tools";
 import { AudioTimeRuler } from "@/components/previews/audio-time-ruler";
 import { AudioStemTracks } from "@/components/previews/audio-stem-tracks";
 import { AudioTransport } from "@/components/previews/audio-transport";
@@ -183,6 +183,7 @@ export function AudioPreview({ transcription, audioTools }: AudioPreviewProps) {
                 floating={audioTools.action === "convert"}
                 settings={<AudioPreviewSettings audioTools={audioTools} speed={speed} onSpeedChange={setSpeed} />} />
             </div>
+            <SubtitleTimeline tools={transcription} visibleStart={visibleStart} visibleEnd={visibleEnd} />
             {audioTools.action !== "transcribe" && <AudioOutputBar audio={audioTools} />}
             <audio
               ref={audioTools.audioRef}

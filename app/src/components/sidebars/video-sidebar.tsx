@@ -3,8 +3,8 @@ import { SidebarAlert } from "@/components/sidebar-alert";
 import { workspaceTool } from "@/lib/workspace-tools";
 import { VideoEffectsControls } from "./video-effects-controls";
 import type { Transcription } from "@/hooks/use-transcription";
-import { SubtitleOptions, TranscriptionTools } from "@/components/transcription-tools";
-import { useEffect, type ReactNode } from "react";
+import { SubtitleOptions, SubtitleSettingsActions, TranscriptionTools } from "@/components/transcription-tools";
+import { useEffect, useId, type ReactNode } from "react";
 import { FormRow, PrimaryButton, SecondaryButton } from "@/components/app-controls";
 import { VideoActionSettings } from "@/components/sidebars/video-action-settings";
 import { VideoTrimSettings } from "@/components/sidebars/video-trim-settings";
@@ -41,6 +41,7 @@ type VideoSidebarProps = {
   onTrimStart: (seconds: number) => void;
   onTrimEnd: (seconds: number) => void;
   onOpenUpscaleSetup: () => void;
+  onOpenFonts: () => void;
   generationStatus: ReactNode;
   generationResult: ReactNode;
   reviewingUpscale: boolean;
@@ -68,6 +69,7 @@ export function VideoSidebar({
   onTrimStart,
   onTrimEnd,
   onOpenUpscaleSetup,
+  onOpenFonts,
   generationStatus,
   generationResult,
   reviewingUpscale,
@@ -80,6 +82,8 @@ export function VideoSidebar({
   const faceFusionSourceName = fileName(filePickers.faceFusionSourcePath);
   const selectedFramesLabel = videoMetrics.selectedFrames ? `${videoMetrics.selectedFrames.toLocaleString()} frames` : "No frames yet";
   const isTrim = videoForm.action === "trim_mp4";
+  const captionSettings = videoForm.action === "transcribe" && Boolean(transcription.project && transcription.duration);
+  const groupingFormId = useId();
   const hasSetup = !isTrim && !["extract_frame", "video_effects"].includes(videoForm.action);
   const isWan21 = videoForm.action === "wan21_generate";
   const isWan22 = videoForm.action === "wan22_generate";
@@ -149,9 +153,10 @@ export function VideoSidebar({
   );
 
   return (
-    <WorkspaceInspector title={generationResult ? "Generated video" : isGenerativeVideo ? "Generate video" : isTrim ? "Trim" : selectedTool?.label ?? "Video"} status={status}
+    <WorkspaceInspector title={generationResult ? "Generated video" : isGenerativeVideo ? "Generate video" : isTrim ? "Trim" : captionSettings ? "Subtitle settings" : selectedTool?.label ?? "Video"} status={status}
       description={selectedTool?.description}
-      actions={reviewingUpscale ? upscaleReviewActions : !isGenerativeVideo && videoForm.action !== "transcribe" && videoForm.action !== "video_effects" && (
+      actions={captionSettings ? <SubtitleSettingsActions tools={transcription} formId={groupingFormId} onOpenFonts={onOpenFonts} />
+        : reviewingUpscale ? upscaleReviewActions : !isGenerativeVideo && videoForm.action !== "transcribe" && videoForm.action !== "video_effects" && (
         isTrim ? (
           <div className="video-trim-actions">
             <SecondaryButton type="button" disabled={!videoMedia.metadata || videoMedia.isLoading || (!rangeFitted && !canFitRange)}
@@ -175,9 +180,11 @@ export function VideoSidebar({
 
       {generationResult}
 
-      {videoForm.action === "transcribe" && <TranscriptionTools tools={transcription} />}
+      {!isGenerativeVideo && !reviewingUpscale && <SubtitleOptions tools={transcription} groupingFormId={captionSettings ? groupingFormId : undefined} />}
+      {videoForm.action === "transcribe" && (captionSettings ? (
+        <details className="video-output-disclosure"><summary>Transcription setup</summary><TranscriptionTools tools={transcription} /></details>
+      ) : <TranscriptionTools tools={transcription} />)}
       {videoForm.action === "video_effects" && <VideoEffectsControls tools={transcription} />}
-      <SubtitleOptions tools={transcription} />
       {actionSettings && (isGenerativeVideo ? (
         <details className="video-output-disclosure"><summary>Generation settings</summary>{actionSettings}</details>
       ) : <div className="panel"><h2>Setup</h2>{actionSettings}</div>)}

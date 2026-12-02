@@ -1,5 +1,5 @@
 import type { Transcription } from "@/hooks/use-transcription";
-import { SubtitleTimeline } from "@/components/transcription-tools";
+import { SubtitleEditor } from "@/components/transcription-tools";
 import { LogPanel } from "@/components/log-panel";
 import { AudioPreview } from "@/components/previews/audio-preview";
 import { AudioSourceBar } from "@/components/previews/audio-source-bar";
@@ -14,6 +14,7 @@ export function AudioWorkspace({
   modelReady,
   onOpenAudioSettings,
   onOpenOutputFolders,
+  onOpenFonts,
   outputFolder,
   log,
   onRetryToolChecks,
@@ -25,6 +26,7 @@ export function AudioWorkspace({
   modelReady: boolean;
   onOpenAudioSettings: () => void;
   onOpenOutputFolders: () => void;
+  onOpenFonts: () => void;
   outputFolder: string;
   log: string[];
   onRetryToolChecks?: () => void;
@@ -38,19 +40,20 @@ export function AudioWorkspace({
     outputFormat: audioTools.outputFormat,
     saveSelection: audioTools.saveSelection,
   });
+  const captionsOpen = Boolean(transcription.displayProject && transcription.duration > 0 && transcription.tab === "subtitles" && !audioTools.modelOutputs.length);
 
   return (
-    <section className="workspace audio-workspace">
+    <section className="workspace audio-workspace" data-captions-open={captionsOpen || undefined}>
       <AudioSidebar transcription={transcription} audioTools={audioTools} modelReady={modelReady}
-        onOpenAudioSettings={onOpenAudioSettings} onOpenOutputFolders={onOpenOutputFolders} outputFolder={outputFolder}
+        onOpenAudioSettings={onOpenAudioSettings} onOpenOutputFolders={onOpenOutputFolders} onOpenFonts={onOpenFonts} outputFolder={outputFolder}
         jobProgress={jobProgress} jobStep={jobStep} />
       <div className="media-workspace-main">
         <AudioSourceBar audio={audioTools} transcription={transcription} />
         <div className="preview-stack audio-preview-stack">
           <AudioPreview transcription={transcription} audioTools={audioTools} />
-          <SubtitleTimeline tools={transcription} />
         </div>
       </div>
+      {captionsOpen && <SubtitleEditor tools={transcription} key={transcription.source} />}
       <LogPanel transcription={transcription} lines={log} onRetryToolChecks={onRetryToolChecks} eta={eta} progress={jobProgress} step={jobStep} />
     </section>
   );

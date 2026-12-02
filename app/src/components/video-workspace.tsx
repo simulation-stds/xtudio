@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { VideoEffectsComparison } from "@/components/previews/video-effects-comparison";
-import { SubtitleCaption, SubtitleTimeline } from "@/components/transcription-tools";
+import { SubtitleCaption, SubtitleEditor, SubtitleTimeline } from "@/components/transcription-tools";
 import type { Transcription } from "@/hooks/use-transcription";
 import { LogPanel } from "@/components/log-panel";
 import { PrimaryButton, SecondaryButton, SwitchRow } from "@/components/app-controls";
@@ -48,6 +48,7 @@ type VideoWorkspaceProps = {
   log: string[];
   onRetryToolChecks?: () => void;
   onOpenUpscaleSetup: () => void;
+  onOpenFonts: () => void;
   onOpenWanSetup: () => void;
   jobProgress: number;
   jobStep: string;
@@ -71,6 +72,7 @@ export function VideoWorkspace({
   log,
   onRetryToolChecks,
   onOpenUpscaleSetup,
+  onOpenFonts,
   onOpenWanSetup,
   jobProgress,
   jobStep,
@@ -144,6 +146,7 @@ export function VideoWorkspace({
     <SecondaryButton type="button" onClick={() => setGenerationSetupPath("")}>Review result</SecondaryButton>
   ) : null;
   const hasVideoPreview = !isGenerating || Boolean(videoMedia.inputPath);
+  const captionsOpen = Boolean(transcription.displayProject && transcription.duration > 0 && transcription.tab === "subtitles" && !isGenerating && !reviewingUpscale);
   const fitRange = () => void videoMedia.loadPreviewRange(videoInteraction.trimStart, videoInteraction.trimEnd);
   const showFullRange = () => void videoMedia.loadPreviewRange(0, videoMetrics.duration);
   const eta = estimateVideoEta({
@@ -166,7 +169,7 @@ export function VideoWorkspace({
   });
 
   return (
-    <section className="workspace video-workspace">
+    <section className="workspace video-workspace" data-captions-open={captionsOpen || undefined}>
       <VideoSidebar
         transcription={transcription}
         videoInteraction={videoInteraction}
@@ -186,6 +189,7 @@ export function VideoWorkspace({
         onTrimStart={videoPlayback.setStart}
         onTrimEnd={videoPlayback.setEnd}
         onOpenUpscaleSetup={onOpenUpscaleSetup}
+        onOpenFonts={onOpenFonts}
         generationStatus={generationStatus}
         generationResult={reviewingGeneration && currentGeneration && (
           <GenerationSummary prompt={currentGeneration.prompt} references={currentGeneration.references.map(fileName)} model={modelLabel} />
@@ -202,8 +206,8 @@ export function VideoWorkspace({
               await videoMedia.loadVideo(upscaleResult.inputPath);
               videoInteraction.setTrimStart(upscaleResult.sourceStart);
               videoInteraction.setTrimEnd(upscaleResult.sourceEnd);
-            } : undefined}
-          canOpenProject={Boolean(transcription.source) && !transcription.busy && !transcription.blocked && !transcription.isGroupingPreview && videoForm.action === "transcribe"}
+            } : captionsOpen && videoForm.action === "transcribe" ? () => transcription.setTab("log") : undefined}
+          canOpenProject={Boolean(videoMedia.metadata) && !transcription.busy && !transcription.blocked && !transcription.isGroupingPreview && videoForm.action === "transcribe"}
           onOpenProject={() => void transcription.importProject()} />
         <div className="preview-stack video-preview-stack">
           <VideoPreview
@@ -281,10 +285,13 @@ export function VideoWorkspace({
             onStopTrimDrag={videoPlayback.stopTrimDrag}
             formatTime={formatTimecode}
             imageSource={imageSource} />
-          <SubtitleTimeline tools={transcription} />
+          {!isGenerating && !reviewingUpscale && (
+            <SubtitleTimeline tools={transcription} visibleStart={videoTimeline.visibleStart} visibleEnd={videoTimeline.visibleEnd} />
+          )}
           {composer}
         </div>
       </div> : <div className="generation-stage">{composer}</div>}
+      {captionsOpen && <SubtitleEditor tools={transcription} key={transcription.source} />}
       <LogPanel transcription={transcription} lines={log} onRetryToolChecks={onRetryToolChecks} eta={eta} progress={jobProgress} step={jobStep} />
     </section>
   );

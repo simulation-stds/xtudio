@@ -4,7 +4,11 @@ import { SidebarAlert } from "@/components/sidebar-alert";
 import { Button } from "@/components/ui/button";
 import { fileName } from "@/lib/media-utils";
 
-export function SavedOutputAlert({ path, title = "Export saved" }: { path: string; title?: string }) {
+export function SavedOutputAlert({ path, title = "Export saved", description = "Your file is available in the output folder." }: {
+  path: string;
+  title?: string;
+  description?: string;
+}) {
   const [revealFailed, setRevealFailed] = useState(false);
 
   return (
@@ -17,7 +21,7 @@ export function SavedOutputAlert({ path, title = "Export saved" }: { path: strin
           setRevealFailed(true);
         }
       }}>Show in folder</Button>}>
-      <p>Your file is available in the output folder.</p>
+      <p>{description}</p>
       {revealFailed && <p role="alert">Could not open the output folder.</p>}
     </SidebarAlert>
   );

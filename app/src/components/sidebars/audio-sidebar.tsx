@@ -1,7 +1,8 @@
 import { WorkspaceInspector } from "@/components/workspace-inspector";
 import { workspaceTool } from "@/lib/workspace-tools";
 import type { Transcription } from "@/hooks/use-transcription";
-import { SubtitleOptions, TranscriptionTools } from "@/components/transcription-tools";
+import { useId } from "react";
+import { SubtitleOptions, SubtitleSettingsActions, TranscriptionTools } from "@/components/transcription-tools";
 import { FormRow, PathButton, PrimaryButton, SelectControl } from "@/components/app-controls";
 import { SidebarAlert } from "@/components/sidebar-alert";
 import { SavedOutputAlert } from "@/components/saved-output-alert";
@@ -17,6 +18,7 @@ type AudioSidebarProps = {
   modelReady: boolean;
   onOpenAudioSettings: () => void;
   onOpenOutputFolders: () => void;
+  onOpenFonts: () => void;
   outputFolder: string;
   jobProgress: number;
   jobStep: string;
@@ -50,10 +52,12 @@ const channelOptions = [
   { value: "2", label: "Stereo" },
 ];
 
-export function AudioSidebar({ transcription, audioTools, modelReady, onOpenAudioSettings, onOpenOutputFolders, outputFolder, jobProgress, jobStep }: AudioSidebarProps) {
+export function AudioSidebar({ transcription, audioTools, modelReady, onOpenAudioSettings, onOpenOutputFolders, onOpenFonts, outputFolder, jobProgress, jobStep }: AudioSidebarProps) {
   const openedProject = audioTools.modelOutputs.length > 0 && !audioTools.audioPath;
   const usesModel = isAudioModel(audioTools.action);
   const isConvert = audioTools.action === "convert";
+  const captionSettings = audioTools.action === "transcribe" && Boolean(transcription.project && transcription.duration);
+  const groupingFormId = useId();
   const lossyFormat = ["mp3", "m4a", "ogg"].includes(audioTools.outputFormat);
   const canExport = !openedProject && audioTools.action !== "transcribe";
   const ready = !!audioTools.metadata && !!audioTools.audioPath;
@@ -91,9 +95,10 @@ export function AudioSidebar({ transcription, audioTools, modelReady, onOpenAudi
   ) : null;
 
   return (
-    <WorkspaceInspector title={isConvert ? "Convert" : selectedTool?.label ?? "Audio"} description={selectedTool?.description}
+    <WorkspaceInspector title={isConvert ? "Convert" : captionSettings ? "Subtitle settings" : selectedTool?.label ?? "Audio"} description={selectedTool?.description}
       status={status}
-      actions={canExport && !audioTools.isRunning && !setupRequired && !jobFailed && !jobCancelled && (
+      actions={captionSettings ? <SubtitleSettingsActions tools={transcription} formId={groupingFormId} onOpenFonts={onOpenFonts} />
+        : canExport && !audioTools.isRunning && !setupRequired && !jobFailed && !jobCancelled && (
         <div className="audio-sidebar-actions">
           {ready && (
             <div className="audio-output-summary">
@@ -111,8 +116,10 @@ export function AudioSidebar({ transcription, audioTools, modelReady, onOpenAudi
       )}>
       {!openedProject && (
         <>
-          {audioTools.action === "transcribe" && <TranscriptionTools tools={transcription} />}
-          <SubtitleOptions tools={transcription} />
+          <SubtitleOptions tools={transcription} groupingFormId={captionSettings ? groupingFormId : undefined} />
+          {audioTools.action === "transcribe" && (captionSettings ? (
+            <details className="audio-output-disclosure"><summary>Transcription setup</summary><TranscriptionTools tools={transcription} /></details>
+          ) : <TranscriptionTools tools={transcription} />)}
           {canExport && (
             <section className="audio-output-settings" aria-label="Output settings">
               <h3>Output</h3>

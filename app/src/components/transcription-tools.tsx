@@ -4,6 +4,10 @@ import { useEffect, useRef, useState } from "react";
 import { FormRow, PrimaryButton, SecondaryButton, SelectControl, SwitchRow } from "@/components/app-controls";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { Input } from "@/components/ui/input";
+import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
+import { SavedOutputAlert } from "@/components/saved-output-alert";
+import { ChevronDown, Pencil, Search, UserRound, X } from "lucide-react";
 import type { Transcription } from "@/hooks/use-transcription";
 import { defaultGroupingOptions } from "@/lib/subtitle-grouping";
 import { defaultSubtitleStyle, subtitleFonts, type SubtitleStyle, type SubtitleCue, validSubtitleStyle, resolvedSubtitleStyle, subtitleTimestamp } from "@/lib/subtitles";
@@ -32,7 +36,7 @@ export function TranscriptionTools({ tools: t, installationOnly = false }: { too
     {installationOnly && <SpeakerDetectionSettings tools={t} />}
     {!installationOnly && t.status?.installed && <PrimaryButton type="button" disabled={t.busy || t.blocked || t.isGroupingPreview || !t.source || !t.duration} onClick={() => void t.run()}>Transcribe{t.project ? " again" : ""}</PrimaryButton>}
     {t.busy && <SecondaryButton type="button" onClick={() => void t.cancel()}>Cancel</SecondaryButton>}
-    <p role="status">{t.busy ? t.step : t.status?.installed ? "Ready" : t.status ? "Set up WhisperX in Settings → Audio → Editing." : "Checking transcription setup…"}</p>
+    <p role="status">{t.busy ? t.step : t.status?.installed ? "Ready" : t.status ? "Set up WhisperX in Settings → Tool catalog → Audio." : "Checking transcription setup…"}</p>
     {t.error && <p className="transcription-error" role="alert">{t.error}</p>}
   </div>;
 }
@@ -74,51 +78,98 @@ function SpeakerDetectionSettings({ tools: t }: { tools: Transcription }) {
   </section>;
 }
 
-export function SubtitleOptions({ tools: t }: { tools: Transcription }) {
+export function SubtitleOptions({ tools: t, groupingFormId }: { tools: Transcription; groupingFormId?: string }) {
+  const project = t.project;
+  if (!project || !t.duration) return null;
+  return <section className="panel subtitle-options" aria-label="Subtitle options">
+    {t.tab !== "subtitles" && <SecondaryButton type="button" onClick={() => t.setTab("subtitles")}>Review captions</SecondaryButton>}
+    <SubtitleStyleControls tools={t} />
+    <SubtitleGroupingControls tools={t} formId={groupingFormId} />
+    {!groupingFormId && <SubtitleExport tools={t} />}
+    <details className="video-output-disclosure subtitle-appearance-details">
+      <summary>Preview and speakers</summary>
+      <SwitchRow checked={t.follow} onCheckedChange={t.setFollow}>Follow playback</SwitchRow>
+      <SwitchRow checked={t.captions} onCheckedChange={t.setCaptions}>Show captions</SwitchRow>
+      <fieldset disabled={t.busy || t.isGroupingPreview} className="subtitle-edit-fields">
+        <SwitchRow checked={t.speakersEnabled} onCheckedChange={t.setSpeakersEnabled}>Add speakers</SwitchRow>
+        {t.speakersEnabled && <FormRow label="Number of speakers" help="Leave blank to detect the number automatically.">
+          <Input type="number" min={1} max={50} step={1} placeholder="Automatic" aria-label="Number of speakers" value={t.speakerCount} onChange={event => t.setSpeakerCount(event.target.value)} />
+        </FormRow>}
+        <SecondaryButton type="button" disabled={t.busy || t.blocked || !t.status?.speakerModelReady || !project.cues.length} onClick={() => void t.detectSpeakers()}>Detect speakers{project.speakerDetection ? " again" : ""}</SecondaryButton>
+        {!t.status?.speakerModelReady && <small>Set up automatic speaker detection in Settings → Tool catalog → Audio.</small>}
+        {project.speakerDetection && <small>Detected {project.speakerDetection.count} speakers. Rename them below.</small>}
+        {t.speakersEnabled && <div className="subtitle-speakers">
+          {Object.entries(project.speakers).map(([id, name]) => <FormRow key={id} label={id}><Input aria-label={`Name for ${id}`} value={name} onChange={e => t.updateProject(p => ({ ...p, speakers: { ...p.speakers, [id]: e.target.value } }))} /></FormRow>)}
+          <SecondaryButton type="button" onClick={() => t.updateProject(p => {
+            let n = 1; while (`speaker-${n}` in p.speakers) n++;
+            return { ...p, speakers: { ...p.speakers, [`speaker-${n}`]: `Speaker ${n}` } };
+          })}>Add another speaker</SecondaryButton>
+        </div>}
+      </fieldset>
+    </details>
+    {t.busy && <SecondaryButton type="button" onClick={() => void t.cancel()}>Cancel</SecondaryButton>}
+  </section>;
+}
+
+export function SubtitleExport({ tools: t }: { tools: Transcription }) {
   const [format, setFormat] = useState("srt");
   const [exportMode, setExportMode] = useState("file");
   const [zero, setZero] = useState(false);
   const [speakers, setSpeakers] = useState(false);
-  const project = t.project;
-  if (!project) return null;
-  return <section className="panel subtitle-options" aria-label="Subtitle options">
-    <h2>Subtitle preview</h2>
-    <SubtitleGroupingControls tools={t} />
-    <SwitchRow checked={t.follow} onCheckedChange={t.setFollow}>Follow playback</SwitchRow>
-    <SwitchRow checked={t.captions} onCheckedChange={t.setCaptions}>Show captions</SwitchRow>
-    <SubtitleStyleControls tools={t} />
-    <FormRow label="Export"><SelectControl value={exportMode} disabled={t.busy} onChange={next => { setExportMode(next); if (next === "both" && !["srt", "vtt", "ass"].includes(format)) setFormat("srt"); }} options={[{value:"file",label:"Subtitle file"},{value:"video",label:"Captioned video (MP4)",disabled:!t.frame},{value:"both",label:"Video + subtitle file",disabled:!t.frame}]} /></FormRow>
-    {exportMode !== "video" && <FormRow label="Export format">
-      <SelectControl value={format} onChange={setFormat} options={[{ value: "srt", label: "SRT" }, { value: "vtt", label: "VTT" }, { value: "ass", label: "ASS (styled subtitles)" }, ...(exportMode === "file" ? [{ value: "txt", label: "Text" }, { value: "json", label: "Project (with edits)" }] : [])]} />
-    </FormRow>}
-    {exportMode === "file" && <SwitchRow checked={zero} onCheckedChange={setZero}>Start export at selection zero</SwitchRow>}
-    {t.speakersEnabled && <SwitchRow checked={speakers} onCheckedChange={setSpeakers}>Include speaker names in export</SwitchRow>}
-    <div className="subtitle-export">
-      <SecondaryButton type="button" disabled={t.isGroupingPreview || t.busy || (exportMode !== "file" && !t.frame) || (exportMode === "both" && !["srt","vtt","ass"].includes(format))} onClick={() => void (exportMode === "file" ? t.exportProject(format as "srt" | "vtt" | "txt" | "ass" | "json", zero, speakers && t.speakersEnabled) : t.exportVideo(exportMode === "both" ? format as "srt" | "vtt" | "ass" : undefined, speakers && t.speakersEnabled))}>Export</SecondaryButton>
-      <SecondaryButton type="button" disabled={t.isGroupingPreview} onClick={() => void t.saveAll().catch(() => {})}>Save project</SecondaryButton>
-    </div>
-    {exportMode !== "file" && t.frame && t.videoEffects.settings.enabled && <small>Enabled video effects are included in this export.</small>}
-    {exportMode !== "file" && <small>Exports the full video with captions permanently visible. Subtitle files use source timing. Word effects and rounded boxes are preserved in the video; ASS uses basic styling.</small>}
-    {t.captionExport.running && <div role="status"><progress aria-label="Captioned video export progress" value={t.captionExport.progress} max={1}/><p>{t.captionExport.message}</p></div>}
-    {t.saveError ? <p role="alert" className="transcription-error">Could not save: {t.saveError}</p> : <small role="status">{t.saving ? "Saving edits…" : "Edits save automatically on this computer. Export a project to keep a portable copy."}</small>}
-    <fieldset disabled={t.busy || t.isGroupingPreview} className="subtitle-edit-fields">
-      <SwitchRow checked={t.speakersEnabled} onCheckedChange={t.setSpeakersEnabled}>Add speakers</SwitchRow>
-      {t.speakersEnabled && <FormRow label="Number of speakers" help="Leave blank to detect the number automatically.">
-        <Input type="number" min={1} max={50} step={1} placeholder="Automatic" aria-label="Number of speakers" value={t.speakerCount} onChange={event => t.setSpeakerCount(event.target.value)} />
-      </FormRow>}
-      <SecondaryButton type="button" disabled={t.busy || t.blocked || !t.status?.speakerModelReady || !project.cues.length} onClick={() => void t.detectSpeakers()}>Detect speakers{project.speakerDetection ? " again" : ""}</SecondaryButton>
-      {!t.status?.speakerModelReady && <small>Set up automatic speaker detection in Settings → Audio → Editing.</small>}
-      {project.speakerDetection && <small>Detected {project.speakerDetection.count} speakers. Rename them below.</small>}
-      {t.speakersEnabled && <div className="subtitle-speakers">
-        {Object.entries(project.speakers).map(([id, name]) => <FormRow key={id} label={id}><Input aria-label={`Name for ${id}`} value={name} onChange={e => t.updateProject(p => ({ ...p, speakers: { ...p.speakers, [id]: e.target.value } }))} /></FormRow>)}
-        <SecondaryButton type="button" onClick={() => t.updateProject(p => {
-          let n = 1; while (`speaker-${n}` in p.speakers) n++;
-          return { ...p, speakers: { ...p.speakers, [`speaker-${n}`]: `Speaker ${n}` } };
-        })}>Add another speaker</SecondaryButton>
-      </div>}
-    </fieldset>
-    {t.busy && <SecondaryButton type="button" onClick={() => void t.cancel()}>Cancel</SecondaryButton>}
-  </section>;
+  const [exporting, setExporting] = useState(false);
+  const [savedPath, setSavedPath] = useState<string>();
+  if (!t.project) return null;
+
+  async function exportCaptions() {
+    setExporting(true);
+    setSavedPath(undefined);
+    try {
+      const includeSpeakers = speakers && t.speakersEnabled;
+      const path = exportMode === "file"
+        ? await t.exportProject(format as "srt" | "vtt" | "txt" | "ass" | "json", zero, includeSpeakers)
+        : await t.exportVideo(exportMode === "both" ? format as "srt" | "vtt" | "ass" : undefined, includeSpeakers);
+      setSavedPath(path);
+    } finally {
+      setExporting(false);
+    }
+  }
+  return (
+    <Dialog>
+      <DialogTrigger asChild><PrimaryButton type="button" disabled={t.isGroupingPreview}>Export captions…</PrimaryButton></DialogTrigger>
+      <DialogContent className="subtitle-export-modal">
+        <DialogHeader>
+          <DialogTitle>Export captions</DialogTitle>
+          <DialogDescription>Choose what to save from this caption project.</DialogDescription>
+        </DialogHeader>
+        <FormRow label="Export"><SelectControl value={exportMode} disabled={t.busy} onChange={next => { setExportMode(next); if (next === "both" && !["srt", "vtt", "ass"].includes(format)) setFormat("srt"); }} options={[{value:"file",label:"Subtitle file"},{value:"video",label:"Captioned video (MP4)",disabled:!t.frame},{value:"both",label:"Video + subtitle file",disabled:!t.frame}]} /></FormRow>
+        {exportMode !== "video" && <FormRow label="Export format">
+          <SelectControl value={format} onChange={setFormat} options={[{ value: "srt", label: "SRT" }, { value: "vtt", label: "VTT" }, { value: "ass", label: "ASS (styled subtitles)" }, ...(exportMode === "file" ? [{ value: "txt", label: "Text" }, { value: "json", label: "Project (with edits)" }] : [])]} />
+        </FormRow>}
+        {exportMode === "file" && <SwitchRow checked={zero} onCheckedChange={setZero}>Start export at selection zero</SwitchRow>}
+        {t.speakersEnabled && <SwitchRow checked={speakers} onCheckedChange={setSpeakers}>Include speaker names in export</SwitchRow>}
+        <div className="subtitle-export">
+          <PrimaryButton type="button" disabled={exporting || t.isGroupingPreview || t.busy || (exportMode !== "file" && !t.frame) || (exportMode === "both" && !["srt","vtt","ass"].includes(format))} onClick={() => void exportCaptions()}>Export</PrimaryButton>
+          <SecondaryButton type="button" disabled={t.isGroupingPreview} onClick={() => void t.saveAll().catch(() => {})}>Save project</SecondaryButton>
+        </div>
+        {exportMode !== "file" && t.frame && t.videoEffects.settings.enabled && <small>Enabled video effects are included in this export.</small>}
+        {exportMode !== "file" && <small>Exports the full video with captions permanently visible. Subtitle files use source timing. Word effects and rounded boxes are preserved in the video; ASS uses basic styling.</small>}
+        {t.captionExport.running && <div role="status"><progress aria-label="Captioned video export progress" value={t.captionExport.progress} max={1}/><p>{t.captionExport.message}</p></div>}
+        {t.error && <p role="alert" className="transcription-error">{t.error}</p>}
+        {savedPath && <SavedOutputAlert key={savedPath} path={savedPath} title="Export saved" description="Your file is available in the selected folder." />}
+        {t.saveError ? <p role="alert" className="transcription-error">Could not save: {t.saveError}</p> : <small role="status">{t.saving ? "Saving edits…" : "Edits save automatically on this computer. Export a project to keep a portable copy."}</small>}
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+export function SubtitleSettingsActions({ tools, formId, onOpenFonts }: { tools: Transcription; formId: string; onOpenFonts: () => void }) {
+  return (
+    <>
+      <SecondaryButton type="submit" form={formId} disabled={tools.busy || tools.blocked || !tools.project?.cues.length}>Preview grouping</SecondaryButton>
+      <SecondaryButton type="button" onClick={onOpenFonts}>Manage fonts…</SecondaryButton>
+      <SubtitleExport tools={tools} />
+    </>
+  );
 }
 
 function SubtitleStyleNumber({ label, min, max, step, value, onChange }: { label: string; min: number; max: number; step: number; value: number; onChange: (value: number) => void }) {
@@ -136,28 +187,30 @@ function SubtitleStyleControls({ tools: t }: { tools: Transcription }) {
   const style = resolvedSubtitleStyle(t.project?.subtitleStyle);
   const update = (patch: Partial<SubtitleStyle>) => t.updateProject(p => ({ ...p, subtitleStyle: { ...(p.subtitleStyle ?? defaultSubtitleStyle), ...patch } }));
   return <section className="subtitle-styling" aria-label="Subtitle styling">
-    <h3>Subtitle style</h3>
+    <h3>Appearance</h3>
     <fieldset disabled={t.busy || t.isGroupingPreview} className="subtitle-edit-fields">
-      <FormRow label="Font"><SelectControl value={style.font} onChange={font => update({ font: font as SubtitleStyle["font"] })} options={[...new Set([...subtitleFonts, ...t.fontLibrary.fonts.map(f => f.family), style.font])].map(font => ({ value: font, label: font }))} /></FormRow>
-      <FormRow label="Font size" help="Pixels on a 1080p frame. Scales with the preview and exported video."><SubtitleStyleNumber label="Subtitle font size" min={12} max={120} step={1} value={style.size} onChange={size => update({ size })} /></FormRow>
-      <FormRow label="Text color"><Input aria-label="Subtitle text color" type="color" value={style.color} onChange={e => update({ color: e.target.value })} /></FormRow>
-      <FormRow label="Outline width"><SubtitleStyleNumber label="Subtitle outline width" min={0} max={8} step={0.5} value={style.outline} onChange={outline => update({ outline })} /></FormRow>
-      <FormRow label="Outline color"><Input aria-label="Subtitle outline color" type="color" value={style.outlineColor} onChange={e => update({outlineColor:e.target.value})}/></FormRow>
-      <FormRow label="Background color"><Input aria-label="Subtitle background color" type="color" value={style.backgroundColor} onChange={e => update({backgroundColor:e.target.value})}/></FormRow>
-      <FormRow label="Background mode"><SelectControl value={style.backgroundMode} onChange={backgroundMode=>update({backgroundMode:backgroundMode as SubtitleStyle["backgroundMode"]})} options={[{value:"caption",label:"Whole caption"},{value:"words",label:"Individual word boxes"},{value:"active-word",label:"Highlight spoken word"}]}/></FormRow>
-      {style.backgroundMode === "active-word" && <><FormRow label="Highlight background"><Input aria-label="Word highlight background" type="color" value={style.highlightColor} onChange={e=>update({highlightColor:e.target.value})}/></FormRow><FormRow label="Highlight text"><Input aria-label="Word highlight text" type="color" value={style.highlightTextColor} onChange={e=>update({highlightTextColor:e.target.value})}/></FormRow></>}
-      <SwitchRow checked={style.bold} onCheckedChange={bold=>update({bold})}>Bold</SwitchRow>
-      <SwitchRow checked={style.uppercase} onCheckedChange={uppercase=>update({uppercase})}>Uppercase</SwitchRow>
-      <FormRow label="Background padding"><SubtitleStyleNumber label="Subtitle background padding" min={0} max={40} step={1} value={style.padding} onChange={padding=>update({padding})}/></FormRow>
-      <FormRow label="Rounded corners"><SubtitleStyleNumber label="Subtitle background corner radius" min={0} max={40} step={1} value={style.radius} onChange={radius=>update({radius})}/></FormRow>
-      <FormRow label={`Background opacity · ${style.backgroundOpacity}%`}><input aria-label="Subtitle background opacity" type="range" min={0} max={100} step={1} value={style.backgroundOpacity} onChange={e => update({ backgroundOpacity: Number(e.target.value) })} /></FormRow>
-      <FormRow label="Position"><SelectControl value={style.position} onChange={position => update({ position: position as SubtitleStyle["position"] })} options={[{ value: "top", label: "Top" }, { value: "center", label: "Center" }, { value: "bottom", label: "Bottom" }]} /></FormRow>
       <SubtitlePresets style={style} update={update}/>
-      <SecondaryButton type="button" onClick={() => update(resolvedSubtitleStyle())}>Reset subtitle style</SecondaryButton>
+      <FormRow label="Typeface"><SelectControl value={style.font} onChange={font => update({ font: font as SubtitleStyle["font"] })} options={[...new Set([...subtitleFonts, ...t.fontLibrary.fonts.map(f => f.family), style.font])].map(font => ({ value: font, label: font }))} /></FormRow>
+      <details className="video-output-disclosure subtitle-appearance-details">
+        <summary>Advanced appearance</summary>
+        <FormRow label="Font size" help="Pixels on a 1080p frame. Scales with the preview and exported video."><SubtitleStyleNumber label="Subtitle font size" min={12} max={120} step={1} value={style.size} onChange={size => update({ size })} /></FormRow>
+        <FormRow label="Text color"><Input aria-label="Subtitle text color" type="color" value={style.color} onChange={e => update({ color: e.target.value })} /></FormRow>
+        <FormRow label="Outline width"><SubtitleStyleNumber label="Subtitle outline width" min={0} max={8} step={0.5} value={style.outline} onChange={outline => update({ outline })} /></FormRow>
+        <FormRow label="Outline color"><Input aria-label="Subtitle outline color" type="color" value={style.outlineColor} onChange={e => update({outlineColor:e.target.value})}/></FormRow>
+        <FormRow label="Background color"><Input aria-label="Subtitle background color" type="color" value={style.backgroundColor} onChange={e => update({backgroundColor:e.target.value})}/></FormRow>
+        <FormRow label="Background mode"><SelectControl value={style.backgroundMode} onChange={backgroundMode=>update({backgroundMode:backgroundMode as SubtitleStyle["backgroundMode"]})} options={[{value:"caption",label:"Whole caption"},{value:"words",label:"Individual word boxes"},{value:"active-word",label:"Highlight spoken word"}]}/></FormRow>
+        {style.backgroundMode === "active-word" && <><FormRow label="Highlight background"><Input aria-label="Word highlight background" type="color" value={style.highlightColor} onChange={e=>update({highlightColor:e.target.value})}/></FormRow><FormRow label="Highlight text"><Input aria-label="Word highlight text" type="color" value={style.highlightTextColor} onChange={e=>update({highlightTextColor:e.target.value})}/></FormRow></>}
+        <SwitchRow checked={style.bold} onCheckedChange={bold=>update({bold})}>Bold</SwitchRow>
+        <SwitchRow checked={style.uppercase} onCheckedChange={uppercase=>update({uppercase})}>Uppercase</SwitchRow>
+        <FormRow label="Background padding"><SubtitleStyleNumber label="Subtitle background padding" min={0} max={40} step={1} value={style.padding} onChange={padding=>update({padding})}/></FormRow>
+        <FormRow label="Rounded corners"><SubtitleStyleNumber label="Subtitle background corner radius" min={0} max={40} step={1} value={style.radius} onChange={radius=>update({radius})}/></FormRow>
+        <FormRow label={`Background opacity · ${style.backgroundOpacity}%`}><input aria-label="Subtitle background opacity" type="range" min={0} max={100} step={1} value={style.backgroundOpacity} onChange={e => update({ backgroundOpacity: Number(e.target.value) })} /></FormRow>
+        <FormRow label="Position"><SelectControl value={style.position} onChange={position => update({ position: position as SubtitleStyle["position"] })} options={[{ value: "top", label: "Top" }, { value: "center", label: "Center" }, { value: "bottom", label: "Bottom" }]} /></FormRow>
+        <SecondaryButton type="button" onClick={() => update(resolvedSubtitleStyle())}>Reset subtitle style</SecondaryButton>
+      </details>
     </fieldset>
     {t.fontLibrary.error && <small role="alert" className="transcription-error">{t.fontLibrary.error}</small>}
     {!(subtitleFonts as readonly string[]).includes(style.font) && !t.fontLibrary.fonts.some(font=>font.family===style.font) && <small role="alert">This project’s font is missing. Add it in Settings → Fonts before exporting video.</small>}
-    <small>Add or remove fonts in Settings → Fonts. Word effects and rounded boxes are preserved in captioned video exports; ASS carries basic styling.</small>
   </section>;
 }
 
@@ -167,10 +220,12 @@ function SubtitlePresets({style,update}:{style:SubtitleStyle;update:(style:Parti
   const [error,setError]=useState("");
   const store=(next:typeof saved)=>{try{localStorage.setItem("subtitle-style-presets",JSON.stringify(next));setSaved(next);setError("");}catch{setError("Could not save style presets on this computer.");}};
   return <div className="subtitle-presets"><FormRow label="Style preset"><SelectControl value="choose" onChange={value=>{if(value==="clean")update(resolvedSubtitleStyle());else if(value==="bold")update({...resolvedSubtitleStyle(),bold:true,uppercase:true,outline:4,backgroundOpacity:0});else if(value==="highlight")update({...resolvedSubtitleStyle(),bold:true,backgroundMode:"active-word",backgroundOpacity:100});else if(value.startsWith("saved-")){const preset=saved[Number(value.slice(6))];if(preset)update(preset.style);}}} options={[{value:"choose",label:"Choose a preset"},{value:"clean",label:"Clean captions"},{value:"bold",label:"Bold outline"},{value:"highlight",label:"Word highlight"},...saved.map((p,i)=>({value:`saved-${i}`,label:p.name}))]}/></FormRow>
-    <Input aria-label="Subtitle preset name" value={name} maxLength={60} placeholder="Name this style…" onChange={e=>setName(e.target.value)}/>
-    <SecondaryButton disabled={!name.trim()} onClick={()=>{store([...saved.filter(p=>p.name!==name.trim()),{name:name.trim(),style:{...style}}]);setName("");}}>Save style preset</SecondaryButton>
-    {saved.map((p,i)=><SecondaryButton key={p.name} onClick={()=>store(saved.filter((_,index)=>index!==i))}>Remove preset: {p.name}</SecondaryButton>)}
-    {error&&<small role="alert">{error}</small>}
+    <details className="video-output-disclosure subtitle-appearance-details"><summary>Manage presets</summary>
+      <Input aria-label="Subtitle preset name" value={name} maxLength={60} placeholder="Name this style…" onChange={e=>setName(e.target.value)}/>
+      <SecondaryButton disabled={!name.trim()} onClick={()=>{store([...saved.filter(p=>p.name!==name.trim()),{name:name.trim(),style:{...style}}]);setName("");}}>Save style preset</SecondaryButton>
+      {saved.map((p,i)=><SecondaryButton key={p.name} onClick={()=>store(saved.filter((_,index)=>index!==i))}>Remove preset: {p.name}</SecondaryButton>)}
+      {error&&<small role="alert">{error}</small>}
+    </details>
   </div>;
 }
 
@@ -187,7 +242,7 @@ function WordTimingEditor({tools:t,cue}:{tools:Transcription;cue:SubtitleCue}) {
   </details>;
 }
 
-function SubtitleGroupingControls({ tools: t }: { tools: Transcription }) {
+function SubtitleGroupingControls({ tools: t, formId }: { tools: Transcription; formId?: string }) {
   const options = t.project?.subtitleGrouping ?? defaultGroupingOptions;
   const [maxWords, setMaxWords] = useState(String(options.maxWords));
   const [preset, setPreset] = useState([3, 5, 8, 12].includes(options.maxWords) ? String(options.maxWords) : "custom");
@@ -200,7 +255,10 @@ function SubtitleGroupingControls({ tools: t }: { tools: Transcription }) {
   }, [t.project?.source, t.project?.subtitleGrouping]);
   const count = Number(maxWords);
   const valid = !!maxWords.trim() && Number.isInteger(count) && count >= 1 && count <= 50;
-  return <section className="subtitle-grouping" aria-label="Subtitle grouping">
+  return <form id={formId} className="subtitle-grouping" aria-label="Subtitle grouping" onSubmit={event => {
+    event.preventDefault();
+    if (valid && t.project?.cues.length) t.previewGrouping({ maxWords: count, maxLines, breakOnPunctuation: punctuation });
+  }}>
     <h3>Block grouping</h3>
     <fieldset disabled={t.busy || t.blocked} className="subtitle-edit-fields">
       <FormRow label="Maximum words per block">
@@ -209,14 +267,14 @@ function SubtitleGroupingControls({ tools: t }: { tools: Transcription }) {
         }} options={[3, 5, 8, 12].map(value => ({ value: String(value), label: `${value} words` })).concat([{ value: "custom", label: "Custom" }])} />
       </FormRow>
       {preset === "custom" && <FormRow label="Custom word limit">
-        <Input type="number" min={1} max={50} step={1} aria-label="Maximum words per block" value={maxWords} onChange={event => { t.cancelGroupingPreview(); setMaxWords(event.target.value); }} />
+        <Input type="number" min={1} max={50} step={1} required aria-label="Maximum words per block" value={maxWords} onChange={event => { t.cancelGroupingPreview(); setMaxWords(event.target.value); }} />
       </FormRow>}
       <FormRow label="Maximum text lines">
         <SelectControl value={String(maxLines)} onChange={value => { t.cancelGroupingPreview(); setMaxLines(Number(value)); }} options={[{ value: "1", label: "1 line" }, { value: "2", label: "2 lines" }]} />
       </FormRow>
       <SwitchRow checked={punctuation} onCheckedChange={value => { t.cancelGroupingPreview(); setPunctuation(value); }}>Break at sentence endings</SwitchRow>
       <small>Different speaker labels and long pauses stay separate. Shorter blocks are allowed.</small>
-      <PrimaryButton type="button" disabled={!valid || !t.project?.cues.length} onClick={() => t.previewGrouping({ maxWords: count, maxLines, breakOnPunctuation: punctuation })}>Preview grouping</PrimaryButton>
+      {!formId && <PrimaryButton type="submit" disabled={!valid || !t.project?.cues.length}>Preview grouping</PrimaryButton>}
       {t.groupingPreview && <div className="subtitle-grouping-notice" role="status">
         <strong>{t.project?.cues.length} → {t.groupingPreview.project.cues.length} blocks</strong>
         <span>Preview only. Nothing is saved until you apply.</span>
@@ -226,10 +284,10 @@ function SubtitleGroupingControls({ tools: t }: { tools: Transcription }) {
         <PrimaryButton type="button" onClick={t.applyGrouping}>Apply grouping</PrimaryButton>
         <SecondaryButton type="button" onClick={t.cancelGroupingPreview}>Cancel preview</SecondaryButton>
       </div>}
-      <SecondaryButton type="button" disabled={!t.canUndoGrouping || t.isGroupingPreview} onClick={t.undoGrouping}>Undo grouping</SecondaryButton>
-      {t.groupingUndoBlocked ? <small>Further subtitle edits were made. Undo is disabled to protect those edits.</small> : <small>Undo the last applied grouping during this session, before making further subtitle edits.</small>}
+      {t.canUndoGrouping && !t.isGroupingPreview && <SecondaryButton type="button" onClick={t.undoGrouping}>Undo grouping</SecondaryButton>}
+      {t.groupingUndoBlocked && <small>Further subtitle edits were made. Undo is disabled to protect those edits.</small>}
     </fieldset>
-  </section>;
+  </form>;
 }
 
 export function SubtitleCaption({ tools: t }: { tools: Transcription }) {
@@ -264,53 +322,104 @@ export function SubtitleCaption({ tools: t }: { tools: Transcription }) {
 
 export function SubtitleEditor({ tools: t }: { tools: Transcription }) {
   const [query, setQuery] = useState("");
-  const [expanded, setExpanded] = useState(false);
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [expandedCue, setExpandedCue] = useState<string | null>(null);
   const active = useRef<HTMLElement | null>(null);
-  const editor = useRef<HTMLDivElement | null>(null);
+  const editor = useRef<HTMLElement | null>(null);
   const project = t.displayProject;
   useEffect(() => {
     const focused = document.activeElement;
     const editing = focused instanceof HTMLElement && focused.matches("input, textarea, [role='combobox']") && editor.current?.contains(focused);
-    if (t.follow && !editing) active.current?.scrollIntoView({ block: "nearest", behavior: "smooth" });
-  }, [t.activeCue?.id, t.follow]);
+    if (t.follow && !editing && !expandedCue) active.current?.scrollIntoView({ block: "nearest" });
+  }, [t.activeCue?.id, t.follow, expandedCue]);
   useEffect(() => { if (t.isGroupingPreview) setQuery(""); }, [t.isGroupingPreview]);
-  if (!project) return <div className="subtitle-empty"><p>Transcribe audio or video to edit synchronized subtitles here.</p>{t.error && <p role="alert">{t.error}</p>}</div>;
-  const cues = project.cues.filter(c => c.text.toLowerCase().includes(query.toLowerCase()));
-  return <div className={`subtitle-editor${expanded ? " is-expanded" : ""}`}>
-    <div className="subtitle-toolbar">
-      {t.isGroupingPreview && <strong className="subtitle-grouping-notice" role="status">Grouping preview · not saved</strong>}
-      <strong>Subtitles · {project.language.toUpperCase()}</strong>
-      <SecondaryButton type="button" onClick={() => setExpanded(!expanded)}>{expanded ? "Close expanded editor" : "Expand"}</SecondaryButton>
-      <Input aria-label="Search subtitles" placeholder="Search subtitles…" value={query} onChange={e => setQuery(e.target.value)} />
-      {project.warnings?.map((warning, index) => <p key={index} role="status" className="transcription-error">{warning}</p>)}
-      {t.error && <p role="alert" className="transcription-error">{t.error}</p>}
-    </div>
-    <fieldset disabled={t.busy} className="subtitle-edit-fields">
-    <div className="subtitle-cues" ref={editor}>
-      {!cues.length && <p>{project.cues.length ? "No matching subtitles." : "No speech was detected in this range."}</p>}
-      {cues.map(cue => <article key={cue.id} ref={t.activeCue?.id === cue.id ? active : undefined} className={`subtitle-cue${t.activeCue?.id === cue.id ? " is-active" : ""}`}>
-        <button type="button" className="subtitle-seek" onClick={() => t.seek(cue.start)}>{subtitleTimestamp(cue.start)} → {subtitleTimestamp(cue.end)}</button>
-        <div className="subtitle-timing">
-          <SubtitleTimeInput disabled={t.isGroupingPreview} label="Start (s)" value={cue.start} min={0} max={cue.end - 0.001} onCommit={start => t.updateCue(cue.id, { start })} />
-          <SubtitleTimeInput disabled={t.isGroupingPreview} label="End (s)" value={cue.end} min={cue.start + 0.001} max={t.duration || undefined} onCommit={end => t.updateCue(cue.id, { end })} />
-        </div>
-        {t.speakersEnabled && <SelectControl disabled={t.isGroupingPreview} value={cue.speaker || ""} onChange={speaker => t.updateCue(cue.id, { speaker: speaker || undefined })} options={[{ value: "", label: "Unassigned speaker" }, ...Object.entries(project.speakers).map(([value, label]) => ({ value, label }))]} />}
-        {cue.timingEstimated && <small className="subtitle-timing-note">Estimated split timing</small>}
-        <textarea readOnly={t.isGroupingPreview} aria-label={`Subtitle ${cue.id}`} value={cue.text} onChange={e => t.updateCue(cue.id, { text: e.target.value })} />
-        <WordTimingEditor tools={t} cue={cue}/>
-      </article>)}
-    </div></fieldset>
-  </div>;
+  if (!project) return null;
+  const cues = project.cues.filter(c => c.text.toLowerCase().includes(query.trim().toLowerCase()));
+  const speakers = t.speakersEnabled ? Object.entries(project.speakers) : [];
+  return (
+    <aside ref={editor} className="subtitle-editor" aria-label="Captions">
+      <header className="subtitle-toolbar">
+        <h2>Captions</h2>
+        {speakers.length > 0 && <span className="subtitle-speaker-count"><UserRound aria-hidden="true" /><code>{speakers.length}</code> {speakers.length === 1 ? "speaker" : "speakers"}</span>}
+        <Button type="button" size="icon-sm" variant="ghost" aria-label="Search captions" aria-expanded={searchOpen} onClick={() => {
+          setSearchOpen(!searchOpen);
+          if (searchOpen) setQuery("");
+        }}><Search aria-hidden="true" /></Button>
+        <Button type="button" size="icon-sm" variant="ghost" aria-label="Close captions" onClick={() => t.setTab("log")}><X aria-hidden="true" /></Button>
+      </header>
+      <div className="subtitle-cues">
+        {searchOpen && <Input autoFocus aria-label="Search captions" placeholder="Search captions…" value={query} onChange={event => setQuery(event.target.value)} />}
+        {t.isGroupingPreview && <p className="subtitle-grouping-notice" role="status">Grouping preview · not saved</p>}
+        {project.warnings?.map((warning, index) => <p key={index} role="status" className="transcription-error">{warning}</p>)}
+        {t.error && <p role="alert" className="transcription-error">{t.error}</p>}
+        {!cues.length && <p>{project.cues.length ? "No matching captions." : "No speech was detected in this range."}</p>}
+        {cues.map(cue => {
+          const expanded = expandedCue === cue.id;
+          const current = t.activeCue?.id === cue.id;
+          return (
+            <article key={cue.id} ref={current ? active : undefined} className="subtitle-cue" data-active={current || undefined}>
+              <button type="button" className="subtitle-cue-summary" aria-expanded={expanded} onClick={() => setExpandedCue(expanded ? null : cue.id)}>
+                <span>
+                  {t.speakersEnabled && cue.speaker && <small><UserRound aria-hidden="true" />{project.speakers[cue.speaker] || cue.speaker}</small>}
+                  <span>{cue.text}</span>
+                  <code>{subtitleTimestamp(cue.start)} – {subtitleTimestamp(cue.end)}</code>
+                </span>
+                <ChevronDown aria-hidden="true" />
+              </button>
+              {expanded && <SubtitleCueEditor tools={t} cue={cue} speakers={speakers} />}
+            </article>
+          );
+        })}
+      </div>
+    </aside>
+  );
 }
 
-export function SubtitleTimeline({ tools: t }: { tools: Transcription }) {
+function SubtitleCueEditor({ tools: t, cue, speakers }: { tools: Transcription; cue: SubtitleCue; speakers: [string, string][] }) {
+  const [editMode, setEditMode] = useState<"text" | "speaker" | null>(null);
+  const [draft, setDraft] = useState(cue.text);
+  return (
+    <fieldset className="subtitle-cue-editor" disabled={t.busy || t.isGroupingPreview}>
+      <div className="subtitle-cue-actions">
+        <Button type="button" variant="outline" size="icon-sm" aria-label="Edit caption text" aria-pressed={editMode === "text"} onClick={() => {
+          setDraft(cue.text);
+          setEditMode(editMode === "text" ? null : "text");
+        }}><Pencil aria-hidden="true" /></Button>
+        {t.speakersEnabled && <Button type="button" variant="outline" size="icon-sm" aria-label="Change speaker" aria-pressed={editMode === "speaker"}
+          onClick={() => setEditMode(editMode === "speaker" ? null : "speaker")}><UserRound aria-hidden="true" /></Button>}
+        <SecondaryButton type="button" onClick={() => t.seek(cue.start)}>Seek to caption</SecondaryButton>
+      </div>
+      {editMode === "text" && <>
+        <textarea autoFocus aria-label="Caption text" value={draft} onChange={event => setDraft(event.target.value)} />
+        <div className="subtitle-cue-actions subtitle-cue-edit-actions">
+          <SecondaryButton type="button" onClick={() => setEditMode(null)}>Cancel</SecondaryButton>
+          <PrimaryButton type="button" onClick={() => { t.updateCue(cue.id, { text: draft }); setEditMode(null); }}>Save text</PrimaryButton>
+        </div>
+      </>}
+      {editMode === "speaker" && <FormRow label="Speaker">
+        <SelectControl value={cue.speaker || ""} onChange={speaker => { t.updateCue(cue.id, { speaker: speaker || undefined }); setEditMode(null); }}
+          options={[{ value: "", label: "Unassigned speaker" }, ...speakers.map(([value, label]) => ({ value, label }))]} />
+      </FormRow>}
+      <div className="subtitle-timing">
+        <SubtitleTimeInput label="Start (s)" value={cue.start} min={0} max={cue.end - .001} onCommit={start => t.updateCue(cue.id, { start })} />
+        <SubtitleTimeInput label="End (s)" value={cue.end} min={cue.start + .001} max={t.duration || undefined} onCommit={end => t.updateCue(cue.id, { end })} />
+      </div>
+      {cue.timingEstimated && <small className="subtitle-timing-note">Estimated split timing</small>}
+      <WordTimingEditor tools={t} cue={cue} />
+    </fieldset>
+  );
+}
+
+export function SubtitleTimeline({ tools: t, visibleStart = 0, visibleEnd = t.duration }: { tools: Transcription; visibleStart?: number; visibleEnd?: number }) {
   if (!t.displayProject || !t.duration) return null;
+  const range = visibleEnd - visibleStart;
+  if (range <= 0) return null;
   return <div className="subtitle-track" aria-label="Subtitle timeline">
-    {t.displayProject.cues.map(cue => <button key={cue.id} type="button"
+    {t.displayProject.cues.filter(cue => cue.end > visibleStart && cue.start < visibleEnd).map(cue => <button key={cue.id} type="button"
       className={t.activeCue?.id === cue.id ? "is-active" : ""}
-      style={{ left: `${Math.min(100, cue.start / t.duration * 100)}%`, width: `${Math.max(0.3, Math.min(t.duration, cue.end - cue.start) / t.duration * 100)}%` }}
+      style={{ left: `${(Math.max(cue.start, visibleStart) - visibleStart) / range * 100}%`, width: `${(Math.min(visibleEnd, cue.end) - Math.max(cue.start, visibleStart)) / range * 100}%` }}
       title={`${subtitleTimestamp(cue.start)}: ${cue.text}`}
-      aria-label={`Seek to subtitle: ${cue.text}`} onClick={() => t.seek(cue.start)}>{cue.text}</button>)}
+      aria-label={`Seek to subtitle: ${cue.text}`} onClick={() => { t.seek(cue.start); t.setTab("subtitles"); }}>{cue.text}</button>)}
   </div>;
 }
 
