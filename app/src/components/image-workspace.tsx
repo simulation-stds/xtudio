@@ -3,15 +3,17 @@ import { VosrControls, VosrJobStatus, VosrReviewActions } from "@/components/sid
 import { SkinMaskEditor } from "@/components/previews/skin-mask-editor";
 import { fileName, localAssetSrc } from "@/lib/media-utils";
 import { ImagePreview } from "@/components/previews/image-preview";
-import { GenerativePromptBox } from "@/components/generative-controls";
+import { GenerationSummary, GenerativePromptBox, ModelPicker } from "@/components/generative-controls";
 import { ImageSidebar } from "@/components/sidebars/image-sidebar";
 import { LogPanel } from "@/components/log-panel";
-import type { useImageTools } from "@/hooks/use-image-tools";
+import { SidebarAlert } from "@/components/sidebar-alert";
+import { SavedOutputAlert } from "@/components/saved-output-alert";
+import { FLUX2_MAX_REFERENCES, type useImageTools } from "@/hooks/use-image-tools";
 import type { RealEsrganDevice, VosrDevice } from "@/hooks/use-tool-state";
 import type { aspectRatios, ditherAlgorithms } from "@/lib/app-options";
 import { estimateImageEta } from "@/lib/eta";
 import { MediaSourceBar } from "@/components/previews/media-source-bar";
-import { SecondaryButton } from "@/components/app-controls";
+import { PrimaryButton, SecondaryButton } from "@/components/app-controls";
 import { useNativeMediaDrop } from "@/hooks/use-native-media-drop";
 import { FolderOpen, Upload } from "lucide-react";
 
@@ -25,6 +27,9 @@ type ImageWorkspaceProps = {
   vosrInstalling: boolean;
   vosrDevices: VosrDevice[];
   onOpenVosrSetup: () => void;
+  flux2Check?: "checking" | "checked" | "failed";
+  flux2Ready: boolean;
+  onOpenFlux2Setup: () => void;
   devices: RealEsrganDevice[];
   preferredModelDevice: string;
   log: string[];
@@ -43,6 +48,9 @@ export function ImageWorkspace({
   vosrInstalling,
   vosrDevices,
   onOpenVosrSetup,
+  flux2Check,
+  flux2Ready,
+  onOpenFlux2Setup,
   devices,
   preferredModelDevice,
   log,
@@ -51,12 +59,38 @@ export function ImageWorkspace({
   jobStep,
 }: ImageWorkspaceProps) {
   const [vosrSetupPath, setVosrSetupPath] = useState("");
+  const [generationSetupPath, setGenerationSetupPath] = useState("");
   const [resultInfo, setResultInfo] = useState<{ path: string; dimensions: string } | null>(null);
   const eta = estimateImageEta({
     imageAction: imageTools.imageAction,
     dimensions: imageTools.imageDimensions,
   });
   const isGenerating = imageTools.imageAction === "flux2";
+  const generated = imageTools.flux2Result;
+  const reviewingGeneration = Boolean(isGenerating && generated && generated.path !== generationSetupPath);
+  const generatedResult = reviewingGeneration ? generated : null;
+  const atReferenceLimit = imageTools.flux2References.length >= FLUX2_MAX_REFERENCES;
+  const referenceDrop = useNativeMediaDrop<HTMLFormElement>(paths => {
+    imageTools.addFlux2ReferencePaths(paths.filter(path => /\.(png|jpe?g|gif|bmp|webp|avif|apng)$/i.test(path)));
+  }, !isGenerating || reviewingGeneration || imageTools.isRunningFlux2 || atReferenceLimit);
+  const waitingForModel = flux2Check !== "checked";
+  const generationStatus = !isGenerating ? null : imageTools.isRunningFlux2 ? (
+    <SidebarAlert severity="running" title="Generating image" progress={jobProgress || undefined}
+      actions={<SecondaryButton type="button" onClick={() => void imageTools.cancelFlux2()}>Cancel generation</SecondaryButton>}>
+      <p>{jobStep || imageTools.flux2Status}</p>
+    </SidebarAlert>
+  ) : generatedResult ? <SavedOutputAlert key={generatedResult.path} path={generatedResult.path} title="Result ready" />
+    : waitingForModel || !flux2Ready ? (
+      <SidebarAlert severity={waitingForModel ? "ready" : "setup"} title={flux2Check === "failed" ? "Could not check FLUX.2" : waitingForModel ? "Checking FLUX.2" : "FLUX.2 setup required"}
+        actions={flux2Check === "failed" ? <SecondaryButton type="button" onClick={onRetryToolChecks}>Retry check</SecondaryButton>
+          : !waitingForModel && <PrimaryButton type="button" onClick={onOpenFlux2Setup}>Set up model</PrimaryButton>} />
+    ) : imageTools.flux2Failure ? (
+      <SidebarAlert severity={imageTools.flux2Failure.cancelled ? "cancelled" : "failure"}
+        title={imageTools.flux2Failure.cancelled ? "Generation cancelled" : "Generation failed"}
+        actions={<PrimaryButton type="button" disabled={!imageTools.flux2Prompt.trim()} onClick={() => void imageTools.runFlux2()}>Retry</PrimaryButton>}>
+        {!imageTools.flux2Failure.cancelled && <p>{imageTools.flux2Failure.message}</p>}
+      </SidebarAlert>
+    ) : generated && <SecondaryButton type="button" onClick={() => setGenerationSetupPath("")}>Review result</SecondaryButton>;
   const isVosr = imageTools.imageAction === "vosr";
   const resultPath = isVosr ? imageTools.vosrOutputPath : "";
   const reviewingVosr = Boolean(resultPath && (vosrSetupPath !== resultPath || imageTools.skinMaskEditing));
@@ -96,7 +130,7 @@ export function ImageWorkspace({
             {resultPath && <SecondaryButton type="button" onClick={() => setVosrSetupPath("")}>Review result</SecondaryButton>}
           </>
         )}
-        hideOutputName={reviewingVosr}
+        hideOutputName={reviewingVosr || reviewingGeneration}
         vosrStatus={isVosr && <VosrJobStatus tools={imageTools} ready={vosrReady} installing={vosrInstalling}
           setupMessage={vosrMessage} reviewing={reviewingVosr} progress={jobProgress} onOpenSetup={onOpenVosrSetup} />}
         imagePath={imageTools.imagePath}
@@ -127,13 +161,10 @@ export function ImageWorkspace({
         flux2Seed={imageTools.flux2Seed}
         flux2Device={imageTools.flux2Device}
         flux2CpuOffload={imageTools.flux2CpuOffload}
-        flux2References={imageTools.flux2References}
-        isRunningFlux2={imageTools.isRunningFlux2}
-        flux2Status={imageTools.flux2Status}
+        generationStatus={generationStatus}
+        generationResult={generatedResult && <GenerationSummary prompt={generatedResult.prompt} references={generatedResult.references} model="FLUX.2" />}
         devices={devices}
         preferredModelDevice={preferredModelDevice}
-        onDrop={imageTools.handleFlux2ReferenceDrop}
-        onChooseInputImage={imageTools.addFlux2References}
         onSetImageOutputName={imageTools.setImageOutputName}
         onUpdateCompressorSettings={imageTools.updateCompressorSettings}
         onUpdateDitherSettings={imageTools.updateDitherSettings}
@@ -153,10 +184,37 @@ export function ImageWorkspace({
         onSetFlux2Guidance={imageTools.setFlux2Guidance}
         onSetFlux2Seed={imageTools.setFlux2Seed}
         onSetFlux2Device={imageTools.setFlux2Device}
-        onSetFlux2CpuOffload={imageTools.setFlux2CpuOffload}
-        onRemoveFlux2Reference={imageTools.removeFlux2Reference} />
-      <div className={isGenerating ? "media-workspace-main is-generating" : "media-workspace-main"}>
-        {!isGenerating && (
+        onSetFlux2CpuOffload={imageTools.setFlux2CpuOffload} />
+      {generatedResult ? (
+        <div className="media-workspace-main">
+          <MediaSourceBar name={fileName(generatedResult.path)} path={generatedResult.path} metadata="PNG"
+            actions={<SecondaryButton type="button" onClick={() => setGenerationSetupPath(generatedResult.path)}>Back to tool</SecondaryButton>} />
+          <div className="generated-image-stage">
+            <img src={localAssetSrc(generatedResult.path)} alt="FLUX.2 generated image" />
+          </div>
+        </div>
+      ) : isGenerating ? (
+        <div className="generation-stage">
+          <GenerativePromptBox prompt={imageTools.flux2Prompt} isRunning={imageTools.isRunningFlux2}
+            disabled={waitingForModel || !flux2Ready}
+            modelPicker={<ModelPicker value="flux2" options={[{ value: "flux2", label: "FLUX.2" }]} disabled={imageTools.isRunningFlux2} />}
+            attachments={{
+              references: imageTools.flux2References,
+              onChoose: imageTools.addFlux2References,
+              onRemove: imageTools.removeFlux2Reference,
+              onDrop: imageTools.handleFlux2ReferenceDrop,
+              dropTarget: referenceDrop.dropTarget,
+              dragging: referenceDrop.dragging,
+              atLimit: atReferenceLimit,
+              help: "Add up to four reference images.",
+            }}
+            onPromptChange={imageTools.setFlux2Prompt}
+            onSubmit={imageTools.runFlux2}
+            onCancel={imageTools.cancelFlux2} />
+          <p className="sr-only" role="status">{imageTools.flux2Status}</p>
+        </div>
+      ) : (
+        <div className="media-workspace-main">
           <MediaSourceBar ref={dropTarget} data-dragging={dragging}
             aria-label={reviewingVosr ? "Image result" : "Image file drop zone"}
             name={reviewingVosr ? fileName(resultPath) : imageTools.imageFileName || "No image loaded"}
@@ -174,63 +232,54 @@ export function ImageWorkspace({
               {hasSource ? <FolderOpen aria-hidden="true" /> : <Upload aria-hidden="true" />}
               {hasSource ? "Replace file" : "Browse image"}
             </SecondaryButton>} />
-        )}
-        <div className="preview-stack image-preview-stack">
-          {imageTools.imageAction === "vosr" && imageTools.skinMaskEditing ? (
-            <SkinMaskEditor key={imageTools.vosrOutputPath}
-              src={localAssetSrc(imageTools.vosrOutputPath)}
-              autoMask={imageTools.detectedSkinMask}
-              mode={imageTools.skinDetectionMode}
-              onModeChange={imageTools.setSkinDetectionMode}
-              crop={imageTools.skinCrop}
-              onCropChange={imageTools.setSkinCrop}
-              coverage={imageTools.skinMaskCoverage}
-              onCoverageChange={imageTools.setSkinMaskCoverage}
-              strokes={imageTools.skinStrokes}
-              onDetect={imageTools.detectSkinMask}
-              onClear={imageTools.clearSkinMask}
-              onStrokesChange={imageTools.setSkinStrokes}
-              onApply={imageTools.enhanceVosrSkin}
-              onClose={() => imageTools.setSkinMaskEditing(false)}
-              detecting={imageTools.isDetectingSkin}
-              busy={imageTools.isEnhancingVosr || imageTools.isDetectingSkin} />
-          ) : (
-            <ImagePreview
-              imageAction={imageTools.imageAction}
-              imageSrc={imageTools.imageSrc}
-              gifFrames={imageTools.gifFrames}
-              ditherGifFrames={imageTools.ditherGifFrames}
-              isDitherReady={imageTools.isDitherReady}
-              ditherFitMode={imageTools.ditherSettings.fitMode}
-              ditherComparePreview={imageTools.ditherComparePreview}
-              compressorComparePreview={imageTools.compressorSettings.compareOriginal}
-              compressorOutputPath={imageTools.compressorOutputPath}
-              onToggleDitherCompare={() => imageTools.setDitherComparePreview(value => !value)}
-              ditherViewport={imageTools.ditherViewport}
-              onSetDitherViewport={imageTools.setDitherViewport}
-              vosrOutputPath={visibleResultPath}
-              vosrBlendSource={imageTools.vosrBlendSource}
-              vosrDetailPath={reviewingVosr && imageTools.vosrCompareDetail ? imageTools.vosrDetailPath : ""}
-              vosrStrength={imageTools.vosrStrength}
-              skinStrength={imageTools.skinStrength}
-              flux2OutputPath={imageTools.flux2OutputPath}
-              paletteResult={imageTools.paletteResult}
-              paletteColorFormat={imageTools.paletteSettings.colorFormat}
-              ditherCanvasRef={imageTools.ditherCanvasRef}
-              ditherSourceCanvasRef={imageTools.ditherSourceCanvasRef}
-              paletteCanvasRef={imageTools.paletteCanvasRef}
-              paletteSourceCanvasRef={imageTools.paletteSourceCanvasRef} />
-          )}
-          {imageTools.imageAction === "flux2" && (
-            <GenerativePromptBox
-              prompt={imageTools.flux2Prompt}
-              isRunning={imageTools.isRunningFlux2}
-              onPromptChange={imageTools.setFlux2Prompt}
-              onSubmit={imageTools.runFlux2}
-              onCancel={imageTools.cancelFlux2} />
-          )}
+          <div className="preview-stack image-preview-stack">
+            {imageTools.imageAction === "vosr" && imageTools.skinMaskEditing ? (
+              <SkinMaskEditor key={imageTools.vosrOutputPath}
+                src={localAssetSrc(imageTools.vosrOutputPath)}
+                autoMask={imageTools.detectedSkinMask}
+                mode={imageTools.skinDetectionMode}
+                onModeChange={imageTools.setSkinDetectionMode}
+                crop={imageTools.skinCrop}
+                onCropChange={imageTools.setSkinCrop}
+                coverage={imageTools.skinMaskCoverage}
+                onCoverageChange={imageTools.setSkinMaskCoverage}
+                strokes={imageTools.skinStrokes}
+                onDetect={imageTools.detectSkinMask}
+                onClear={imageTools.clearSkinMask}
+                onStrokesChange={imageTools.setSkinStrokes}
+                onApply={imageTools.enhanceVosrSkin}
+                onClose={() => imageTools.setSkinMaskEditing(false)}
+                detecting={imageTools.isDetectingSkin}
+                busy={imageTools.isEnhancingVosr || imageTools.isDetectingSkin} />
+            ) : (
+              <ImagePreview
+                imageAction={imageTools.imageAction}
+                imageSrc={imageTools.imageSrc}
+                gifFrames={imageTools.gifFrames}
+                ditherGifFrames={imageTools.ditherGifFrames}
+                isDitherReady={imageTools.isDitherReady}
+                ditherFitMode={imageTools.ditherSettings.fitMode}
+                ditherComparePreview={imageTools.ditherComparePreview}
+                compressorComparePreview={imageTools.compressorSettings.compareOriginal}
+                compressorOutputPath={imageTools.compressorOutputPath}
+                onToggleDitherCompare={() => imageTools.setDitherComparePreview(value => !value)}
+                ditherViewport={imageTools.ditherViewport}
+                onSetDitherViewport={imageTools.setDitherViewport}
+                vosrOutputPath={visibleResultPath}
+                vosrBlendSource={imageTools.vosrBlendSource}
+                vosrDetailPath={reviewingVosr && imageTools.vosrCompareDetail ? imageTools.vosrDetailPath : ""}
+                vosrStrength={imageTools.vosrStrength}
+                skinStrength={imageTools.skinStrength}
+                paletteResult={imageTools.paletteResult}
+                paletteColorFormat={imageTools.paletteSettings.colorFormat}
+                ditherCanvasRef={imageTools.ditherCanvasRef}
+                ditherSourceCanvasRef={imageTools.ditherSourceCanvasRef}
+                paletteCanvasRef={imageTools.paletteCanvasRef}
+                paletteSourceCanvasRef={imageTools.paletteSourceCanvasRef} />
+            )}
+          </div>
         </div>
-      </div>
+      )}
       <LogPanel lines={log} onRetryToolChecks={onRetryToolChecks} eta={eta} progress={jobProgress} step={jobStep} />
     </section>
   );

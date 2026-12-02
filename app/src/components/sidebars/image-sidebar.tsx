@@ -1,11 +1,10 @@
 import { WorkspaceInspector } from "@/components/workspace-inspector";
 import { SavedOutputAlert } from "@/components/saved-output-alert";
 import { workspaceTool } from "@/lib/workspace-tools";
-import type { ReactNode, DragEvent } from "react";
+import type { ReactNode } from "react";
 import { FormRow, PrimaryButton, RangeControl, SecondaryButton, SelectControl, SwitchRow, type SelectOption } from "@/components/app-controls";
-import { GenerativeSizeControls, type GenerativeReferenceItem } from "@/components/generative-controls";
+import { GenerativeSizeControls } from "@/components/generative-controls";
 import { DitherControls } from "@/components/sidebars/dither-controls";
-import { ImageReferenceDropZone } from "@/components/sidebars/image-sidebar-sections";
 import { PaletteControls } from "@/components/sidebars/palette-controls";
 import type { RealEsrganDevice } from "@/hooks/use-tool-state";
 import type { CompressorSizeSummary } from "@/hooks/use-image-tools";
@@ -54,13 +53,10 @@ type ImageSidebarProps = {
   flux2Seed: string;
   flux2Device: string;
   flux2CpuOffload: boolean;
-  flux2References: GenerativeReferenceItem[];
-  isRunningFlux2: boolean;
-  flux2Status: string;
+  generationStatus: ReactNode;
+  generationResult: ReactNode;
   devices: RealEsrganDevice[];
   preferredModelDevice: string;
-  onDrop: (event: DragEvent<HTMLElement>) => void;
-  onChooseInputImage: () => void;
   onSetImageOutputName: (value: string) => void;
   onUpdateCompressorSettings: (patch: Partial<ImageCompressorSettings>) => void;
   onUpdateDitherSettings: (patch: Partial<DitherSettings>) => void;
@@ -81,7 +77,6 @@ type ImageSidebarProps = {
   onSetFlux2Seed: (value: string) => void;
   onSetFlux2Device: (value: string) => void;
   onSetFlux2CpuOffload: (checked: boolean) => void;
-  onRemoveFlux2Reference: (id: string) => void;
 };
 
 export function ImageSidebar({
@@ -117,13 +112,10 @@ export function ImageSidebar({
   flux2Seed,
   flux2Device,
   flux2CpuOffload,
-  flux2References,
-  isRunningFlux2,
-  flux2Status,
+  generationStatus,
+  generationResult,
   devices,
   preferredModelDevice,
-  onDrop,
-  onChooseInputImage,
   onSetImageOutputName,
   onUpdateCompressorSettings,
   onUpdateDitherSettings,
@@ -144,13 +136,12 @@ export function ImageSidebar({
   onSetFlux2Seed,
   onSetFlux2Device,
   onSetFlux2CpuOffload,
-  onRemoveFlux2Reference,
 }: ImageSidebarProps) {
   const selectedTool = workspaceTool("image", imageAction);
   const savedPercent = compressorSizeSummary?.saved.match(/\(([\d.]+)%\)$/)?.[1];
   return (
-    <WorkspaceInspector title={imageAction === "dither" ? "Dither" : selectedTool?.label ?? "Image"} description={selectedTool?.description}
-      status={imageAction === "vosr" ? vosrStatus : imageAction === "compress" && compressorSavedPath && <SavedOutputAlert key={compressorSavedPath} path={compressorSavedPath} />}
+    <WorkspaceInspector title={generationResult ? "Generated image" : imageAction === "dither" ? "Dither" : selectedTool?.label ?? "Image"} description={selectedTool?.description}
+      status={imageAction === "vosr" ? vosrStatus : imageAction === "flux2" ? generationStatus : imageAction === "compress" && compressorSavedPath && <SavedOutputAlert key={compressorSavedPath} path={compressorSavedPath} />}
       actions={imageAction === "vosr" ? vosrActions : ["dither", "palette", "compress"].includes(imageAction) && (
         <>
           {imageAction === "dither" && (
@@ -194,12 +185,6 @@ export function ImageSidebar({
           )}
         </>
       )}>
-      {imageAction === "flux2" && (
-        <ImageReferenceDropZone disabled={isRunningFlux2}
-          references={flux2References} onDrop={onDrop} onChooseInputImage={onChooseInputImage}
-          onRemoveReference={onRemoveFlux2Reference} />
-      )}
-
       {imageAction === "dither" && (
         <DitherControls
           ditherSettings={ditherSettings}
@@ -227,9 +212,9 @@ export function ImageSidebar({
 
       {imageAction === "vosr" && vosrControls}
 
-      {imageAction === "flux2" && (
-        <section className="panel">
-          <h2>Setup</h2>
+      {imageAction === "flux2" && (generationResult || (
+        <details className="image-inspector-disclosure">
+          <summary>Generation settings</summary>
           <GenerativeSizeControls
             orientation={flux2AspectOrientation}
             aspectRatio={flux2AspectRatio}
@@ -268,8 +253,8 @@ export function ImageSidebar({
           <SwitchRow checked={flux2CpuOffload} onCheckedChange={onSetFlux2CpuOffload} help="Offload model parts to CPU to reduce VRAM pressure. This is slower but more likely to fit.">
             CPU offload
           </SwitchRow>
-        </section>
-      )}
+        </details>
+      ))}
 
       {!hideOutputName && <details className="image-inspector-disclosure">
         <summary>Output name</summary>
@@ -277,7 +262,6 @@ export function ImageSidebar({
           <Input value={imageOutputName} onChange={(event) => onSetImageOutputName(event.currentTarget.value)} />
         </FormRow>
       </details>}
-      {imageAction === "flux2" && <p className="image-preview-note">{flux2Status}</p>}
       {imageAction === "dither" && imageMeta && <p className="image-preview-note"><code>{imageMeta}</code></p>}
     </WorkspaceInspector>
   );

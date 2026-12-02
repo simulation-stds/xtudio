@@ -28,7 +28,6 @@ type ImagePreviewProps = {
   vosrDetailPath: string;
   vosrStrength: number;
   skinStrength: number;
-  flux2OutputPath: string;
   paletteResult: PaletteResult | null;
   paletteColorFormat: ColorFormat;
   ditherCanvasRef: RefObject<HTMLCanvasElement | null>;
@@ -55,7 +54,6 @@ export function ImagePreview({
   vosrDetailPath,
   vosrStrength,
   skinStrength,
-  flux2OutputPath,
   paletteResult,
   paletteColorFormat,
   ditherCanvasRef,
@@ -66,7 +64,6 @@ export function ImagePreview({
   const detailSrc = localAssetSrc(vosrDetailPath);
   const restoreSrc = localAssetSrc(vosrOutputPath);
   const restoreBeforeSrc = detailSrc ? restoreSrc : vosrBlendSource;
-  const flux2Src = localAssetSrc(flux2OutputPath);
   const compressorSrc = localAssetSrc(compressorOutputPath);
   const [ditherDataUrl, setDitherDataUrl] = useState("");
   const [ditherOriginalDataUrl, setDitherOriginalDataUrl] = useState("");
@@ -399,15 +396,6 @@ export function ImagePreview({
         </>
       )}
 
-      {imageAction === "flux2" && (
-        <div className="dither-preview-shell">
-          {flux2Src ? (
-            <img className="ai-preview-image" src={flux2Src} alt="Flux.2 generated image" />
-          ) : (
-            <div className="empty-state"><strong>Ready for a prompt</strong><p>Describe an image below and generate it locally.</p></div>
-          )}
-        </div>
-      )}
     </section>
   );
 }

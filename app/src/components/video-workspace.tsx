@@ -3,8 +3,10 @@ import { VideoEffectsComparison } from "@/components/previews/video-effects-comp
 import { SubtitleCaption, SubtitleTimeline } from "@/components/transcription-tools";
 import type { Transcription } from "@/hooks/use-transcription";
 import { LogPanel } from "@/components/log-panel";
-import { SwitchRow } from "@/components/app-controls";
-import { GenerativePromptBox } from "@/components/generative-controls";
+import { PrimaryButton, SecondaryButton, SwitchRow } from "@/components/app-controls";
+import { GenerationSummary, GenerativePromptBox, ModelPicker } from "@/components/generative-controls";
+import { SidebarAlert } from "@/components/sidebar-alert";
+import { SavedOutputAlert } from "@/components/saved-output-alert";
 import { PreviewRangeActions } from "@/components/previews/video-player-shell";
 import { VideoPreview } from "@/components/previews/video-preview";
 import { VideoSourceBar } from "@/components/previews/video-source-bar";
@@ -12,6 +14,7 @@ import { VideoSidebar } from "@/components/sidebars/video-sidebar";
 import type { useDerivedUiState } from "@/hooks/use-derived-ui-state";
 import type { useFilePickers } from "@/hooks/use-file-pickers";
 import type { useModelCompare } from "@/hooks/use-model-compare";
+import { useNativeMediaDrop } from "@/hooks/use-native-media-drop";
 import type { useToolState } from "@/hooks/use-tool-state";
 import type { useVideoForm } from "@/hooks/use-video-form";
 import type { getVideoSelectionMetrics, useVideoInteractionState } from "@/hooks/use-video-interaction-state";
@@ -20,7 +23,12 @@ import type { useVideoMedia } from "@/hooks/use-video-media";
 import type { useVideoPlayback } from "@/hooks/use-video-playback";
 import type { useVideoTimeline } from "@/hooks/use-video-timeline";
 import { estimateVideoEta } from "@/lib/eta";
-import { formatTimecode, imageSource } from "@/lib/media-utils";
+import { fileName, formatTimecode, imageSource, localAssetSrc } from "@/lib/media-utils";
+
+const wanModels = [
+  { value: "wan21_generate", label: "WAN 2.1" },
+  { value: "wan22_generate", label: "WAN 2.2" },
+];
 
 type VideoWorkspaceProps = {
   transcription: Transcription;
@@ -39,6 +47,7 @@ type VideoWorkspaceProps = {
   log: string[];
   onRetryToolChecks?: () => void;
   onOpenUpscaleSetup: () => void;
+  onOpenWanSetup: () => void;
   jobProgress: number;
   jobStep: string;
   appendLog: (message: string) => void;
@@ -61,12 +70,66 @@ export function VideoWorkspace({
   log,
   onRetryToolChecks,
   onOpenUpscaleSetup,
+  onOpenWanSetup,
   jobProgress,
   jobStep,
   appendLog,
 }: VideoWorkspaceProps) {
   const [editRange, setEditRange] = useState(false);
+  const [generationSetupPath, setGenerationSetupPath] = useState("");
   const isTrim = videoForm.action === "trim_mp4";
+  const isWan22 = videoForm.action === "wan22_generate";
+  const isGenerating = isWan22 || videoForm.action === "wan21_generate";
+  const generated = videoJobs.generatedVideo;
+  const currentGeneration = generated?.action === videoForm.action && generated.path === videoMedia.inputPath ? generated : null;
+  const reviewingGeneration = Boolean(currentGeneration && currentGeneration.path !== generationSetupPath && !videoForm.isRunning);
+  const referencePath = filePickers.wan22ReferencePath;
+  const wanReference = referencePath ? [{ id: referencePath, path: referencePath, name: fileName(referencePath), src: localAssetSrc(referencePath) }] : [];
+  const modelCheck = toolState.checks[isWan22 ? "wan22" : "wan21"];
+  const wanStatus = isWan22 ? toolState.wan22Status : toolState.wan21Status;
+  const modelReady = modelCheck === "checked" && Boolean(wanStatus?.runtimeReady && wanStatus.modelReady);
+  const modelLabel = isWan22 ? "WAN 2.2" : "WAN 2.1";
+  const canReplaceReference = isWan22 && !videoForm.isRunning && !reviewingGeneration;
+  function dropReference(paths: string[]) {
+    const path = paths.find(candidate => /\.(png|jpe?g|webp|bmp)$/i.test(candidate));
+    if (path) filePickers.setWan22Reference(path);
+  }
+  const referenceDrop = useNativeMediaDrop<HTMLFormElement>(dropReference, !canReplaceReference);
+  const composer = isGenerating && !reviewingGeneration && (
+    <GenerativePromptBox prompt={isWan22 ? videoForm.wan22Prompt : videoForm.wan21Prompt}
+      placeholder="Describe the video you want to generate…" submitTitle="Generate video"
+      isRunning={videoForm.isRunning} disabled={!modelReady || transcription.busy}
+      onPromptChange={isWan22 ? videoForm.setWan22Prompt : videoForm.setWan21Prompt}
+      onSubmit={videoJobs.runJob} onCancel={isWan22 ? videoJobs.cancelWan22 : videoJobs.cancelWan21}
+      attachments={isWan22 ? {
+        references: wanReference,
+        onChoose: filePickers.chooseWan22Reference,
+        onRemove: filePickers.clearWan22Reference,
+        onDrop: event => dropReference(Array.from(event.dataTransfer.files).map(file => (file as File & { path?: string }).path || "")),
+        dropTarget: referenceDrop.dropTarget,
+        dragging: referenceDrop.dragging,
+        chooseLabel: wanReference.length ? "Replace reference image" : "Add reference image",
+        help: "WAN 2.2 supports one optional reference image.",
+      } : undefined}
+      modelPicker={<ModelPicker value={videoForm.action} options={wanModels} disabled={videoForm.isRunning} onChange={next => {
+        if (next === "wan22_generate" && !videoForm.wan22Prompt) videoForm.setWan22Prompt(videoForm.wan21Prompt);
+        if (next === "wan21_generate" && !videoForm.wan21Prompt) videoForm.setWan21Prompt(videoForm.wan22Prompt);
+        videoForm.setAction(next);
+      }} />} />
+  );
+  const generationStatus = !isGenerating ? null : reviewingGeneration && currentGeneration ? (
+    <SavedOutputAlert key={currentGeneration.path} path={currentGeneration.path} title="Result ready" />
+  ) : !modelReady && !videoForm.isRunning ? (
+    <SidebarAlert severity={modelCheck === "checked" ? "setup" : "ready"}
+      title={modelCheck === "failed" ? `Could not check ${modelLabel}` : modelCheck === "checked" ? `${modelLabel} setup required` : `Checking ${modelLabel}`}
+      actions={modelCheck === "failed" ? <SecondaryButton type="button" onClick={onRetryToolChecks}>Retry check</SecondaryButton>
+        : modelCheck === "checked" && <PrimaryButton type="button" onClick={onOpenWanSetup}>Set up model</PrimaryButton>}>
+      {modelCheck === "checked" && wanStatus?.message && <p>{wanStatus.message}</p>}
+    </SidebarAlert>
+  ) : currentGeneration && !videoForm.isRunning && videoJobs.currentJob?.kind === "saved" ? (
+    <SecondaryButton type="button" onClick={() => setGenerationSetupPath("")}>Review result</SecondaryButton>
+  ) : null;
+  const hasVideoPreview = !isGenerating || Boolean(videoMedia.inputPath);
   const fitRange = () => void videoMedia.loadPreviewRange(videoInteraction.trimStart, videoInteraction.trimEnd);
   const showFullRange = () => void videoMedia.loadPreviewRange(0, videoMetrics.duration);
   const eta = estimateVideoEta({
@@ -109,10 +172,15 @@ export function VideoWorkspace({
         onTrimStart={videoPlayback.setStart}
         onTrimEnd={videoPlayback.setEnd}
         onOpenUpscaleSetup={onOpenUpscaleSetup}
+        generationStatus={generationStatus}
+        generationResult={reviewingGeneration && currentGeneration && (
+          <GenerationSummary prompt={currentGeneration.prompt} references={currentGeneration.references.map(fileName)} model={modelLabel} />
+        )}
         jobProgress={jobProgress}
         jobStep={jobStep} />
-      <div className="media-workspace-main">
+      {hasVideoPreview ? <div className="media-workspace-main">
         <VideoSourceBar media={videoMedia}
+          onBackToTool={reviewingGeneration && currentGeneration ? () => setGenerationSetupPath(currentGeneration.path) : undefined}
           canOpenProject={Boolean(transcription.source) && !transcription.busy && !transcription.blocked && !transcription.isGroupingPreview && videoForm.action === "transcribe"}
           onOpenProject={() => void transcription.importProject()} />
         <div className="preview-stack video-preview-stack">
@@ -189,28 +257,9 @@ export function VideoWorkspace({
             formatTime={formatTimecode}
             imageSource={imageSource} />
           <SubtitleTimeline tools={transcription} />
-          {videoForm.action === "wan22_generate" && (
-            <GenerativePromptBox
-              prompt={videoForm.wan22Prompt}
-              placeholder="Describe the video you want Wan2.2 to generate..."
-              submitTitle="Generate video"
-              isRunning={videoForm.isRunning}
-              onPromptChange={videoForm.setWan22Prompt}
-              onSubmit={videoJobs.runJob}
-              onCancel={videoJobs.cancelWan22} />
-          )}
-          {videoForm.action === "wan21_generate" && (
-            <GenerativePromptBox
-              prompt={videoForm.wan21Prompt}
-              placeholder="Describe the video you want Wan2.1 to generate..."
-              submitTitle="Generate video"
-              isRunning={videoForm.isRunning}
-              onPromptChange={videoForm.setWan21Prompt}
-              onSubmit={videoJobs.runJob}
-              onCancel={videoJobs.cancelWan21} />
-          )}
+          {composer}
         </div>
-      </div>
+      </div> : <div className="generation-stage">{composer}</div>}
       <LogPanel transcription={transcription} lines={log} onRetryToolChecks={onRetryToolChecks} eta={eta} progress={jobProgress} step={jobStep} />
     </section>
   );

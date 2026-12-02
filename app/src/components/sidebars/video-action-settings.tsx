@@ -179,7 +179,6 @@ export function VideoActionSettings({
   if (videoForm.action === "wan22_generate") {
     return (
       <Wan22Settings
-        referencePath={filePickers.wan22ReferencePath}
         orientation={videoForm.wan22Orientation}
         size={videoForm.wan22Size}
         frameCount={videoForm.wan22FrameCount}
@@ -192,9 +191,6 @@ export function VideoActionSettings({
         offloadModel={videoForm.wan22OffloadModel}
         convertModelDtype={videoForm.wan22ConvertModelDtype}
         t5Cpu={videoForm.wan22T5Cpu}
-        onChooseReference={filePickers.chooseWan22Reference}
-        onSetReference={filePickers.setWan22Reference}
-        onClearReference={filePickers.clearWan22Reference}
         onSetOrientation={videoForm.setWan22Orientation}
         onSetFrameCount={videoForm.setWan22FrameCount}
         onSetSteps={videoForm.setWan22Steps}

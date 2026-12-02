@@ -47,7 +47,7 @@ type UseImageToolsArgs = {
   resetJobProgress: () => void;
 };
 
-const FLUX2_MAX_REFERENCES = 4;
+export const FLUX2_MAX_REFERENCES = 4;
 
 export function useImageTools({ toolCategory, preferredModelDevice, appendLog, resetJobProgress }: UseImageToolsArgs) {
   const ditherCanvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -120,9 +120,11 @@ export function useImageTools({ toolCategory, preferredModelDevice, appendLog, r
   const [flux2Device, setFlux2Device] = useState(defaultModelDevice(preferredModelDevice));
   const [flux2CpuOffload, setFlux2CpuOffload] = useState(true);
   const [flux2References, setFlux2References] = useState<GenerativeReferenceItem[]>([]);
-  const [flux2Status, setFlux2Status] = useState("Enter a prompt to generate with Flux.2.");
-  const [flux2OutputPath, setFlux2OutputPath] = useState("");
+  const [flux2Status, setFlux2Status] = useState("");
+  const [flux2Result, setFlux2Result] = useState<{ path: string; prompt: string; references: string[] } | null>(null);
+  const [flux2Failure, setFlux2Failure] = useState<{ cancelled: boolean; message: string } | null>(null);
   const [isRunningFlux2, setIsRunningFlux2] = useState(false);
+  const flux2InFlight = useRef(false);
 
   const {
     imagePath,
@@ -152,7 +154,7 @@ export function useImageTools({ toolCategory, preferredModelDevice, appendLog, r
       setDitherStatus(`Loaded ${loadedLabel}`);
       setPaletteStatus(`Loaded ${loadedLabel}`);
       setCompressorStatus(`Loaded ${loadedLabel}`);
-      setFlux2Status("Enter a prompt to generate with Flux.2.");
+      setFlux2Status("");
       setCompressorPreview(null);
       appendLog(`Image ready: ${loadedLabel}`);
     },
@@ -523,13 +525,16 @@ export function useImageTools({ toolCategory, preferredModelDevice, appendLog, r
   }
 
   async function runFlux2() {
+    if (flux2InFlight.current) return;
     if (!flux2Prompt.trim()) {
       setFlux2Status("Enter a prompt before running Flux.2.");
       appendLog("Flux.2 needs a prompt.");
       return;
     }
+    flux2InFlight.current = true;
     setIsRunningFlux2(true);
-    setFlux2OutputPath("");
+    setFlux2Result(null);
+    setFlux2Failure(null);
     setFlux2Status("Flux.2 is running.");
     resetJobProgress();
     appendLog("Starting Flux.2 generation...");
@@ -549,14 +554,15 @@ export function useImageTools({ toolCategory, preferredModelDevice, appendLog, r
         },
       });
       appendTailLog(appendLog, result.log);
-      setFlux2OutputPath(result.outputPath);
-      setFlux2Status(`Flux.2 output: ${result.outputPath}`);
+      setFlux2Result({ path: result.outputPath, prompt: flux2Prompt, references: flux2References.map(reference => reference.name) });
+      setFlux2Status("");
       appendLog(`Flux.2 complete: ${result.outputPath}`);
     } catch (error) {
       const message = String(error).trim();
-      setFlux2Status(`Flux.2 failed: ${message}`);
+      setFlux2Failure({ cancelled: /\bcancell?ed\b/i.test(message), message });
       appendLog(`Flux.2 failed: ${message}`);
     } finally {
+      flux2InFlight.current = false;
       setIsRunningFlux2(false);
     }
   }
@@ -849,7 +855,8 @@ export function useImageTools({ toolCategory, preferredModelDevice, appendLog, r
     flux2CpuOffload,
     flux2References,
     flux2Status,
-    flux2OutputPath,
+    flux2Result,
+    flux2Failure,
     isRunningFlux2,
     setImageAction,
     setImageOutputName,
@@ -866,6 +873,7 @@ export function useImageTools({ toolCategory, preferredModelDevice, appendLog, r
     setFlux2Device,
     setFlux2CpuOffload,
     addFlux2References,
+    addFlux2ReferencePaths,
     handleFlux2ReferenceDrop,
     useCurrentImageAsFlux2Reference,
     removeFlux2Reference,

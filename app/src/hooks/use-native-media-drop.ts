@@ -2,8 +2,8 @@ import { useEffect, useRef, useState } from "react";
 import { isTauri } from "@tauri-apps/api/core";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 
-export function useNativeMediaDrop(onDrop: (paths: string[]) => void, disabled: boolean) {
-  const dropTarget = useRef<HTMLElement>(null);
+export function useNativeMediaDrop<T extends HTMLElement = HTMLElement>(onDrop: (paths: string[]) => void, disabled: boolean) {
+  const dropTarget = useRef<T>(null);
   const options = useRef({ onDrop, disabled });
   options.current = { onDrop, disabled };
   const [dragging, setDragging] = useState(false);

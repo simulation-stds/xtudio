@@ -61,6 +61,7 @@ export function useVideoJobs({
   resetJobProgress,
 }: UseVideoJobsArgs) {
   const [jobStatus, setJobStatus] = useState<VideoJobStatus | null>(null);
+  const [generatedVideo, setGeneratedVideo] = useState<{ path: string; action: string; prompt: string; references: string[] } | null>(null);
   const jobInFlight = useRef(false);
 
   const runJob = useCallback(async () => {
@@ -225,6 +226,9 @@ export function useVideoJobs({
       appendLog(`Done: ${result.outputPath}`);
       setJobStatus({ ...jobSource, kind: "saved", outputPath: result.outputPath });
       if (isGenerativeVideo) {
+        setGeneratedVideo({ path: result.outputPath, action: videoForm.action,
+          prompt: isWan22 ? videoForm.wan22Prompt : videoForm.wan21Prompt,
+          references: isWan22 && wan22ReferencePath ? [wan22ReferencePath] : [] });
         await onVideoOutput(result.outputPath);
       }
     } catch (error) {
@@ -279,7 +283,7 @@ export function useVideoJobs({
     jobStatus.inputPath === inputPath || (jobStatus.kind === "saved" && jobStatus.outputPath === inputPath)
   ) ? jobStatus : null;
 
-  return { runJob, cancelUpscale, cancelFaceFusion, cancelWan22, cancelWan21, currentJob };
+  return { runJob, cancelUpscale, cancelFaceFusion, cancelWan22, cancelWan21, currentJob, generatedVideo };
 }
 
 function buildVideoEtaInput({

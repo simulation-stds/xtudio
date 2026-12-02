@@ -1,5 +1,16 @@
-.image-workspace .media-workspace-main.is-generating {
-  grid-template-rows: minmax(0, 1fr);
+.generated-image-stage {
+  display: grid;
+  min-width: 0;
+  min-height: 0;
+  place-items: center;
+  overflow: hidden;
+}
+
+.generated-image-stage img {
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  object-fit: contain;
 }
 
 .image-workspace .image-preview-stack {

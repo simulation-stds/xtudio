@@ -6,17 +6,18 @@ import { useNativeMediaDrop } from "@/hooks/use-native-media-drop";
 import type { useVideoMedia } from "@/hooks/use-video-media";
 import { fileName, formatTimecode } from "@/lib/media-utils";
 
-export function VideoSourceBar({ media, canOpenProject, onOpenProject }: {
+export function VideoSourceBar({ media, canOpenProject, onOpenProject, onBackToTool }: {
   media: ReturnType<typeof useVideoMedia>;
   canOpenProject: boolean;
   onOpenProject: () => void;
+  onBackToTool?: () => void;
 }) {
-  const { dropTarget, dragging } = useNativeMediaDrop(paths => void media.loadDroppedVideo(paths), media.isLoading);
+  const { dropTarget, dragging } = useNativeMediaDrop(paths => void media.loadDroppedVideo(paths), media.isLoading || Boolean(onBackToTool));
   const { metadata } = media;
   return (
     <MediaSourceBar ref={dropTarget} className="video-source-bar" aria-label="Video file drop zone"
       aria-busy={media.isLoading} data-dragging={dragging}
-      onDrop={media.handleDrop} onDragOver={event => event.preventDefault()}
+      onDrop={onBackToTool ? event => event.preventDefault() : media.handleDrop} onDragOver={event => event.preventDefault()}
       name={metadata ? fileName(media.inputPath) : media.isLoading ? "Loading video…" : "No video loaded"}
       path={metadata ? media.inputPath : undefined}
       metadata={metadata
@@ -24,10 +25,11 @@ export function VideoSourceBar({ media, canOpenProject, onOpenProject }: {
         : "Drop a video here or browse for a file."}
       actions={<>
         {canOpenProject && <Button variant="ghost" type="button" onClick={onOpenProject}>Open subtitle project</Button>}
-        <SecondaryButton type="button" disabled={media.isLoading} onClick={() => void media.chooseInputVideo()}>
-          {metadata ? <FolderOpen aria-hidden="true" /> : <Upload aria-hidden="true" />}
-          {metadata ? "Replace file" : "Browse video"}
-        </SecondaryButton>
+        {onBackToTool ? <SecondaryButton type="button" onClick={onBackToTool}>Back to tool</SecondaryButton> : (
+          <SecondaryButton type="button" disabled={media.isLoading} onClick={() => void media.chooseInputVideo()}>
+            {metadata ? <FolderOpen aria-hidden="true" /> : <Upload aria-hidden="true" />}
+            {metadata ? "Replace file" : "Browse video"}
+          </SecondaryButton>)}
       </>} />
   );
 }

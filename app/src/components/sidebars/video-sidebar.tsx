@@ -4,8 +4,8 @@ import { workspaceTool } from "@/lib/workspace-tools";
 import { VideoEffectsControls } from "./video-effects-controls";
 import type { Transcription } from "@/hooks/use-transcription";
 import { SubtitleOptions, TranscriptionTools } from "@/components/transcription-tools";
-import { useEffect } from "react";
-import { FormRow, PrimaryButton, SecondaryButton, SelectControl } from "@/components/app-controls";
+import { useEffect, type ReactNode } from "react";
+import { FormRow, PrimaryButton, SecondaryButton } from "@/components/app-controls";
 import { VideoActionSettings } from "@/components/sidebars/video-action-settings";
 import { VideoTrimSettings } from "@/components/sidebars/video-trim-settings";
 import { VideoJobAlert } from "@/components/sidebars/video-job-alert";
@@ -41,6 +41,8 @@ type VideoSidebarProps = {
   onTrimStart: (seconds: number) => void;
   onTrimEnd: (seconds: number) => void;
   onOpenUpscaleSetup: () => void;
+  generationStatus: ReactNode;
+  generationResult: ReactNode;
   jobProgress: number;
   jobStep: string;
 };
@@ -64,6 +66,8 @@ export function VideoSidebar({
   onTrimStart,
   onTrimEnd,
   onOpenUpscaleSetup,
+  generationStatus,
+  generationResult,
   jobProgress,
   jobStep,
 }: VideoSidebarProps) {
@@ -100,7 +104,7 @@ export function VideoSidebar({
     : videoForm.action === "facefusion" ? videoJobs.cancelFaceFusion
     : isWan22 ? videoJobs.cancelWan22
     : isWan21 ? videoJobs.cancelWan21 : undefined;
-  const status = needsUpscaleSetup && currentJob?.kind !== "running" ? (
+  const status = generationStatus || (needsUpscaleSetup && currentJob?.kind !== "running" ? (
     <SidebarAlert severity="setup" title="Upscale model missing"
       detail={["Real-ESRGAN", videoForm.selectedModel].filter(Boolean).join(" · ")}
       actions={<Button type="button" onClick={onOpenUpscaleSetup}>Set up model</Button>}>
@@ -110,7 +114,7 @@ export function VideoSidebar({
     <VideoJobAlert key={currentJob.kind === "saved" ? currentJob.outputPath : currentJob.kind}
       job={currentJob} action={actionLabel} step={jobStep} progress={jobProgress}
       onCancel={cancel} onRetry={videoJobs.runJob} retryDisabled={runDisabled || transcription.busy} />
-  ) : null;
+  ) : null);
 
   const outputName = (
     <FormRow label="Name">
@@ -123,11 +127,26 @@ export function VideoSidebar({
       {actionLabel}
     </PrimaryButton>
   );
+  const actionSettings = !generationResult && videoForm.action !== "transcribe" && hasSetup && (
+    <VideoActionSettings
+      videoForm={videoForm}
+      videoMedia={videoMedia}
+      toolState={toolState}
+      filePickers={filePickers}
+      derivedState={derivedState}
+      faceFusionSourceSrc={faceFusionSourceSrc}
+      faceFusionSourceName={faceFusionSourceName}
+      preferredModelDevice={preferredModelDevice}
+      isComparingModels={modelCompare.isComparingModels}
+      hasCurrentVideoComparison={modelCompare.hasCurrentVideoComparison}
+      onCompareModels={modelCompare.compareModels}
+      onViewLastComparison={modelCompare.viewLastComparison} />
+  );
 
   return (
-    <WorkspaceInspector title={isTrim ? "Trim" : selectedTool?.label ?? "Video"} status={status}
+    <WorkspaceInspector title={generationResult ? "Generated video" : isGenerativeVideo ? "Generate video" : isTrim ? "Trim" : selectedTool?.label ?? "Video"} status={status}
       description={selectedTool?.description}
-      actions={videoForm.action !== "transcribe" && videoForm.action !== "video_effects" && (
+      actions={!isGenerativeVideo && videoForm.action !== "transcribe" && videoForm.action !== "video_effects" && (
         isTrim ? (
           <div className="video-trim-actions">
             <SecondaryButton type="button" disabled={!videoMedia.metadata || videoMedia.isLoading || (!rangeFitted && !canFitRange)}
@@ -149,44 +168,20 @@ export function VideoSidebar({
         </>
       )}
 
-      {isGenerativeVideo && (
-        <section className="panel" aria-label="Generation model">
-          <FormRow label="Model">
-            <SelectControl value={videoForm.action} disabled={videoForm.isRunning} onChange={videoForm.setAction} options={[
-              { value: "wan22_generate", label: "WAN 2.2" },
-              { value: "wan21_generate", label: "WAN 2.1" },
-            ]} />
-          </FormRow>
-        </section>
-      )}
+      {generationResult}
 
       {videoForm.action === "transcribe" && <TranscriptionTools tools={transcription} />}
       {videoForm.action === "video_effects" && <VideoEffectsControls tools={transcription} />}
       <SubtitleOptions tools={transcription} />
-      {videoForm.action !== "transcribe" && hasSetup && (
-        <div className="panel">
-          <h2>Setup</h2>
-          <VideoActionSettings
-            videoForm={videoForm}
-            videoMedia={videoMedia}
-            toolState={toolState}
-            filePickers={filePickers}
-            derivedState={derivedState}
-            faceFusionSourceSrc={faceFusionSourceSrc}
-            faceFusionSourceName={faceFusionSourceName}
-            preferredModelDevice={preferredModelDevice}
-            isComparingModels={modelCompare.isComparingModels}
-            hasCurrentVideoComparison={modelCompare.hasCurrentVideoComparison}
-            onCompareModels={modelCompare.compareModels}
-            onViewLastComparison={modelCompare.viewLastComparison} />
-        </div>
-      )}
+      {actionSettings && (isGenerativeVideo ? (
+        <details className="video-output-disclosure"><summary>Generation settings</summary>{actionSettings}</details>
+      ) : <div className="panel"><h2>Setup</h2>{actionSettings}</div>)}
 
-      {!isTrim && videoForm.action !== "transcribe" && videoForm.action !== "video_effects" && <div className="panel">
+      {!generationResult && !isTrim && videoForm.action !== "transcribe" && videoForm.action !== "video_effects" && <div className="panel">
         <h2>Output</h2>
         {outputName}
       </div>}
-      {!isTrim && videoMedia.metadata && (
+      {!isTrim && !isGenerativeVideo && videoMedia.metadata && (
         <div className="panel">
           <h2>Selection</h2>
           <p className="selection-time">{formatTimecode(videoInteraction.trimStart)} – {formatTimecode(videoInteraction.trimEnd)}</p>

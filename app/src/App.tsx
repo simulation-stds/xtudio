@@ -166,6 +166,11 @@ function App() {
               settingsState.setSettingsTab("video");
               settingsState.setIsSettingsOpen(true);
             }}
+            onOpenWanSetup={() => {
+              settingsState.setSettingsTab("video");
+              settingsState.setExpandedTool("wan");
+              settingsState.setIsSettingsOpen(true);
+            }}
             jobProgress={jobProgress}
             jobStep={jobStep}
             appendLog={appendLog} />
@@ -173,6 +178,13 @@ function App() {
         {toolCategory === "image" && (
           <ImageWorkspace
             imageTools={imageTools}
+            flux2Check={toolState.checks.flux2}
+            flux2Ready={Boolean(toolState.flux2Status?.runtimeReady)}
+            onOpenFlux2Setup={() => {
+              settingsState.setSettingsTab("image");
+              settingsState.setExpandedTool("flux2");
+              settingsState.setIsSettingsOpen(true);
+            }}
             vosrReady={Boolean(toolState.vosrStatus?.runtimeReady && toolState.vosrStatus.cudaReady)}
             vosrDevices={toolState.vosrStatus?.cudaDevices ?? []}
             vosrMessage={toolState.vosrStatus?.message}

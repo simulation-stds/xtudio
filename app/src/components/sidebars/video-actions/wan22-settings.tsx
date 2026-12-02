@@ -1,13 +1,10 @@
-import type { DragEvent } from "react";
-import { FormRow, PathButton, RangeControl, SelectControl, SwitchRow } from "@/components/app-controls";
+import { FormRow, RangeControl, SelectControl, SwitchRow } from "@/components/app-controls";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import type { RealEsrganDevice } from "@/components/sidebars/video-actions/types";
-import { fileName } from "@/lib/media-utils";
-import { ImagePlus, RectangleHorizontal, RectangleVertical, X } from "lucide-react";
+import { RectangleHorizontal, RectangleVertical } from "lucide-react";
 
 type Wan22SettingsProps = {
-  referencePath: string;
   orientation: string;
   size: string;
   frameCount: string;
@@ -20,9 +17,6 @@ type Wan22SettingsProps = {
   offloadModel: boolean;
   convertModelDtype: boolean;
   t5Cpu: boolean;
-  onChooseReference: () => void;
-  onSetReference: (path: string) => void;
-  onClearReference: () => void;
   onSetOrientation: (value: string) => void;
   onSetFrameCount: (value: string) => void;
   onSetSteps: (value: string) => void;
@@ -35,7 +29,6 @@ type Wan22SettingsProps = {
 };
 
 export function Wan22Settings({
-  referencePath,
   orientation,
   size,
   frameCount,
@@ -48,9 +41,6 @@ export function Wan22Settings({
   offloadModel,
   convertModelDtype,
   t5Cpu,
-  onChooseReference,
-  onSetReference,
-  onClearReference,
   onSetOrientation,
   onSetFrameCount,
   onSetSteps,
@@ -69,43 +59,8 @@ export function Wan22Settings({
   const frameNumber = normalizedWanFrameCount(frameCount);
   const durationSeconds = frameNumber / 24;
 
-  function handleReferenceDrop(event: DragEvent<HTMLButtonElement>) {
-    event.preventDefault();
-    const file = event.dataTransfer.files[0] as (File & { path?: string }) | undefined;
-    if (file?.path && /\.(png|jpe?g|webp|bmp)$/i.test(file.name)) {
-      onSetReference(file.path);
-    }
-  }
-
   return (
     <>
-      <FormRow label="Reference image" help="Optional image-to-video reference. Leave empty for text-to-video generation.">
-        <div className="source-preview-stack">
-          <PathButton
-            className="source-preview-button"
-            type="button"
-            onClick={onChooseReference}
-            onDrop={handleReferenceDrop}
-            onDragOver={(event) => event.preventDefault()}
-            aria-label={referencePath || "Choose Wan2.2 reference image"}
-          >
-            {referencePath ? (
-              <span>{fileName(referencePath)}</span>
-            ) : (
-              <>
-                <ImagePlus className="app-icon" />
-                Choose image
-              </>
-            )}
-          </PathButton>
-          {referencePath && (
-            <Button type="button" variant="outline" className="icon-button" title="Clear reference image" onClick={onClearReference}>
-              <X className="app-icon" />
-            </Button>
-          )}
-        </div>
-      </FormRow>
-
       <FormRow label="Orientation" help="Wan2.2 TI2V-5B supports the 720p horizontal and vertical presets used here.">
         <div className="dither-mode-switch" role="radiogroup" aria-label="Wan2.2 orientation">
           <Button type="button" className={orientation === "horizontal" ? "active" : ""} onClick={() => onSetOrientation("horizontal")} aria-pressed={orientation === "horizontal"}>

@@ -1,8 +1,11 @@
-import { FormRow, PrimaryButton, SecondaryButton } from "@/components/app-controls";
+import type { DragEvent, ReactNode, Ref } from "react";
+import { DropdownMenu } from "radix-ui";
+import { FormRow, SecondaryButton } from "@/components/app-controls";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { aspectRatiosForOrientation, type GenerativeAspectOrientation } from "@/lib/generative-sizing";
-import { ArrowUp, Crop, RectangleHorizontal, RectangleVertical, Square } from "lucide-react";
+import { ArrowUp, ChevronDown, Crop, ImagePlus, Info, RectangleHorizontal, RectangleVertical, Square, X } from "lucide-react";
 
 export type GenerativeReferenceItem = {
   id: string;
@@ -10,6 +13,16 @@ export type GenerativeReferenceItem = {
   name: string;
   src: string;
 };
+
+export function GenerationSummary({ prompt, references, model }: { prompt: string; references: string[]; model: string }) {
+  return (
+    <dl className="generation-summary">
+      <div><dt>Prompt</dt><dd>{prompt}</dd></div>
+      <div><dt>References</dt><dd>{references.length ? references.join(", ") : "No reference images"}</dd></div>
+      <div><dt>Model</dt><dd>{model}</dd></div>
+    </dl>
+  );
+}
 
 type GenerativeSizeControlsProps = {
   orientation: GenerativeAspectOrientation;
@@ -84,48 +97,139 @@ type GenerativePromptBoxProps = {
   placeholder?: string;
   submitTitle?: string;
   isRunning: boolean;
+  disabled?: boolean;
+  modelPicker: ReactNode;
+  attachments?: {
+    references: GenerativeReferenceItem[];
+    onChoose: () => void;
+    onRemove: (id: string) => void;
+    onDrop?: (event: DragEvent<HTMLFormElement>) => void;
+    dropTarget?: Ref<HTMLFormElement>;
+    dragging?: boolean;
+    atLimit?: boolean;
+    chooseLabel?: string;
+    help: string;
+  };
   onPromptChange: (value: string) => void;
   onSubmit: () => void;
   onCancel: () => void;
 };
+
+export function ModelPicker({ value, options, onChange, disabled }: {
+  value: string;
+  options: { value: string; label: string }[];
+  onChange?: (value: string) => void;
+  disabled?: boolean;
+}) {
+  const label = options.find(option => option.value === value)?.label || "Choose model";
+  return (
+    <DropdownMenu.Root>
+      <DropdownMenu.Trigger asChild>
+        <SecondaryButton type="button" className="generation-model-trigger" aria-label={`Model: ${label}`} disabled={disabled}>
+          {label}<ChevronDown aria-hidden="true" />
+        </SecondaryButton>
+      </DropdownMenu.Trigger>
+      <DropdownMenu.Portal>
+        <DropdownMenu.Content className="generation-model-menu" side="top" align="end" sideOffset={8}>
+          <DropdownMenu.RadioGroup value={value} onValueChange={onChange}>
+            {options.map(option => <DropdownMenu.RadioItem key={option.value} value={option.value}>{option.label}</DropdownMenu.RadioItem>)}
+          </DropdownMenu.RadioGroup>
+        </DropdownMenu.Content>
+      </DropdownMenu.Portal>
+    </DropdownMenu.Root>
+  );
+}
 
 export function GenerativePromptBox({
   prompt,
   placeholder = "Describe the image you want to create...",
   submitTitle = "Generate image",
   isRunning,
+  disabled,
+  modelPicker,
+  attachments,
   onPromptChange,
   onSubmit,
   onCancel,
 }: GenerativePromptBoxProps) {
   return (
     <form
+      ref={attachments?.dropTarget}
       className="generative-prompt-box"
+      data-dragging={attachments?.dragging || undefined}
+      onDragOver={attachments ? event => event.preventDefault() : undefined}
+      onDrop={attachments ? event => {
+        event.preventDefault();
+        if (!isRunning && !attachments.atLimit) attachments.onDrop?.(event);
+      } : undefined}
       onSubmit={(event) => {
         event.preventDefault();
         if (isRunning) {
           onCancel();
-        } else {
+        } else if (!disabled && prompt.trim()) {
           onSubmit();
         }
       }}
     >
+      {!!attachments?.references.length && (
+        <TooltipProvider delayDuration={350}>
+          <ul className="generation-attachments" aria-label="Reference images">
+            {attachments.references.map((reference, index) => (
+              <li key={reference.id} className="generation-attachment">
+                <img src={reference.src} alt={reference.name} />
+                <code>@image{index + 1}</code>
+                <Tooltip>
+                  <TooltipTrigger asChild>
+                    <Button type="button" variant="secondary" size="icon-xs" className="generation-attachment-remove"
+                      disabled={isRunning} aria-label={`Remove ${reference.name}`} onClick={() => attachments.onRemove(reference.id)}>
+                      <X aria-hidden="true" />
+                    </Button>
+                  </TooltipTrigger>
+                  <TooltipContent sideOffset={6}>Remove reference</TooltipContent>
+                </Tooltip>
+              </li>
+            ))}
+          </ul>
+        </TooltipProvider>
+      )}
       <textarea
+        aria-label="Generation prompt"
         value={prompt}
         placeholder={placeholder}
         onChange={(event) => onPromptChange(event.currentTarget.value)}
         rows={3}
         disabled={isRunning} />
       <div className="generative-prompt-actions">
-        <span>{isRunning ? "Generating" : "Ready"}</span>
+        <div className="generation-attachment-actions">
+          {attachments && (
+            <TooltipProvider delayDuration={350}>
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <Button type="button" variant="ghost" size="icon" disabled={isRunning || attachments.atLimit}
+                    aria-label={attachments.chooseLabel || "Add reference image"} onClick={attachments.onChoose}>
+                    <ImagePlus aria-hidden="true" />
+                  </Button>
+                </TooltipTrigger>
+                <TooltipContent sideOffset={6}>{attachments.chooseLabel || "Add reference image"}</TooltipContent>
+              </Tooltip>
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <Button type="button" variant="ghost" size="icon" aria-label="About reference images"><Info aria-hidden="true" /></Button>
+                </TooltipTrigger>
+                <TooltipContent sideOffset={6}>{attachments.help}</TooltipContent>
+              </Tooltip>
+            </TooltipProvider>
+          )}
+        </div>
+        {modelPicker}
         {isRunning ? (
-          <SecondaryButton type="submit" className="generative-send-button" title="Cancel generation">
+          <SecondaryButton type="submit" className="generative-send-button" aria-label="Cancel generation" title="Cancel generation">
             <Square className="app-icon" />
           </SecondaryButton>
         ) : (
-          <PrimaryButton type="submit" className="generative-send-button" disabled={!prompt.trim()} title={submitTitle}>
+          <Button type="submit" className="generative-send-button" disabled={disabled || !prompt.trim()} aria-label={submitTitle} title={submitTitle}>
             <ArrowUp className="app-icon" />
-          </PrimaryButton>
+          </Button>
         )}
       </div>
     </form>
