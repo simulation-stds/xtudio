@@ -2,14 +2,12 @@ import { useEffect, useState } from "react";
 
 type MustHaveTab = "tools" | "environments" | "gpu";
 type GeneralTab = "folders" | "devices" | "interface";
-type ModelTab = "editing" | "generative";
 
 export function useSettingsState() {
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   const [settingsTab, setSettingsTab] = useState("general");
   const [mustHaveTab, setMustHaveTab] = useState<MustHaveTab>("tools");
-  const [generalTab, setGeneralTab] = useState<GeneralTab>("folders");
-  const [modelTab, setModelTab] = useState<ModelTab>("editing");
+  const [generalTab, setGeneralTab] = useState<GeneralTab>("interface");
   const [expandedTool, setExpandedTool] = useState("");
 
   useEffect(() => {
@@ -27,23 +25,16 @@ export function useSettingsState() {
     setGeneralTab(tab);
   }
 
-  function selectModelTab(tab: ModelTab) {
-    setModelTab(tab);
-    setExpandedTool("");
-  }
-
   return {
     isSettingsOpen,
     settingsTab,
     mustHaveTab,
     generalTab,
-    modelTab,
     expandedTool,
     setIsSettingsOpen,
     setSettingsTab,
     setExpandedTool,
     selectGeneralTab,
     selectMustHaveTab,
-    selectModelTab,
   };
 }

@@ -1,7 +1,7 @@
 import { MustHaveEnvironmentsSection, MustHaveGpuSection, MustHaveToolsSection } from "@/components/settings/must-have-sections";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import type { FaceFusionStatus, ToolStatus, ToolStorage } from "@/hooks/use-tool-state";
-import { Box, MonitorCog, RefreshCw } from "lucide-react";
+import { MonitorCog, RefreshCw } from "lucide-react";
 
 type MustHaveSettingsProps = {
   tools: ToolStatus | null;
@@ -72,13 +72,9 @@ export function MustHaveSettings({
 }: MustHaveSettingsProps) {
   return (
     <>
-      <h2>Must haves</h2>
+      {tab !== "tools" && <h2>Runtimes</h2>}
       <Tabs value={tab} onValueChange={(value) => onSelectTab(value as "tools" | "environments" | "gpu")} className="settings-inner-tabs-wrap">
-        <TabsList variant="line" className="settings-inner-tabs" aria-label="Must haves sections">
-          <TabsTrigger value="tools">
-            <Box className="app-icon" />
-            Tools
-          </TabsTrigger>
+        {tab !== "tools" && <TabsList variant="line" className="settings-inner-tabs" aria-label="Runtime sections">
           <TabsTrigger value="environments">
             <RefreshCw className="app-icon" />
             Environments
@@ -87,7 +83,7 @@ export function MustHaveSettings({
             <MonitorCog className="app-icon" />
             GPU Processing
           </TabsTrigger>
-        </TabsList>
+        </TabsList>}
 
         <TabsContent value="tools" className="settings-tab-content">
           <MustHaveToolsSection

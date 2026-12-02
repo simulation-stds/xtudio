@@ -3,10 +3,9 @@ import { PrimaryButton, SecondaryButton, StatusBadge, ToolAccordionItem } from "
 import type { SelectOption } from "@/components/app-controls";
 import { FaceFusionToolSection, Flux2ToolSection, RealEsrganToolSection, RifeToolSection, Wan21ToolSection, Wan22ToolSection } from "@/components/settings/video-tool-sections";
 import { Accordion } from "@/components/ui/accordion";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import type { FaceFusionStatus, Flux2Status, ToolStatus, ToolStorage, Wan21Status, Wan22Status } from "@/hooks/use-tool-state";
 import { imageCodecToolCatalog, type ImageCodecTool, type ModelSettingsRow, type ModelTool } from "@/lib/app-options";
-import { Brush, Download, Folder, RefreshCw, Sparkles, Trash2 } from "lucide-react";
+import { Download, Folder, RefreshCw, Trash2 } from "lucide-react";
 
 type RuntimeProviderOption = SelectOption & {
   provider: string;
@@ -14,7 +13,6 @@ type RuntimeProviderOption = SelectOption & {
 
 type VideoSettingsProps = {
   tools: ToolStatus | null;
-  tab: "editing" | "generative";
   expandedTool: string;
   realEsrganModelRows: ModelSettingsRow[];
   rifeModelRows: ModelSettingsRow[];
@@ -40,7 +38,6 @@ type VideoSettingsProps = {
   availableFaceFusionProviders: RuntimeProviderOption[];
   faceFusionRuntime: string;
   storageFor: (key: string) => ToolStorage | undefined;
-  onSelectTab: (tab: "editing" | "generative") => void;
   onSetExpandedTool: (value: string) => void;
   onDeleteModel: (tool: ModelTool, model: string) => void;
   onDeleteAllModels: (tool: ModelTool) => void;
@@ -57,7 +54,6 @@ type VideoSettingsProps = {
 
 export function VideoSettings({
   tools,
-  tab,
   expandedTool,
   realEsrganModelRows,
   rifeModelRows,
@@ -83,7 +79,6 @@ export function VideoSettings({
   availableFaceFusionProviders,
   faceFusionRuntime,
   storageFor,
-  onSelectTab,
   onSetExpandedTool,
   onDeleteModel,
   onDeleteAllModels,
@@ -97,130 +92,69 @@ export function VideoSettings({
   onDeleteWan22,
   onSetFaceFusionRuntime,
 }: VideoSettingsProps) {
+  const wanInstalled = [wan21Status, wan22Status].filter(status => status?.state === "installed").length;
   return (
-    <>
-      <h2>Video</h2>
-      <Tabs value={tab} onValueChange={(value) => onSelectTab(value as "editing" | "generative")} className="settings-inner-tabs-wrap">
-        <TabsList variant="line" className="settings-inner-tabs" aria-label="Video model sections">
-          <TabsTrigger value="editing">
-            <Brush className="app-icon" />
-            Editing
-          </TabsTrigger>
-          <TabsTrigger value="generative">
-            <Sparkles className="app-icon" />
-            Generative
-          </TabsTrigger>
-        </TabsList>
-
-        <TabsContent value="editing" className="settings-tab-content">
-          <Accordion type="single" collapsible value={expandedTool} onValueChange={(value) => onSetExpandedTool(value || "")} className="settings-accordion">
-            <RealEsrganToolSection
-              tools={tools}
-              rows={realEsrganModelRows}
-              summary={realEsrganSummary}
-              basicModel={basicRealEsrganModel}
-              hasModels={hasRealEsrganModels}
-              isUpdating={isUpdatingEsrgan}
-              hasUpdate={hasRealEsrganUpdate}
-              storageFor={storageFor}
-              onDeleteModel={onDeleteModel}
-              onDeleteAllModels={onDeleteAllModels}
-              onUpdateModels={onUpdateRealEsrgan}
-              onOpenModelInstall={onOpenModelInstall} />
-            <RifeToolSection
-              tools={tools}
-              rows={rifeModelRows}
-              summary={rifeSummary}
-              basicModel={basicRifeModel}
-              hasModels={hasRifeModels}
-              isUpdating={isUpdatingRife}
-              hasUpdate={hasRifeUpdate}
-              storageFor={storageFor}
-              onDeleteModel={onDeleteModel}
-              onDeleteAllModels={onDeleteAllModels}
-              onUpdateModels={onUpdateRife}
-              onOpenModelInstall={onOpenModelInstall} />
-          </Accordion>
-        </TabsContent>
-
-        <TabsContent value="generative" className="settings-tab-content">
-          <Accordion type="single" collapsible value={expandedTool} onValueChange={(value) => onSetExpandedTool(value || "")} className="settings-accordion">
-            <FaceFusionToolSection
-              faceFusionStatus={faceFusionStatus}
-              availableFaceFusionProviders={availableFaceFusionProviders}
-              faceFusionRuntime={faceFusionRuntime}
-              isUpdatingFaceFusion={isUpdatingFaceFusion}
-              hasUpdate={hasFaceFusionUpdate}
-              storageFor={storageFor}
-              onUpdateFaceFusion={onUpdateFaceFusion}
-              onSetFaceFusionRuntime={onSetFaceFusionRuntime} />
-            <Wan21ToolSection
-              wan21Status={wan21Status}
-              isUpdatingWan21={isUpdatingWan21}
-              hasWan21Update={hasWan21Update}
-              storageFor={storageFor}
-              onUpdateWan21={onUpdateWan21}
-              onDeleteWan21={onDeleteWan21} />
-            <Wan22ToolSection
-              wan22Status={wan22Status}
-              isUpdatingWan22={isUpdatingWan22}
-              hasWan22Update={hasWan22Update}
-              storageFor={storageFor}
-              onUpdateWan22={onUpdateWan22}
-              onDeleteWan22={onDeleteWan22} />
-          </Accordion>
-        </TabsContent>
-      </Tabs>
-    </>
-  );
-}
-
-export function ModelPlaceholderSettings({
-  editing,
-  title,
-  tab,
-  onSelectTab,
-}: {
-  editing: import("react").ReactNode;
-  title: string;
-  tab: "editing" | "generative";
-  onSelectTab: (tab: "editing" | "generative") => void;
-}) {
-  return (
-    <>
-      <h2>{title}</h2>
-      <Tabs value={tab} onValueChange={(value) => onSelectTab(value as "editing" | "generative")} className="settings-inner-tabs-wrap">
-        <TabsList variant="line" className="settings-inner-tabs" aria-label={`${title} model sections`}>
-          <TabsTrigger value="editing">
-            <Brush className="app-icon" />
-            Editing
-          </TabsTrigger>
-          <TabsTrigger value="generative">
-            <Sparkles className="app-icon" />
-            Generative
-          </TabsTrigger>
-        </TabsList>
-
-        <TabsContent value="editing" className="settings-tab-content">
-          {editing}
-        </TabsContent>
-
-        <TabsContent value="generative" className="settings-tab-content">
-          <div className="service-card info">
-            <span>{title}</span>
-            <strong>Planned</strong>
-            <code>Placeholder for generative tools.</code>
-          </div>
-        </TabsContent>
-      </Tabs>
-    </>
+    <Accordion type="single" collapsible value={expandedTool} onValueChange={onSetExpandedTool} className="settings-accordion">
+      <ToolAccordionItem value="wan" title="WAN" summary={`${wanInstalled}/2 installed`} hasModels checkStatus={false}>
+        <Accordion type="single" collapsible className="settings-accordion">
+          <Wan21ToolSection
+            wan21Status={wan21Status}
+            isUpdatingWan21={isUpdatingWan21}
+            hasWan21Update={hasWan21Update}
+            storageFor={storageFor}
+            onUpdateWan21={onUpdateWan21}
+            onDeleteWan21={onDeleteWan21} />
+          <Wan22ToolSection
+            wan22Status={wan22Status}
+            isUpdatingWan22={isUpdatingWan22}
+            hasWan22Update={hasWan22Update}
+            storageFor={storageFor}
+            onUpdateWan22={onUpdateWan22}
+            onDeleteWan22={onDeleteWan22} />
+        </Accordion>
+      </ToolAccordionItem>
+      <RifeToolSection
+        tools={tools}
+        rows={rifeModelRows}
+        summary={rifeSummary}
+        basicModel={basicRifeModel}
+        hasModels={hasRifeModels}
+        isUpdating={isUpdatingRife}
+        hasUpdate={hasRifeUpdate}
+        storageFor={storageFor}
+        onDeleteModel={onDeleteModel}
+        onDeleteAllModels={onDeleteAllModels}
+        onUpdateModels={onUpdateRife}
+        onOpenModelInstall={onOpenModelInstall} />
+      <RealEsrganToolSection
+        tools={tools}
+        rows={realEsrganModelRows}
+        summary={realEsrganSummary}
+        basicModel={basicRealEsrganModel}
+        hasModels={hasRealEsrganModels}
+        isUpdating={isUpdatingEsrgan}
+        hasUpdate={hasRealEsrganUpdate}
+        storageFor={storageFor}
+        onDeleteModel={onDeleteModel}
+        onDeleteAllModels={onDeleteAllModels}
+        onUpdateModels={onUpdateRealEsrgan}
+        onOpenModelInstall={onOpenModelInstall} />
+      <FaceFusionToolSection
+        faceFusionStatus={faceFusionStatus}
+        availableFaceFusionProviders={availableFaceFusionProviders}
+        faceFusionRuntime={faceFusionRuntime}
+        isUpdatingFaceFusion={isUpdatingFaceFusion}
+        hasUpdate={hasFaceFusionUpdate}
+        storageFor={storageFor}
+        onUpdateFaceFusion={onUpdateFaceFusion}
+        onSetFaceFusionRuntime={onSetFaceFusionRuntime} />
+    </Accordion>
   );
 }
 
 export function ImageModelSettings({
   vosrSettings,
   tools,
-  tab,
   expandedTool,
   flux2Status,
   isUpdatingFlux2,
@@ -228,7 +162,6 @@ export function ImageModelSettings({
   updatingImageCodecTool,
   imageCodecUpdates,
   storageFor,
-  onSelectTab,
   onSetExpandedTool,
   onUpdateFlux2,
   onUpdateImageCodecTool,
@@ -236,7 +169,6 @@ export function ImageModelSettings({
 }: {
   vosrSettings: ReactNode;
   tools: ToolStatus | null;
-  tab: "editing" | "generative";
   expandedTool: string;
   flux2Status: Flux2Status | null;
   isUpdatingFlux2: boolean;
@@ -244,7 +176,6 @@ export function ImageModelSettings({
   updatingImageCodecTool: ImageCodecTool | "";
   imageCodecUpdates: Record<ImageCodecTool, boolean>;
   storageFor: (key: string) => ToolStorage | undefined;
-  onSelectTab: (tab: "editing" | "generative") => void;
   onSetExpandedTool: (value: string) => void;
   onUpdateFlux2: () => void;
   onUpdateImageCodecTool: (tool: ImageCodecTool) => void;
@@ -252,47 +183,26 @@ export function ImageModelSettings({
 }) {
   return (
     <>
-      <h2>Image</h2>
-      <Tabs value={tab} onValueChange={(value) => onSelectTab(value as "editing" | "generative")} className="settings-inner-tabs-wrap">
-        <TabsList variant="line" className="settings-inner-tabs" aria-label="Image model sections">
-          <TabsTrigger value="editing">
-            <Brush className="app-icon" />
-            Editing
-          </TabsTrigger>
-          <TabsTrigger value="generative">
-            <Sparkles className="app-icon" />
-            Generative
-          </TabsTrigger>
-        </TabsList>
-
-        <TabsContent value="editing" className="settings-tab-content">
-          {vosrSettings}
-          <Accordion type="single" collapsible value={expandedTool} onValueChange={(value) => onSetExpandedTool(value || "")} className="settings-accordion">
-            {imageCodecToolCatalog.map((tool) => (
-              <ImageCodecToolSection
-                key={tool.key}
-                tool={tool}
-                tools={tools}
-                storage={storageFor(tool.key)}
-                isUpdating={updatingImageCodecTool === tool.key}
-                hasUpdate={imageCodecUpdates[tool.key]}
-                onUpdate={() => onUpdateImageCodecTool(tool.key)}
-                onDelete={() => onDeleteImageCodecTool(tool.key)} />
-            ))}
-          </Accordion>
-        </TabsContent>
-
-        <TabsContent value="generative" className="settings-tab-content">
-          <Accordion type="single" collapsible value={expandedTool} onValueChange={(value) => onSetExpandedTool(value || "")} className="settings-accordion">
-            <Flux2ToolSection
-              flux2Status={flux2Status}
-              isUpdatingFlux2={isUpdatingFlux2}
-              hasFlux2Update={hasFlux2Update}
-              storageFor={storageFor}
-              onUpdateFlux2={onUpdateFlux2} />
-          </Accordion>
-        </TabsContent>
-      </Tabs>
+      {vosrSettings}
+      <Accordion type="single" collapsible value={expandedTool} onValueChange={onSetExpandedTool} className="settings-accordion">
+        <Flux2ToolSection
+          flux2Status={flux2Status}
+          isUpdatingFlux2={isUpdatingFlux2}
+          hasFlux2Update={hasFlux2Update}
+          storageFor={storageFor}
+          onUpdateFlux2={onUpdateFlux2} />
+        {imageCodecToolCatalog.map((tool) => (
+          <ImageCodecToolSection
+            key={tool.key}
+            tool={tool}
+            tools={tools}
+            storage={storageFor(tool.key)}
+            isUpdating={updatingImageCodecTool === tool.key}
+            hasUpdate={imageCodecUpdates[tool.key]}
+            onUpdate={() => onUpdateImageCodecTool(tool.key)}
+            onDelete={() => onDeleteImageCodecTool(tool.key)} />
+        ))}
+      </Accordion>
     </>
   );
 }

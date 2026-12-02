@@ -185,6 +185,7 @@ export function ToolAccordionItem({
   badge,
   summary,
   hasModels = false,
+  checkStatus = true,
   children,
 }: {
   value: string;
@@ -192,12 +193,13 @@ export function ToolAccordionItem({
   badge?: ReactNode;
   summary: ReactNode;
   hasModels?: boolean;
+  checkStatus?: boolean;
   children: ReactNode;
 }) {
   const loading = useContext(ToolCheckContext);
   const key = ({ miniforge: "conda", "windows-developer-mode": "windowsDeveloperMode", cuda: "facefusion" } as Record<string, string>)[value] || value;
   const state = loading?.checks[key];
-  const pending = loading && state !== "checked";
+  const pending = checkStatus && loading && state !== "checked";
   const label = state === "failed" ? "Check failed" : state === "checking" ? "Checking..." : "Not checked yet";
   return (
     <AccordionItem value={value} className="tool-dropdown">

@@ -1819,6 +1819,32 @@ fn default_output_dir() -> Result<String, String> {
     Ok(output.to_string_lossy().to_string())
 }
 
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct DefaultFolders {
+    default_download_folder: String,
+    output_path: String,
+    temp_folder: String,
+}
+
+#[tauri::command]
+fn get_default_folders() -> Result<DefaultFolders, String> {
+    let staging = env::var_os("VIDEOMAXXING_STAGING_PROFILE").is_some();
+    let (output, temp) = if staging {
+        let profile: AppSettings = serde_json::from_str(include_str!("../../../profiles/staging.example.json"))
+            .map_err(|err| err.to_string())?;
+        (profile.default_download_folder, profile.temp_folder)
+    } else {
+        (DEFAULT_OUTPUT_FOLDER.to_string(), "temp".to_string())
+    };
+    let root = workspace_root();
+    Ok(DefaultFolders {
+        output_path: root.join(&output).to_string_lossy().to_string(),
+        default_download_folder: output,
+        temp_folder: root.join(temp).to_string_lossy().to_string(),
+    })
+}
+
 enum OutputKind {
     Video,
     Image,
@@ -9499,6 +9525,7 @@ pub fn run() {
             list_supir_models,
             delete_tool_model,
             default_output_dir,
+            get_default_folders,
             get_app_settings,
             save_app_settings,
             flush_temp_folder,

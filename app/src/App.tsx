@@ -30,6 +30,7 @@ import "./workspace-shell.css";
 import "./video-workspace.css";
 import "./image-workspace.css";
 import "./audio-workspace.css";
+import "./settings-workspace.css";
 import { useTranscription } from "@/hooks/use-transcription";
 import { actionTools } from "@/lib/tool-loading";
 
@@ -163,7 +164,6 @@ function App() {
             onRetryToolChecks={retryToolChecks}
             onOpenUpscaleSetup={() => {
               settingsState.setSettingsTab("video");
-              settingsState.selectModelTab("editing");
               settingsState.setIsSettingsOpen(true);
             }}
             jobProgress={jobProgress}
@@ -179,7 +179,6 @@ function App() {
             vosrInstalling={toolManagement.isInstallingVosr}
             onOpenVosrSetup={() => {
               settingsState.setSettingsTab("image");
-              settingsState.selectModelTab("editing");
               settingsState.setIsSettingsOpen(true);
             }}
             aspectRatios={aspectRatios}
@@ -200,7 +199,6 @@ function App() {
             modelReady={isAudioModel(audioAction) && Boolean(audioModels.statuses[audioAction]?.installed) && !audioModels.busy}
             onOpenAudioSettings={() => {
               settingsState.setSettingsTab("audio");
-              settingsState.selectModelTab("editing");
               settingsState.setIsSettingsOpen(true);
             }}
             onOpenOutputFolders={() => {
