@@ -4,7 +4,7 @@ import { SidebarAlert } from "@/components/sidebar-alert";
 import { Button } from "@/components/ui/button";
 import type { useVideoJobs } from "@/hooks/use-video-jobs";
 
-export function VideoJobAlert({ job, action, step, progress, onCancel, onRetry, retryDisabled }: {
+export function VideoJobAlert({ job, action, step, progress, onCancel, onRetry, retryDisabled, successTitle }: {
   job: NonNullable<ReturnType<typeof useVideoJobs>["currentJob"]>;
   action: string;
   step: string;
@@ -12,12 +12,13 @@ export function VideoJobAlert({ job, action, step, progress, onCancel, onRetry, 
   onCancel?: () => Promise<void>;
   onRetry: () => void;
   retryDisabled: boolean;
+  successTitle?: string;
 }) {
   const [actionError, setActionError] = useState("");
   const [cancelRequested, setCancelRequested] = useState(false);
 
   if (job.kind === "saved") {
-    return <SavedOutputAlert path={job.outputPath} />;
+    return <SavedOutputAlert path={job.outputPath} title={successTitle} />;
   }
 
   if (job.kind === "running") {

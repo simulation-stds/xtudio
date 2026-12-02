@@ -1,8 +1,8 @@
-import { useState, type CSSProperties, type KeyboardEvent } from "react";
+import { useState, type CSSProperties } from "react";
+import { CompareDivider } from "@/components/previews/compare-divider";
 import { Button } from "@/components/ui/button";
 import { useModelCompareInteraction } from "@/hooks/use-model-compare-interaction";
 import { ZoomIn, ZoomOut } from "lucide-react";
-import imageCompareArrow from "@/assets/image-compare-arrow.svg";
 
 type ImageComparePreviewProps = {
   beforeSrc: string;
@@ -42,22 +42,6 @@ export function ImageComparePreview({
     scrollCompare,
   } = useModelCompareInteraction();
 
-  function adjustSplit(event: KeyboardEvent<HTMLDivElement>) {
-    const step = event.shiftKey ? 10 : 1;
-    const targets: Record<string, number> = {
-      ArrowLeft: compareSplit - step,
-      ArrowRight: compareSplit + step,
-      ArrowDown: compareSplit - step,
-      ArrowUp: compareSplit + step,
-      Home: 0,
-      End: 100,
-    };
-    const next = targets[event.key];
-    if (typeof next !== "number") return;
-    event.preventDefault();
-    setCompareSplit(Math.max(0, Math.min(100, next)));
-  }
-
   return (
     <div className="image-compare-wrap" style={{ "--compare-aspect": aspectRatio } as CSSProperties}>
       <div
@@ -88,12 +72,7 @@ export function ImageComparePreview({
         {failedAfterSrc === afterSrc && (
           <p className="compare-right-empty" role="alert">The result preview could not be loaded. Your saved image is still available.</p>
         )}
-        <div className="compare-divider" role="slider" tabIndex={0} aria-label="Comparison split"
-          aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(compareSplit)}
-          aria-valuetext={`${Math.round(compareSplit)}% ${beforeLabel} visible`} onKeyDown={adjustSplit}
-          style={{ left: `${compareSplit}%` }}>
-          <span className="compare-handle"><img src={imageCompareArrow} alt="" draggable={false} /></span>
-        </div>
+        <CompareDivider split={compareSplit} onChange={setCompareSplit} beforeLabel={beforeLabel} />
         <span className="compare-label compare-label-left">{beforeLabel}</span>
         <span className="compare-label compare-label-right">{afterLabel}</span>
       </div>

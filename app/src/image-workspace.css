@@ -49,49 +49,6 @@
   cursor: grabbing;
 }
 
-.image-compare-preview .compare-divider:focus-visible { outline: none; }
-
-.image-compare-preview .compare-label {
-  top: var(--app-space-3);
-  bottom: auto;
-  border: 0;
-  border-radius: 0;
-  color: var(--foreground);
-  background: var(--app-preview-overlay);
-  font-size: 12px;
-  line-height: 18px;
-  pointer-events: none;
-}
-
-.image-compare-preview .compare-divider {
-  width: 30px;
-}
-
-.image-compare-preview .compare-divider::before {
-  width: 2px;
-  background: var(--primary);
-}
-
-.image-compare-preview .compare-handle {
-  position: absolute;
-  top: 50%;
-  left: 50%;
-  display: grid;
-  width: 30px;
-  height: 30px;
-  place-items: center;
-  transform: translate(-50%, -50%);
-  border: 1px solid var(--app-control-line);
-  background: var(--app-preview-overlay);
-  cursor: ew-resize;
-  pointer-events: auto;
-}
-
-.image-compare-preview .compare-divider:focus-visible .compare-handle {
-  outline: 2px solid var(--ring);
-  outline-offset: -2px;
-}
-
 .image-preview-controls {
   position: absolute;
   z-index: 4;

@@ -43,6 +43,8 @@ type VideoSidebarProps = {
   onOpenUpscaleSetup: () => void;
   generationStatus: ReactNode;
   generationResult: ReactNode;
+  reviewingUpscale: boolean;
+  upscaleReviewActions: ReactNode;
   jobProgress: number;
   jobStep: string;
 };
@@ -68,6 +70,8 @@ export function VideoSidebar({
   onOpenUpscaleSetup,
   generationStatus,
   generationResult,
+  reviewingUpscale,
+  upscaleReviewActions,
   jobProgress,
   jobStep,
 }: VideoSidebarProps) {
@@ -104,7 +108,7 @@ export function VideoSidebar({
     : videoForm.action === "facefusion" ? videoJobs.cancelFaceFusion
     : isWan22 ? videoJobs.cancelWan22
     : isWan21 ? videoJobs.cancelWan21 : undefined;
-  const status = generationStatus || (needsUpscaleSetup && currentJob?.kind !== "running" ? (
+  const status = generationStatus || (!reviewingUpscale && needsUpscaleSetup && currentJob?.kind !== "running" ? (
     <SidebarAlert severity="setup" title="Upscale model missing"
       detail={["Real-ESRGAN", videoForm.selectedModel].filter(Boolean).join(" · ")}
       actions={<Button type="button" onClick={onOpenUpscaleSetup}>Set up model</Button>}>
@@ -113,6 +117,7 @@ export function VideoSidebar({
   ) : currentJob ? (
     <VideoJobAlert key={currentJob.kind === "saved" ? currentJob.outputPath : currentJob.kind}
       job={currentJob} action={actionLabel} step={jobStep} progress={jobProgress}
+      successTitle={isUpscale ? "Video saved" : undefined}
       onCancel={cancel} onRetry={videoJobs.runJob} retryDisabled={runDisabled || transcription.busy} />
   ) : null);
 
@@ -127,7 +132,7 @@ export function VideoSidebar({
       {actionLabel}
     </PrimaryButton>
   );
-  const actionSettings = !generationResult && videoForm.action !== "transcribe" && hasSetup && (
+  const actionSettings = !generationResult && !reviewingUpscale && videoForm.action !== "transcribe" && hasSetup && (
     <VideoActionSettings
       videoForm={videoForm}
       videoMedia={videoMedia}
@@ -146,7 +151,7 @@ export function VideoSidebar({
   return (
     <WorkspaceInspector title={generationResult ? "Generated video" : isGenerativeVideo ? "Generate video" : isTrim ? "Trim" : selectedTool?.label ?? "Video"} status={status}
       description={selectedTool?.description}
-      actions={!isGenerativeVideo && videoForm.action !== "transcribe" && videoForm.action !== "video_effects" && (
+      actions={reviewingUpscale ? upscaleReviewActions : !isGenerativeVideo && videoForm.action !== "transcribe" && videoForm.action !== "video_effects" && (
         isTrim ? (
           <div className="video-trim-actions">
             <SecondaryButton type="button" disabled={!videoMedia.metadata || videoMedia.isLoading || (!rangeFitted && !canFitRange)}
@@ -155,7 +160,7 @@ export function VideoSidebar({
             </SecondaryButton>
             {runAction}
           </div>
-        ) : runAction
+        ) : <>{upscaleReviewActions}{runAction}</>
       )}>
       {isTrim && (
         <>
@@ -177,11 +182,11 @@ export function VideoSidebar({
         <details className="video-output-disclosure"><summary>Generation settings</summary>{actionSettings}</details>
       ) : <div className="panel"><h2>Setup</h2>{actionSettings}</div>)}
 
-      {!generationResult && !isTrim && videoForm.action !== "transcribe" && videoForm.action !== "video_effects" && <div className="panel">
+      {!generationResult && !reviewingUpscale && !isTrim && videoForm.action !== "transcribe" && videoForm.action !== "video_effects" && <div className="panel">
         <h2>Output</h2>
         {outputName}
       </div>}
-      {!isTrim && !isGenerativeVideo && videoMedia.metadata && (
+      {!isTrim && !reviewingUpscale && !isGenerativeVideo && videoMedia.metadata && (
         <div className="panel">
           <h2>Selection</h2>
           <p className="selection-time">{formatTimecode(videoInteraction.trimStart)} – {formatTimecode(videoInteraction.trimEnd)}</p>

@@ -9,6 +9,7 @@ import { SidebarAlert } from "@/components/sidebar-alert";
 import { SavedOutputAlert } from "@/components/saved-output-alert";
 import { PreviewRangeActions } from "@/components/previews/video-player-shell";
 import { VideoPreview } from "@/components/previews/video-preview";
+import { VideoResultCompare } from "@/components/previews/video-result-compare";
 import { VideoSourceBar } from "@/components/previews/video-source-bar";
 import { VideoSidebar } from "@/components/sidebars/video-sidebar";
 import type { useDerivedUiState } from "@/hooks/use-derived-ui-state";
@@ -77,7 +78,20 @@ export function VideoWorkspace({
 }: VideoWorkspaceProps) {
   const [editRange, setEditRange] = useState(false);
   const [generationSetupPath, setGenerationSetupPath] = useState("");
+  const [comparingUpscale, setComparingUpscale] = useState(false);
   const isTrim = videoForm.action === "trim_mp4";
+  const upscaleResult = videoForm.action === "realesrgan_upscale" && videoJobs.currentJob?.kind === "saved" ? videoJobs.currentJob : null;
+  const reviewingUpscale = Boolean(upscaleResult && videoMedia.inputPath === upscaleResult.outputPath);
+  const upscaleReviewActions = upscaleResult && (
+    <SecondaryButton type="button" disabled={videoMedia.isLoading} onClick={() => {
+      if (reviewingUpscale) {
+        setComparingUpscale(value => !value);
+      } else {
+        setComparingUpscale(true);
+        void videoMedia.loadVideo(upscaleResult.outputPath);
+      }
+    }}>{reviewingUpscale && comparingUpscale ? "Done comparing" : "Compare result"}</SecondaryButton>
+  );
   const isWan22 = videoForm.action === "wan22_generate";
   const isGenerating = isWan22 || videoForm.action === "wan21_generate";
   const generated = videoJobs.generatedVideo;
@@ -176,16 +190,27 @@ export function VideoWorkspace({
         generationResult={reviewingGeneration && currentGeneration && (
           <GenerationSummary prompt={currentGeneration.prompt} references={currentGeneration.references.map(fileName)} model={modelLabel} />
         )}
+        reviewingUpscale={reviewingUpscale}
+        upscaleReviewActions={upscaleReviewActions}
         jobProgress={jobProgress}
         jobStep={jobStep} />
       {hasVideoPreview ? <div className="media-workspace-main">
         <VideoSourceBar media={videoMedia}
-          onBackToTool={reviewingGeneration && currentGeneration ? () => setGenerationSetupPath(currentGeneration.path) : undefined}
+          onBackToTool={reviewingGeneration && currentGeneration ? () => setGenerationSetupPath(currentGeneration.path)
+            : reviewingUpscale && upscaleResult ? async () => {
+              setComparingUpscale(false);
+              await videoMedia.loadVideo(upscaleResult.inputPath);
+              videoInteraction.setTrimStart(upscaleResult.sourceStart);
+              videoInteraction.setTrimEnd(upscaleResult.sourceEnd);
+            } : undefined}
           canOpenProject={Boolean(transcription.source) && !transcription.busy && !transcription.blocked && !transcription.isGroupingPreview && videoForm.action === "transcribe"}
           onOpenProject={() => void transcription.importProject()} />
         <div className="preview-stack video-preview-stack">
           <VideoPreview
-            caption={<><SubtitleCaption tools={transcription} /><VideoEffectsComparison tools={transcription} videoRef={videoInteraction.videoRef} /></>}
+            caption={reviewingUpscale && upscaleResult ? comparingUpscale && videoMedia.previewSrc && (
+              <VideoResultCompare key={upscaleResult.outputPath} sourcePath={upscaleResult.inputPath} sourceStart={upscaleResult.sourceStart}
+                resultRef={videoInteraction.videoRef} resultSrc={videoMedia.previewSrc} />
+            ) : <><SubtitleCaption tools={transcription} /><VideoEffectsComparison tools={transcription} videoRef={videoInteraction.videoRef} /></>}
             videoRef={videoInteraction.videoRef}
             timelineRef={videoInteraction.timelineRef}
             thumbnailGridRef={videoInteraction.thumbnailGridRef}
@@ -207,7 +232,7 @@ export function VideoWorkspace({
             trimEndPercent={videoTimeline.trimEndPercent}
             thumbnails={videoMedia.thumbnails}
             waveformUrl={videoMedia.waveformUrl}
-            showTrim={isTrim || editRange}
+            showTrim={!reviewingUpscale && (isTrim || editRange)}
             onCanPlay={() => {
               if (videoInteraction.previewCanPlayLoggedRef.current) return;
               videoInteraction.previewCanPlayLoggedRef.current = true;
@@ -226,7 +251,7 @@ export function VideoWorkspace({
                   medium="Video" isFitted={videoTimeline.isPreviewFitted} canFit={videoTimeline.canFitSelection}
                   isLoading={videoMedia.isLoading} ready={Boolean(videoMedia.metadata)}
                   onFit={fitRange} onShowFull={showFullRange} />
-                {!isTrim && (
+                {!isTrim && !reviewingUpscale && (
                   <SwitchRow checked={editRange} onCheckedChange={setEditRange}>
                     Show trim handles
                   </SwitchRow>

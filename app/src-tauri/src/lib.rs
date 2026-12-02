@@ -32,7 +32,7 @@ use std::{
     thread,
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
-use tauri::Emitter;
+use tauri::{Emitter, Manager};
 
 static CANCEL_UPSCALE: AtomicBool = AtomicBool::new(false);
 const FACEFUSION_ENV_NAME: &str = "videotools-facefusion";
@@ -2233,8 +2233,7 @@ fn run_image_compress_job_blocking(
 
     let format = normalized_image_compress_format(&options.format);
     let quality = options.quality.clamp(1, 100);
-    let temp_dir = workspace_root()
-        .join("temp")
+    let temp_dir = PathBuf::from(get_app_settings()?.temp_folder)
         .join(format!("image_compress_{}", timestamp_id()));
     fs::create_dir_all(&temp_dir).map_err(|err| err.to_string())?;
     let output_path = if options.preview_only {
@@ -2358,6 +2357,9 @@ fn run_image_compress_job_blocking(
         "Output is larger than source".to_string()
     };
 
+    app.asset_protocol_scope()
+        .allow_file(&output_path)
+        .map_err(|err| format!("Compressed image preview could not be opened: {err}"))?;
     emit_progress_detail(
         &app,
         "Image Compressor",
@@ -4622,6 +4624,9 @@ fn run_upscale_job_blocking(
 
     if CANCEL_UPSCALE.load(Ordering::SeqCst) { return Err("Upscaling cancelled".into()); }
     staged_output.persist(&output_path).map_err(|e|e.to_string())?;
+    app.asset_protocol_scope()
+        .allow_file(&output_path)
+        .map_err(|err| format!("Upscaled video was saved but could not be previewed: {err}"))?;
     emit_progress_detail(
         &app,
         "Done",
@@ -4908,6 +4913,9 @@ fn run_flux2_image_job_blocking(
     );
     fs::copy(&temp_output, &output_path).map_err(|err| err.to_string())?;
     fs::remove_dir_all(&temp_dir).ok();
+    app.asset_protocol_scope()
+        .allow_file(&output_path)
+        .map_err(|err| format!("Generated image was saved but could not be previewed: {err}"))?;
     emit_progress_detail(
         &app,
         "Flux.2",
