@@ -3,11 +3,10 @@ import { workspaceTool } from "@/lib/workspace-tools";
 import { VideoEffectsControls } from "./video-effects-controls";
 import type { Transcription } from "@/hooks/use-transcription";
 import { SubtitleOptions, TranscriptionTools } from "@/components/transcription-tools";
-import { useEffect, useRef, useState } from "react";
-import { isTauri } from "@tauri-apps/api/core";
-import { getCurrentWebview } from "@tauri-apps/api/webview";
+import { useEffect } from "react";
 import { FormRow, PrimaryButton, SecondaryButton, SelectControl } from "@/components/app-controls";
 import { VideoActionSettings } from "@/components/sidebars/video-action-settings";
+import { VideoTrimSettings } from "@/components/sidebars/video-trim-settings";
 import { Input } from "@/components/ui/input";
 import type { useDerivedUiState } from "@/hooks/use-derived-ui-state";
 import type { useFilePickers } from "@/hooks/use-file-pickers";
@@ -18,8 +17,7 @@ import type { getVideoSelectionMetrics, useVideoInteractionState } from "@/hooks
 import type { useVideoJobs } from "@/hooks/use-video-jobs";
 import type { useVideoMedia } from "@/hooks/use-video-media";
 import { validContactSheetFrameCount } from "@/lib/contact-sheet";
-import { baseName, fileName, formatTime, localAssetSrc } from "@/lib/media-utils";
-import { FolderOpen, Upload } from "lucide-react";
+import { fileName, formatTimecode, localAssetSrc } from "@/lib/media-utils";
 
 type VideoSidebarProps = {
   transcription: Transcription;
@@ -33,6 +31,12 @@ type VideoSidebarProps = {
   modelCompare: ReturnType<typeof useModelCompare>;
   derivedState: ReturnType<typeof useDerivedUiState>;
   preferredModelDevice: string;
+  rangeFitted: boolean;
+  canFitRange: boolean;
+  onFitRange: () => void;
+  onFullRange: () => void;
+  onTrimStart: (seconds: number) => void;
+  onTrimEnd: (seconds: number) => void;
 };
 
 export function VideoSidebar({
@@ -47,50 +51,25 @@ export function VideoSidebar({
   modelCompare,
   derivedState,
   preferredModelDevice,
+  rangeFitted,
+  canFitRange,
+  onFitRange,
+  onFullRange,
+  onTrimStart,
+  onTrimEnd,
 }: VideoSidebarProps) {
-  const dropZoneRef = useRef<HTMLElement>(null);
-  const mediaRef = useRef(videoMedia);
-  mediaRef.current = videoMedia;
-  const [isDraggingVideo, setIsDraggingVideo] = useState(false);
-
-  useEffect(() => {
-    if (!isTauri()) return;
-    let disposed = false;
-    const listener = getCurrentWebview().onDragDropEvent(({ payload }) => {
-      if (disposed) return;
-      if (payload.type === "leave") {
-        setIsDraggingVideo(false);
-        return;
-      }
-
-      // Native drop coordinates are physical pixels; DOM hit testing uses CSS pixels.
-      const position = payload.position.toLogical(window.devicePixelRatio);
-      const target = document.elementFromPoint(position.x, position.y);
-      const inside = !!target && !!dropZoneRef.current?.contains(target);
-      setIsDraggingVideo(inside && payload.type !== "drop" && !mediaRef.current.isLoading);
-      if (payload.type === "drop" && inside && !mediaRef.current.isLoading) {
-        void mediaRef.current.loadDroppedVideo(payload.paths);
-      }
-    });
-    void listener.catch((error) => console.error("Video drop listener failed:", error));
-
-    return () => {
-      disposed = true;
-      void listener.then((unlisten) => unlisten()).catch(() => {});
-    };
-  }, []);
-
   useEffect(() => { transcription.videoEffects.update({enabled:videoForm.action === "video_effects"}); }, [videoForm.action,videoMedia.inputPath]);
-  const inputName = baseName(videoMedia.inputPath);
   const faceFusionSourceSrc = localAssetSrc(filePickers.faceFusionSourcePath);
   const faceFusionSourceName = fileName(filePickers.faceFusionSourcePath);
   const selectedFramesLabel = videoMetrics.selectedFrames ? `${videoMetrics.selectedFrames.toLocaleString()} frames` : "No frames yet";
-  const hasSetup = !["trim_mp4", "extract_frame", "video_effects"].includes(videoForm.action);
+  const isTrim = videoForm.action === "trim_mp4";
+  const hasSetup = !isTrim && !["extract_frame", "video_effects"].includes(videoForm.action);
   const isWan21 = videoForm.action === "wan21_generate";
   const isWan22 = videoForm.action === "wan22_generate";
   const isGenerativeVideo = isWan21 || isWan22;
   const runDisabled = videoForm.isRunning
-    || (!isGenerativeVideo && !videoMedia.metadata)
+    || (!isGenerativeVideo && (!videoMedia.metadata || videoMedia.isLoading))
+    || (isTrim && videoMetrics.selectedDuration <= 0)
     || (videoForm.action === "contact_sheet" && (
       !validContactSheetFrameCount(Number(videoForm.contactSheetFrameCount))
       || videoInteraction.trimEnd <= videoInteraction.trimStart
@@ -105,54 +84,58 @@ export function VideoSidebar({
     : videoForm.action === "trim_mp4" ? "Export trimmed video"
     : selectedTool?.label ?? "Run action";
 
+  const outputName = (
+    <FormRow label="Name">
+      <Input value={videoForm.outputName} onChange={(event) => videoForm.setOutputName(event.currentTarget.value)} />
+    </FormRow>
+  );
+  const runAction = (
+    <PrimaryButton type="button" disabled={runDisabled || transcription.busy} onClick={videoJobs.runJob}>
+      {actionLabel}
+    </PrimaryButton>
+  );
+
   return (
-    <WorkspaceInspector title={videoForm.action === "trim_mp4" ? "Trim" : selectedTool?.label ?? "Video"}
+    <WorkspaceInspector title={isTrim ? "Trim" : selectedTool?.label ?? "Video"}
       description={selectedTool?.description}
       actions={videoForm.action !== "transcribe" && videoForm.action !== "video_effects" && (
         <>
-        <PrimaryButton
-          type="button"
-          disabled={runDisabled || transcription.busy}
-          onClick={videoJobs.runJob}
-        >
-          {actionLabel}
-        </PrimaryButton>
-        {videoForm.isRunning && videoForm.action === "realesrgan_upscale" && (
-          <SecondaryButton type="button" className="danger-action" onClick={videoJobs.cancelUpscale}>Cancel</SecondaryButton>
-        )}
-        {videoForm.isRunning && videoForm.action === "rife_interpolate" && (
-          <SecondaryButton type="button" className="danger-action" onClick={videoJobs.cancelUpscale}>Cancel</SecondaryButton>
-        )}
-        {videoForm.isRunning && videoForm.action === "facefusion" && (
-          <SecondaryButton type="button" className="danger-action" onClick={videoJobs.cancelFaceFusion}>Cancel</SecondaryButton>
-        )}
-        {videoForm.isRunning && isWan22 && (
-          <SecondaryButton type="button" className="danger-action" onClick={videoJobs.cancelWan22}>Cancel</SecondaryButton>
-        )}
-        {videoForm.isRunning && isWan21 && (
-          <SecondaryButton type="button" className="danger-action" onClick={videoJobs.cancelWan21}>Cancel</SecondaryButton>
-        )}
+          {isTrim ? (
+            <div className="video-trim-actions">
+              <SecondaryButton type="button" disabled={!videoMedia.metadata || videoMedia.isLoading || (!rangeFitted && !canFitRange)}
+                onClick={rangeFitted ? onFullRange : onFitRange}>
+                {rangeFitted ? "Show full" : "Fit selection"}
+              </SecondaryButton>
+              {runAction}
+            </div>
+          ) : runAction}
+          {videoForm.isRunning && videoForm.action === "realesrgan_upscale" && (
+            <SecondaryButton type="button" className="danger-action" onClick={videoJobs.cancelUpscale}>Cancel</SecondaryButton>
+          )}
+          {videoForm.isRunning && videoForm.action === "rife_interpolate" && (
+            <SecondaryButton type="button" className="danger-action" onClick={videoJobs.cancelUpscale}>Cancel</SecondaryButton>
+          )}
+          {videoForm.isRunning && videoForm.action === "facefusion" && (
+            <SecondaryButton type="button" className="danger-action" onClick={videoJobs.cancelFaceFusion}>Cancel</SecondaryButton>
+          )}
+          {videoForm.isRunning && isWan22 && (
+            <SecondaryButton type="button" className="danger-action" onClick={videoJobs.cancelWan22}>Cancel</SecondaryButton>
+          )}
+          {videoForm.isRunning && isWan21 && (
+            <SecondaryButton type="button" className="danger-action" onClick={videoJobs.cancelWan21}>Cancel</SecondaryButton>
+          )}
         </>
       )}>
-      <section
-        ref={dropZoneRef}
-        className={`drop-zone${isDraggingVideo ? " is-dragging" : ""}`}
-        aria-label="Video file drop zone"
-        aria-busy={videoMedia.isLoading}
-        onDrop={videoMedia.handleDrop}
-        onDragOver={(event) => event.preventDefault()}
-      >
-        <Upload className="app-icon" />
-        <strong>{videoMedia.inputPath ? inputName : "Choose a video"}</strong>
-        {!videoMedia.inputPath && <p>Drop a video here or browse from Explorer.</p>}
-        <PrimaryButton type="button" disabled={videoMedia.isLoading} onClick={videoMedia.chooseInputVideo}>
-          <FolderOpen className="app-icon" />
-          Browse Video
-        </PrimaryButton>
-        <SecondaryButton type="button" disabled={transcription.busy || transcription.blocked || transcription.isGroupingPreview || !transcription.source} onClick={() => void transcription.importProject()}>
-          Open subtitle project
-        </SecondaryButton>
-      </section>
+      {isTrim && (
+        <>
+          <VideoTrimSettings start={videoInteraction.trimStart} end={videoInteraction.trimEnd} duration={videoMetrics.duration}
+            disabled={!videoMedia.metadata || videoMedia.isLoading} onStart={onTrimStart} onEnd={onTrimEnd} />
+          <details className="video-output-disclosure">
+            <summary>Output name</summary>
+            {outputName}
+          </details>
+        </>
+      )}
 
       {isGenerativeVideo && (
         <section className="panel" aria-label="Generation model">
@@ -187,33 +170,17 @@ export function VideoSidebar({
         </div>
       )}
 
-      {videoForm.action !== "transcribe" && videoForm.action !== "video_effects" && <div className="panel">
+      {!isTrim && videoForm.action !== "transcribe" && videoForm.action !== "video_effects" && <div className="panel">
         <h2>Output</h2>
-        <FormRow label="Name">
-          <Input value={videoForm.outputName} onChange={(event) => videoForm.setOutputName(event.currentTarget.value)} />
-        </FormRow>
-
-      </div>
-
-      }
-      <div className="panel">
-        <h2>Selection</h2>
-        <p className="selection-time">{formatTime(videoInteraction.trimStart)} - {formatTime(videoInteraction.trimEnd)}</p>
-        <p>{selectedFramesLabel}</p>
-      </div>
-
-      <div className="panel">
-        <h2>Metadata</h2>
-        {videoMedia.metadata ? (
-          <>
-            <p>{videoMedia.metadata.width}x{videoMedia.metadata.height}</p>
-            <p>{videoMedia.metadata.fps.toFixed(3)} fps</p>
-            <p>{videoMedia.metadata.codec}</p>
-          </>
-        ) : (
-          <p>No video loaded</p>
-        )}
-      </div>
+        {outputName}
+      </div>}
+      {!isTrim && videoMedia.metadata && (
+        <div className="panel">
+          <h2>Selection</h2>
+          <p className="selection-time">{formatTimecode(videoInteraction.trimStart)} – {formatTimecode(videoInteraction.trimEnd)}</p>
+          <p>{selectedFramesLabel}</p>
+        </div>
+      )}
     </WorkspaceInspector>
   );
 }

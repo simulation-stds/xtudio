@@ -24,6 +24,7 @@ type VideoPreviewProps = {
   isVideoMuted: boolean;
   loopPlayback: boolean;
   metadata: VideoMetadata | null;
+  loading: boolean;
   isVideoPlaying: boolean;
   currentTime: number;
   duration: number;
@@ -37,10 +38,7 @@ type VideoPreviewProps = {
   trimEndPercent: number;
   thumbnails: Thumbnail[];
   waveformUrl: string | null;
-  trimStart: number;
-  trimEnd: number;
-  selectedDuration: number;
-  selectedFrames: number;
+  showTrim: boolean;
   onCanPlay: () => void;
   onError: ReactEventHandler<HTMLVideoElement>;
   onTimeUpdate: ReactEventHandler<HTMLVideoElement>;
@@ -53,6 +51,7 @@ type VideoPreviewProps = {
   onUpdateTimelineHover: PointerEventHandler<HTMLDivElement>;
   onClearTimelineHover: () => void;
   onScrubTimeline: PointerEventHandler<HTMLDivElement>;
+  onSeek: (seconds: number) => void;
   onStartTrimDrag: (kind: "start" | "end", event: PointerEvent<HTMLButtonElement>) => void;
   onUpdateTrimDrag: PointerEventHandler<HTMLButtonElement>;
   onStopTrimDrag: PointerEventHandler<HTMLButtonElement>;
@@ -69,6 +68,7 @@ export function VideoPreview({
   isVideoMuted,
   loopPlayback,
   metadata,
+  loading,
   isVideoPlaying,
   currentTime,
   duration,
@@ -82,10 +82,7 @@ export function VideoPreview({
   trimEndPercent,
   thumbnails,
   waveformUrl,
-  trimStart,
-  trimEnd,
-  selectedDuration,
-  selectedFrames,
+  showTrim,
   onCanPlay,
   onError,
   onTimeUpdate,
@@ -98,6 +95,7 @@ export function VideoPreview({
   onUpdateTimelineHover,
   onClearTimelineHover,
   onScrubTimeline,
+  onSeek,
   onStartTrimDrag,
   onUpdateTrimDrag,
   onStopTrimDrag,
@@ -113,6 +111,7 @@ export function VideoPreview({
         isVideoMuted={isVideoMuted}
         loopPlayback={loopPlayback}
         metadata={metadata}
+        loading={loading}
         isVideoPlaying={isVideoPlaying}
         currentTime={currentTime}
         duration={duration}
@@ -130,6 +129,9 @@ export function VideoPreview({
         timelineRef={timelineRef}
         thumbnailGridRef={thumbnailGridRef}
         duration={duration}
+        currentTime={currentTime}
+        fps={metadata?.fps || 24}
+        loading={loading}
         visibleStart={visibleStart}
         visibleDuration={visibleDuration}
         visibleEnd={visibleEnd}
@@ -140,13 +142,11 @@ export function VideoPreview({
         trimEndPercent={trimEndPercent}
         thumbnails={thumbnails}
         waveformUrl={waveformUrl}
-        trimStart={trimStart}
-        trimEnd={trimEnd}
-        selectedDuration={selectedDuration}
-        selectedFrames={selectedFrames}
+        showTrim={showTrim}
         onUpdateTimelineHover={onUpdateTimelineHover}
         onClearTimelineHover={onClearTimelineHover}
         onScrubTimeline={onScrubTimeline}
+        onSeek={onSeek}
         onStartTrimDrag={onStartTrimDrag}
         onUpdateTrimDrag={onUpdateTrimDrag}
         onStopTrimDrag={onStopTrimDrag}

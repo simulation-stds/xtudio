@@ -18,6 +18,7 @@ export function VideoPlayerShell({
   isVideoMuted,
   loopPlayback,
   metadata,
+  loading,
   isVideoPlaying,
   currentTime,
   duration,
@@ -38,6 +39,7 @@ export function VideoPlayerShell({
   isVideoMuted: boolean;
   loopPlayback: boolean;
   metadata: VideoMetadata | null;
+  loading: boolean;
   isVideoPlaying: boolean;
   currentTime: number;
   duration: number;
@@ -66,8 +68,13 @@ export function VideoPlayerShell({
         onPause={onPause}
         onEnded={onEnded} />
       {caption}
+      {!videoSrc && (
+        <p className="video-preview-empty" role="status">
+          {loading ? "Loading preview…" : metadata ? "Preview unavailable. See Log for details." : "Choose a video to start."}
+        </p>
+      )}
       <PreviewControls
-        ready={Boolean(metadata)} playing={isVideoPlaying} muted={isVideoMuted}
+        ready={Boolean(videoSrc)} playing={isVideoPlaying} muted={isVideoMuted}
         currentTime={currentTime} duration={duration} formatTime={formatTime}
         onTogglePlayback={onTogglePlayback} onToggleMute={onToggleMute}
         previewSettings={previewSettings} />
@@ -91,7 +98,7 @@ export function PreviewControls({
 }) {
   return (
     <div className="video-controls-overlay">
-      <button type="button" disabled={!ready} onClick={onTogglePlayback} title={playing ? "Pause" : "Play"}>
+      <button type="button" disabled={!ready} onClick={onTogglePlayback} aria-label={playing ? "Pause" : "Play"} title={playing ? "Pause" : "Play"}>
         {playing ? <Pause className="app-icon" /> : <Play className="app-icon" />}
       </button>
       <span className="video-timecode">{formatTime(currentTime)} / {formatTime(duration)}</span>
@@ -105,7 +112,7 @@ export function PreviewControls({
           </Popover.Content>
         </Popover.Portal>
       </Popover.Root>
-      <button type="button" disabled={!ready} onClick={onToggleMute} title={muted ? "Unmute" : "Mute"}>
+      <button type="button" disabled={!ready} onClick={onToggleMute} aria-label={muted ? "Unmute" : "Mute"} title={muted ? "Unmute" : "Mute"}>
         {muted ? <VolumeX className="app-icon" /> : <Volume2 className="app-icon" />}
       </button>
     </div>

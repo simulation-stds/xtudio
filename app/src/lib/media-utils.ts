@@ -18,6 +18,17 @@ export function formatTime(seconds: number) {
   return `${minutes}:${String(remainder).padStart(2, "0")}.${String(milliseconds).padStart(3, "0")}`;
 }
 
+export function formatTimecode(seconds: number) {
+  return formatTime(seconds).padStart(9, "0");
+}
+
+export function parseTimecode(text: string) {
+  const value = text.trim();
+  if (/^\d+(?:\.\d{1,3})?$/.test(value)) return Number(value);
+  const match = /^(\d+):([0-5]?\d)(?:\.(\d{1,3}))?$/.exec(value);
+  return match ? Number(match[1]) * 60 + Number(`${match[2]}.${match[3] ?? 0}`) : null;
+}
+
 export function baseName(path: string) {
   const normalized = path.replace(/\\/g, "/");
   const file = normalized.split("/").pop() || "output";
