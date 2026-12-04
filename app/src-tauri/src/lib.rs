@@ -3,6 +3,7 @@ mod interpolation;
 mod linux_video_tools;
 mod jobs;
 mod scratch;
+mod preview_cache;
 mod exports;
 mod realesrgan;
 mod adaptive_palette;
@@ -31,9 +32,7 @@ use base64::{engine::general_purpose, Engine as _};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::{
-    collections::hash_map::DefaultHasher,
     env, fs,
-    hash::{Hash, Hasher},
     io::{BufReader, Read, Write},
     path::{Path, PathBuf},
     process::{Command, Stdio},
@@ -772,6 +771,8 @@ struct AppSettings {
     #[serde(default)]
     temp_folder: String,
     #[serde(default)]
+    preview_cache_folder: String,
+    #[serde(default)]
     cuda_bin_folder: String,
     #[serde(default)]
     cudnn_bin_folder: String,
@@ -794,6 +795,7 @@ impl Default for AppSettings {
         Self {
             default_download_folder: DEFAULT_OUTPUT_FOLDER.to_string(),
             temp_folder: workspace_root().join("temp").to_string_lossy().to_string(),
+            preview_cache_folder: preview_cache::default_folder().to_string_lossy().into_owned(),
             cuda_bin_folder: find_cuda_bin_dir()
                 .map(|path| path.to_string_lossy().to_string())
                 .unwrap_or_default(),
@@ -1574,30 +1576,51 @@ fn probe_audio(path: String) -> Result<AudioMetadata, String> {
 }
 
 #[tauri::command]
-fn generate_thumbnails(
+async fn generate_thumbnails(
+    app: tauri::AppHandle,
     path: String,
     duration: f64,
     count: u32,
     start: Option<f64>,
     end: Option<f64>,
 ) -> Result<Vec<Thumbnail>, String> {
+    let settings = get_app_settings()?;
+    let cache_root = preview_cache::root(Path::new(&settings.preview_cache_folder));
+    let result = tauri::async_runtime::spawn_blocking(move || {
+        generate_thumbnails_blocking(path, duration, count, start, end, cache_root)
+    })
+    .await
+    .map_err(|error| error.to_string())?;
+    let _ = app.emit("preview-cache-updated", &settings.preview_cache_folder);
+    result
+}
+
+fn generate_thumbnails_blocking(
+    path: String,
+    duration: f64,
+    count: u32,
+    start: Option<f64>,
+    end: Option<f64>,
+    cache_root: PathBuf,
+) -> Result<Vec<Thumbnail>, String> {
     let input_path = PathBuf::from(path);
     if !input_path.exists() {
         return Err("Input video does not exist.".into());
     }
 
-    let ffmpeg = find_tool("ffmpeg").ok_or("FFmpeg was not found.")?;
+    let ffmpeg = find_tool("ffmpeg");
     let thumb_count = count.clamp(1, 16);
     let range_start = start.unwrap_or(0.0).clamp(0.0, duration.max(0.0));
     let range_end = end
         .unwrap_or(duration)
         .clamp(range_start, duration.max(range_start));
     let range_duration = (range_end - range_start).max(0.0);
-    let output_dir = thumbnail_dir(&input_path)?;
-    fs::create_dir_all(&output_dir).map_err(|err| err.to_string())?;
+    let source_key = preview_cache::source_key(&input_path).map_err(|error| error.to_string())?;
+    let cache = preview_cache::Cache::open(cache_root)
+        .map_err(|error| format!("Couldn’t open the preview cache: {error}"))?;
 
     let mut thumbnails = Vec::new();
-    let mut last_error = String::new();
+    let mut last_error = None;
     for index in 0..thumb_count {
         let denominator = thumb_count.saturating_sub(1).max(1) as f64;
         let time = if range_duration > 0.0 {
@@ -1606,19 +1629,13 @@ fn generate_thumbnails(
         } else {
             range_start
         };
-        let output_path = output_dir.join(format!("thumb_{index:02}.jpg"));
-
-        if let Err(error) =
-            create_thumbnail(&ffmpeg, &input_path, &output_path, time, "scale=160:-1", "4")
-        {
-            last_error = error;
-            continue;
-        }
-
-        let bytes = match fs::read(&output_path) {
+        let bytes = match cache.thumbnail(&source_key, time, |output| {
+            let ffmpeg = ffmpeg.as_deref().ok_or("FFmpeg was not found.")?;
+            create_thumbnail(ffmpeg, &input_path, output, time, "scale=160:-1", "4")
+        }) {
             Ok(bytes) => bytes,
             Err(error) => {
-                last_error = error.to_string();
+                last_error = Some(error);
                 continue;
             }
         };
@@ -1631,11 +1648,12 @@ fn generate_thumbnails(
         });
     }
 
-    if thumbnails.is_empty() && !last_error.is_empty() {
-        Err(format!("Thumbnail generation failed: {last_error}"))
-    } else {
-        Ok(thumbnails)
+    if thumbnails.is_empty() {
+        if let Some(error) = last_error {
+            return Err(format!("Thumbnail generation failed: {error}"));
+        }
     }
+    Ok(thumbnails)
 }
 
 #[tauri::command]
@@ -1992,6 +2010,7 @@ struct DefaultFolders {
     default_download_folder: String,
     output_path: String,
     temp_folder: String,
+    preview_cache_folder: String,
 }
 
 #[tauri::command]
@@ -2009,6 +2028,7 @@ fn get_default_folders() -> Result<DefaultFolders, String> {
         output_path: root.join(&output).to_string_lossy().to_string(),
         default_download_folder: output,
         temp_folder: root.join(temp).to_string_lossy().to_string(),
+        preview_cache_folder: preview_cache::default_folder().to_string_lossy().into_owned(),
     })
 }
 
@@ -2096,6 +2116,28 @@ fn flush_temp_folder() -> Result<JobResult, String> {
         output_path: temp_dir.to_string_lossy().to_string(),
         log: format!("Cleared Xtudio temporary files: {}", temp_dir.display()),
     })
+}
+
+#[tauri::command]
+async fn preview_cache_size(folder: String) -> Result<String, String> {
+    let root = preview_cache::root(&resolve_preview_cache_folder(&folder));
+    tauri::async_runtime::spawn_blocking(move || {
+        preview_cache::size(&root).map(format_bytes).map_err(|error| error.to_string())
+    })
+    .await
+    .map_err(|error| error.to_string())?
+}
+
+#[tauri::command]
+async fn clear_preview_cache(folder: String) -> Result<(), String> {
+    let settings = get_app_settings()?;
+    if folder != settings.preview_cache_folder {
+        return Err("Save the preview cache folder before clearing it.".into());
+    }
+    let root = preview_cache::root(Path::new(&settings.preview_cache_folder));
+    tauri::async_runtime::spawn_blocking(move || preview_cache::clear(&root))
+    .await
+    .map_err(|error| error.to_string())?
 }
 
 #[tauri::command]
@@ -7180,6 +7222,14 @@ fn format_bytes(bytes: u64) -> String {
     }
 }
 
+fn resolve_preview_cache_folder(folder: &str) -> PathBuf {
+    if folder.trim().is_empty() {
+        preview_cache::default_folder()
+    } else {
+        workspace_root().join(folder)
+    }
+}
+
 fn normalize_app_settings(mut settings: AppSettings) -> AppSettings {
     if settings.default_download_folder.trim().is_empty()
         || Path::new(&settings.default_download_folder)
@@ -7195,6 +7245,9 @@ fn normalize_app_settings(mut settings: AppSettings) -> AppSettings {
             .to_string_lossy()
             .to_string();
     }
+    settings.preview_cache_folder = resolve_preview_cache_folder(&settings.preview_cache_folder)
+        .to_string_lossy()
+        .into_owned();
     if settings.cuda_bin_folder.trim().is_empty() {
         settings.cuda_bin_folder = find_cuda_bin_dir()
             .map(|path| path.to_string_lossy().to_string())
@@ -9112,23 +9165,6 @@ fn workspace_root() -> PathBuf {
     current
 }
 
-fn thumbnail_dir(input_path: &Path) -> Result<PathBuf, String> {
-    let metadata = fs::metadata(input_path).map_err(|err| err.to_string())?;
-    let mut hasher = DefaultHasher::new();
-    input_path
-        .to_string_lossy()
-        .to_lowercase()
-        .hash(&mut hasher);
-    metadata.len().hash(&mut hasher);
-    if let Ok(modified) = metadata.modified() {
-        modified.hash(&mut hasher);
-    }
-    Ok(workspace_root()
-        .join("temp")
-        .join("tauri_thumbnails")
-        .join(format!("{:016x}", hasher.finish())))
-}
-
 fn create_thumbnail(
     ffmpeg: &str,
     input_path: &Path,
@@ -9748,6 +9784,8 @@ pub fn run() {
             get_app_settings,
             save_app_settings,
             flush_temp_folder,
+            preview_cache_size,
+            clear_preview_cache,
             save_text_to_downloads,
             save_data_url_to_downloads,
             extract_gif_frames,

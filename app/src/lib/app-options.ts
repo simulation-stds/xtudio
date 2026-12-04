@@ -69,6 +69,7 @@ export type PaletteResult = {
 export type AppSettings = {
   defaultDownloadFolder: string;
   tempFolder: string;
+  previewCacheFolder: string;
   cudaBinFolder: string;
   cudnnBinFolder: string;
   preferredModelDevice: string;
@@ -120,6 +121,7 @@ export const actions = [
 export const defaultAppSettings: AppSettings = {
   defaultDownloadFolder: "",
   tempFolder: "",
+  previewCacheFolder: "",
   cudaBinFolder: "",
   cudnnBinFolder: "",
   preferredModelDevice: "",
