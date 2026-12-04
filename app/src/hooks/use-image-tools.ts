@@ -1,3 +1,4 @@
+import { outputFileName } from "@/lib/output-filename";
 import type { JobTracker, RunningJob } from "@/hooks/use-running-jobs";
 import { useEffect, useRef, useState, type DragEvent } from "react";
 import { invoke } from "@tauri-apps/api/core";
@@ -393,7 +394,7 @@ export function useImageTools({ toolCategory, preferredModelDevice, preferredCud
     try {
       const result = await invoke<JobResult>("run_vosr_image_job", {
         jobId: id, options: {
-        inputPath: imagePath, outputName: imageOutputName,
+        inputPath: imagePath, outputName: outputFileName(imageOutputName, ".png"),
         upscale: Number(vosrUpscale), tileSize: Number(vosrTileSize), seed,
         device: vosrDevice, backend: vosrBackend, colorCorrection: vosrColorCorrection,
         tileOverlap: Number(vosrTileOverlap), vaeTileSize: Number(vosrVaeTileSize),
@@ -633,7 +634,7 @@ export function useImageTools({ toolCategory, preferredModelDevice, preferredCud
         jobId: id,
         options: {
           prompt: flux2Prompt,
-          outputName: imageOutputName || "flux2_generate",
+          outputName: outputFileName(imageOutputName || "flux2_generate", ".png"),
           width: Number(flux2Width),
           height: Number(flux2Height),
           steps: flux2Steps,
@@ -812,7 +813,7 @@ export function useImageTools({ toolCategory, preferredModelDevice, preferredCud
         jobId,
         options: {
           inputPath: imagePath,
-          outputName: imageOutputName,
+          outputName: outputFileName(imageOutputName, `.${encodingSettings.format}`),
           ...encodingSettings,
           previewOnly: true,
         },
@@ -875,7 +876,7 @@ export function useImageTools({ toolCategory, preferredModelDevice, preferredCud
       const result = await invoke<JobResult>("save_image_compress_preview", {
         options: {
           previewPath: activeCompressorPreview.outputPath,
-          outputName: imageOutputName,
+          outputName: outputFileName(imageOutputName, `.${compressorSettings.format}`),
           format: compressorSettings.format,
         },
       });

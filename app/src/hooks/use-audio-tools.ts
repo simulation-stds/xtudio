@@ -1,3 +1,4 @@
+import { outputFileName } from "@/lib/output-filename";
 import { jobKey, type JobTracker, type RunningJob } from "@/hooks/use-running-jobs";
 import { workspaceTool } from "@/lib/workspace-tools";
 import { buildWaveformPeaks } from "@/lib/audio-waveform";
@@ -381,7 +382,7 @@ export function useAudioTools({ appendLog, resetJobProgress, jobs, activeJobs }:
     appendLog(`${label} started: ${sourceLabel}`);
     const options = {
       inputPath: audioPath,
-      outputName,
+      outputName: outputFileName(outputName, `.${isAudioModel(action) ? "wav" : outputFormat}`),
       action: action === "convert" && saveSelection ? "trim_convert" : action,
       outputFormat,
       trimStart: action === "trim" && !exportTrimSelection ? 0 : trimStart,

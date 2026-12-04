@@ -1,3 +1,4 @@
+import { outputFileName, outputNameStem } from "@/lib/output-filename";
 import type { JobTracker } from "@/hooks/use-running-jobs";
 import { fileName } from "@/lib/media-utils";
 import { useVideoEffects } from "./use-video-effects";
@@ -43,6 +44,10 @@ export function useTranscription(context: Context, appendLog: (message: string) 
   const saveQueue = useRef(Promise.resolve());
   const [tab, setTab] = useState<"log" | "subtitles">("log");
   const [captions, setCaptions] = useState(true);
+  const [exportFormat, setExportFormat] = useState("srt");
+  const [exportMode, setExportMode] = useState("file");
+  const subtitleExtension = exportFormat === "json" ? ".subtitles.json" : `.${exportFormat}`;
+  const exportExtension = exportMode === "file" ? subtitleExtension : exportMode === "both" ? `.mp4 + ${subtitleExtension}` : ".mp4";
   const [follow, setFollow] = useState(true);
   const project = documents[context.source];
   const [groupingPreview, setGroupingPreview] = useState<{ base: TranscriptProject; project: TranscriptProject; estimatedBlocks: number }>();
@@ -254,7 +259,7 @@ export function useTranscription(context: Context, appendLog: (message: string) 
     if (!project) return;
     if (isGroupingPreview) { setError("Apply or cancel the grouping preview before exporting."); return; }
     try {
-      const name = context.outputName.trim().replace(/\.(mp4|srt|vtt|ass|txt|json)$/i, "") || context.source.split(/[\\/]/).pop()?.replace(/\.[^.]+$/, "") || "subtitles";
+      const name = outputNameStem(context.outputName.trim()) || context.source.split(/[\\/]/).pop()?.replace(/\.[^.]+$/, "") || "subtitles";
       const outputName = `${name}.${format === "json" ? "subtitles.json" : format}`;
       const path = await invoke<string>("export_transcript", {
         path: outputName,
@@ -276,7 +281,7 @@ export function useTranscription(context: Context, appendLog: (message: string) 
     if (end <= start) { setError("Choose a nonempty video range."); return; }
     try {
       const name = context.source.split(/[\\/]/).pop()?.replace(/\.[^.]+$/, "") || "video";
-      const outputName = `${context.outputName.trim().replace(/\.mp4$/i, "") || name}.mp4`;
+      const outputName = outputFileName(context.outputName || name, ".mp4");
       const sidecar = sidecarFormat && project ? { extension: sidecarFormat, text: sidecarFormat === "ass" ? exportAss(project, false, includeSpeakers, context.frame) : exportSubtitles(project, sidecarFormat, false, includeSpeakers) } : undefined;
       let savedPath: string | undefined;
       await operation(async () => {
@@ -318,7 +323,7 @@ export function useTranscription(context: Context, appendLog: (message: string) 
     if (!await confirm(models ? "Remove this runtime and all shared transcription model downloads? Saved subtitle projects will be kept." : "Remove this transcription runtime? Model downloads and saved projects will be kept.", { title: "Remove transcription tools", kind: "warning" })) return;
     await operation(async () => { await invoke("remove_transcription", { device, models }); setStep("Transcription tools removed"); });
   }
-  return { ...context, refresh, videoEffects, fontLibrary, captionExport, exportVideo, device, setDevice, model, setModel, language, setLanguage, setupLanguage, setSetupLanguage,
+  return { ...context, exportFormat, setExportFormat, exportMode, setExportMode, exportExtension, refresh, videoEffects, fontLibrary, captionExport, exportVideo, device, setDevice, model, setModel, language, setLanguage, setupLanguage, setSetupLanguage,
     speakerCount, setSpeakerCount, saveHuggingFaceToken, clearHuggingFaceToken, setupSpeakers, removeSpeakers, detectSpeakers,
     displayProject, isGroupingPreview, groupingPreview: preview, previewGrouping, applyGrouping,
     cancelGroupingPreview: () => setGroupingPreview(undefined), undoGrouping, canUndoGrouping: canUndo,

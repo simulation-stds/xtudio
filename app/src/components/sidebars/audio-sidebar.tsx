@@ -6,6 +6,7 @@ import { SubtitleOptions, SubtitleSettingsActions, TranscriptionTools } from "@/
 import { FormRow, PrimaryButton, SelectControl } from "@/components/app-controls";
 import { SidebarAlert } from "@/components/sidebar-alert";
 import { AudioPlaybackPreferences } from "@/components/audio-playback-preferences";
+import { outputFileName } from "@/lib/output-filename";
 import { fileName } from "@/lib/media-utils";
 import { SavedOutputAlert, ShowInFolder } from "@/components/saved-output-alert";
 import { InspectorPopover } from "@/components/inspector-popover";
@@ -53,6 +54,7 @@ const channelOptions = [
 export function AudioSidebar({ onSetTrimRange, transcription, audioTools, modelReady, onOpenAudioSettings, onOpenFonts }: AudioSidebarProps) {
   const openedProject = audioTools.modelOutputs.length > 0 && !audioTools.audioPath;
   const usesModel = isAudioModel(audioTools.action);
+  const extension = audioTools.action === "transcribe" ? transcription.exportExtension : `.${usesModel ? "wav" : audioTools.outputFormat}`;
   const isConvert = audioTools.action === "convert";
   const captionSettings = audioTools.action === "transcribe" && Boolean(transcription.project && transcription.duration);
   const groupingFormId = useId();
@@ -98,14 +100,14 @@ export function AudioSidebar({ onSetTrimRange, transcription, audioTools, modelR
 
   if (!audioTools.audioSrc && !audioTools.audioPath && !resultOutput && !openedProject && !audioTools.isLoading) {
     return <WorkspaceInspector title={selectedTool?.label ?? "Audio"} description={selectedTool?.description}
-      fileName={audioTools.outputName} onFileNameChange={audioTools.setOutputName} status={status}>
+      fileExtension={extension} fileName={audioTools.outputName} onFileNameChange={audioTools.setOutputName} status={status}>
       <p className="audio-settings-note">Open a media file or restore a saved project.</p>
     </WorkspaceInspector>;
   }
 
   return (
     <WorkspaceInspector title={isConvert ? "Convert" : captionSettings ? "Subtitle settings" : selectedTool?.label ?? "Audio"} description={selectedTool?.description}
-      fileName={resultOutput ? fileName(resultOutput.path) : audioTools.outputName} onFileNameChange={audioTools.setOutputName}
+      fileExtension={extension} fileName={resultOutput ? fileName(resultOutput.path) : audioTools.outputName} onFileNameChange={audioTools.setOutputName}
       fileNameLocked={audioTools.isRunning || Boolean(resultOutput) || (audioTools.action === "transcribe" && transcription.busy)}
       status={resultOutput ? <SidebarAlert severity="success" title="Result ready" /> : status}
       actions={resultOutput ? <>
@@ -116,7 +118,7 @@ export function AudioSidebar({ onSetTrimRange, transcription, audioTools, modelR
         <div className="audio-sidebar-actions">
           {ready && (
             <div className="audio-output-summary">
-              <code>{audioTools.outputName || audioTools.audioName}.{usesModel ? "wav" : audioTools.outputFormat}</code>
+              <code>{outputFileName(audioTools.outputName || audioTools.audioName, extension)}</code>
               <dl>
                 <div><dt>Preview</dt><dd>{audioTools.shouldPlaySelection ? "Selection" : "Full audio"} <code>{(audioTools.shouldPlaySelection ? range : duration).toFixed(3)} s</code></dd></div>
                 <div><dt>Export</dt><dd>{exportSelection ? "Selection" : "Full audio"} <code>{(exportSelection ? range : duration).toFixed(3)} s</code></dd></div>

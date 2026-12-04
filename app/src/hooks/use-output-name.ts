@@ -1,4 +1,5 @@
-import { useEffect } from "react";
+import { useEffect, useRef, type Dispatch, type SetStateAction } from "react";
+import { outputFileName } from "@/lib/output-filename";
 import { baseName, outputExtension, outputSuffix, socialExtension } from "@/lib/media-utils";
 
 type ModelWithScale = {
@@ -14,7 +15,7 @@ type UseOutputNameArgs = {
   models: ModelWithScale[];
   rifeMultiplier: string;
   socialFormat: string;
-  setOutputName: (value: string) => void;
+  setOutputName: Dispatch<SetStateAction<string>>;
 };
 
 export function useOutputName({
@@ -27,6 +28,7 @@ export function useOutputName({
   socialFormat,
   setOutputName,
 }: UseOutputNameArgs) {
+  const previous = useRef<{ inputPath: string; action: string; defaultName: string } | undefined>(undefined);
   useEffect(() => {
     const selectedScale = models.find((item) => item.name === selectedModel)?.scale || "4";
     const suffix =
@@ -52,6 +54,11 @@ export function useOutputName({
             ? ".mp4"
           : outputExtension(action, audioFormat);
     const stem = inputPath.trim() ? baseName(inputPath) : "output";
-    setOutputName(`${stem}_${suffix}${extension}`);
+    const defaultName = `${stem}_${suffix}${extension}`;
+    const last = previous.current;
+    previous.current = { inputPath, action, defaultName };
+    // Keep an edited name when format/model options change on the same source.
+    setOutputName(current => !last || last.inputPath !== inputPath || last.action !== action || !current || current === last.defaultName
+      ? defaultName : outputFileName(current, extension));
   }, [inputPath, action, audioFormat, selectedModel, models, rifeMultiplier, socialFormat, setOutputName]);
 }

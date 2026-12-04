@@ -149,6 +149,7 @@ export function ImageSidebar({
   return (
     <WorkspaceInspector title={maskTitle ? "Skin mask" : skinFlow ? "Skin Enhance" : generationResult ? "Generated image" : imageAction === "dither" ? "Dither" : selectedTool?.label ?? "Image"}
       description={maskTitle ? "Detect skin, then use the brush or eraser to refine the mask." : skinFlow ? "Enhance skin detail inside a mask at the current image size." : selectedTool?.description}
+      fileExtension={imageAction === "compress" ? `.${compressorSettings.format}` : imageAction === "palette" ? ".css + .png" : imageAction === "dither" && isAnimatedGif ? ".gif" : ".png"}
       fileName={imageOutputName} onFileNameChange={onSetImageOutputName} fileNameLocked={fileNameLocked}
       statusAfterFileName={skinFlow}
       status={skinFlow ? skinStatus : imageAction === "vosr" ? vosrStatus : imageAction === "flux2" ? generationStatus : imageAction === "compress" && compressorSavedPath && <SavedOutputAlert key={compressorSavedPath} path={compressorSavedPath} />}

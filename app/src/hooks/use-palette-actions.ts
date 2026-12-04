@@ -1,3 +1,4 @@
+import { outputFileName } from "@/lib/output-filename";
 import { type Dispatch, type RefObject, type SetStateAction } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import type { PaletteResult, PaletteSettings } from "@/lib/app-options";
@@ -89,5 +90,5 @@ export function usePaletteActions({
 
 function imageOutputName(name: string, imageName: string, suffix: string, extension: string) {
   const base = (name || `${imageName || "image"}_${suffix}`).trim() || `image_${suffix}`;
-  return base.toLowerCase().endsWith(`.${extension}`) ? base : `${base}.${extension}`;
+  return outputFileName(base, `.${extension}`);
 }

@@ -784,3 +784,32 @@
   color: var(--muted-foreground);
   font-size: 12px;
 }
+
+/* The tool owns the suffix; only the filename stem is editable. */
+.output-filename {
+  display: flex;
+  min-width: 0;
+  border: 1px solid var(--input);
+  border-radius: var(--app-control-radius, 8px);
+  overflow: hidden;
+}
+.output-filename:focus-within { outline: 2px solid var(--ring); outline-offset: 2px; }
+.output-filename [data-slot="input"] {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+}
+.output-filename-format {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  padding-inline: var(--app-space-2);
+  border-left: 1px solid var(--input);
+  background: var(--muted);
+  color: var(--foreground);
+  font-family: var(--app-mono-font);
+  font-size: 12px;
+  white-space: nowrap;
+}

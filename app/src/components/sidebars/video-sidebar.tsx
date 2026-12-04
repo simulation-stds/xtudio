@@ -19,7 +19,7 @@ import type { getVideoSelectionMetrics, useVideoInteractionState } from "@/hooks
 import type { useVideoJobs } from "@/hooks/use-video-jobs";
 import type { useVideoMedia } from "@/hooks/use-video-media";
 import { validContactSheetFrameCount } from "@/lib/contact-sheet";
-import { fileName, formatTimecode, localAssetSrc } from "@/lib/media-utils";
+import { fileName, formatTimecode, localAssetSrc, outputExtension, socialExtension } from "@/lib/media-utils";
 
 type VideoSidebarProps = {
   transcription: Transcription;
@@ -144,6 +144,7 @@ export function VideoSidebar({
   return (
     <WorkspaceInspector title={generationResult ? "Generated video" : isGenerativeVideo ? "WAN" : isTrim ? "Trim" : captionSettings ? "Subtitle settings" : selectedTool?.label ?? "Video"} status={status}
       fileName={(reviewingUpscale || generationResult) && currentJob?.kind === "saved" ? fileName(currentJob.outputPath) : videoForm.outputName}
+      fileExtension={isCaptionTool ? transcription.exportExtension : videoForm.action === "social_export" ? socialExtension(videoForm.socialFormat) : outputExtension(videoForm.action, videoForm.audioFormat)}
       fileNameLocked={Boolean(reviewingUpscale || generationResult || videoJobs.isRunning || (isCaptionTool && transcription.busy))}
       onFileNameChange={videoForm.setOutputName} description={selectedTool?.description}
       actions={captionSettings ? <SubtitleSettingsActions tools={transcription} formId={groupingFormId} onOpenFonts={onOpenFonts} />

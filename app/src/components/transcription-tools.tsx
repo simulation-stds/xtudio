@@ -132,8 +132,7 @@ export function SubtitleOptions({ tools: t, groupingFormId }: { tools: Transcrip
 }
 
 export function SubtitleExport({ tools: t }: { tools: Transcription }) {
-  const [format, setFormat] = useState("srt");
-  const [exportMode, setExportMode] = useState("file");
+  const { exportFormat: format, setExportFormat: setFormat, exportMode, setExportMode } = t;
   const [zero, setZero] = useState(false);
   const [speakers, setSpeakers] = useState(false);
   const [exporting, setExporting] = useState(false);
