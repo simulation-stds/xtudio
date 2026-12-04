@@ -34,7 +34,11 @@ function FontResult({ font, sample, previews, observe, installing, failure, disa
   return <div ref={row} data-font-id={font.id}>
     <div className="subtitle-font-result">
       <div className="subtitle-font-sample" style={{ fontFamily: preview?.alias ? `"${preview.alias}"` : undefined }}>
-        <strong>{font.family}</strong><p>{sample}</p><small>{categoryLabel(font.category)}</small>
+        <div className="subtitle-font-heading">
+          <strong>{font.family}</strong>
+          {font.category && <small>{categoryLabel(font.category)}</small>}
+        </div>
+        <p>{sample}</p>
       </div>
       <SecondaryButton type="button" disabled={disabled || installing} aria-label={`${label} ${font.family}`} onClick={onInstall}>{label}</SecondaryButton>
     </div>

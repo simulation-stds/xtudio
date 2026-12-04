@@ -396,6 +396,13 @@
 .settings-modal .subtitle-font-sample strong { font-size: 20px; font-weight: 400; }
 .settings-modal .subtitle-font-sample p { margin: 0; font-size: 16px; line-height: 22px; }
 .settings-modal .subtitle-font-sample small { color: var(--muted-foreground); font: 12px/16px Roboto, sans-serif; }
+.subtitle-font-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: var(--app-space-2);
+}
+.subtitle-font-heading strong { min-width: 0; overflow-wrap: anywhere; }
 .settings-font-tabs { flex-direction: column; }
 .settings-font-toolbar {
   display: flex;
