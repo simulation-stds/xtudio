@@ -134,6 +134,7 @@ export function useToolManagement({
 
   const updateWan22 = useCallback(async () => {
     setIsUpdatingWan22(true);
+    setModelSetupErrors(errors => ({ ...errors, wan22: "" }));
     appendLog("Starting Wan2.2 install/update...");
     try {
       const result = await invoke<JobResult>("install_or_update_wan22");
@@ -141,7 +142,9 @@ export function useToolManagement({
       appendLog(`Wan2.2 ready: ${result.outputPath}`);
       await refreshToolState(["wan22"]);
     } catch (error) {
-      appendLog(`Wan2.2 update failed: ${String(error).trim()}`);
+      const message = String(error).trim();
+      setModelSetupErrors(errors => ({ ...errors, wan22: message }));
+      appendLog(`Wan2.2 update failed: ${message}`);
     } finally {
       setIsUpdatingWan22(false);
     }
@@ -167,6 +170,7 @@ export function useToolManagement({
 
   const deleteWan22 = useCallback(async () => {
     setIsUpdatingWan22(true);
+    setModelSetupErrors(errors => ({ ...errors, wan22: "" }));
     appendLog("Removing Wan2.2...");
     try {
       const result = await invoke<JobResult>("delete_wan22");

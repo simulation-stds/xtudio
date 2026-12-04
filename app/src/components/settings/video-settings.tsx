@@ -100,6 +100,7 @@ export function VideoSettings({
             onDeleteWan21={onDeleteWan21} />
           <Wan22ToolSection
             wan22Status={wan22Status}
+            setupError={modelSetupErrors.wan22}
             isUpdatingWan22={isUpdatingWan22}
             hasWan22Update={hasWan22Update}
             storageFor={storageFor}

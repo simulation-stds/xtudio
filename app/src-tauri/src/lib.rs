@@ -16,7 +16,7 @@ mod vosr;
 #[cfg(target_os = "linux")]
 mod flux2;
 #[cfg(target_os = "linux")]
-mod wan21;
+mod wan_linux;
 #[cfg(target_os = "linux")]
 mod supir;
 mod upscale_progress;
@@ -53,7 +53,9 @@ const WAN21_ENV_NAME: &str = "videotools-wan21";
 #[cfg(not(target_os = "linux"))]
 const WAN21_MODEL_ID: &str = "Wan-AI/Wan2.1-T2V-1.3B";
 const WAN21_REPO_URL: &str = "https://github.com/Wan-Video/Wan2.1";
+#[cfg(not(target_os = "linux"))]
 const WAN22_ENV_NAME: &str = "videotools-wan22";
+#[cfg(not(target_os = "linux"))]
 const WAN22_MODEL_ID: &str = "Wan-AI/Wan2.2-TI2V-5B";
 const WAN22_REPO_URL: &str = "https://github.com/Wan-Video/Wan2.2";
 const FLUX2_MODEL_ID: &str = "black-forest-labs/FLUX.2-klein-4B";
@@ -69,9 +71,13 @@ const FLUX2_TRANSFORMERS_VERSION: &str = "transformers==4.56.1";
 const FLUX2_ACCELERATE_VERSION: &str = "accelerate==1.12.0";
 #[cfg(not(target_os = "linux"))]
 const FLUX2_SAFETENSORS_VERSION: &str = "safetensors>=0.8.0rc0";
+#[cfg(not(target_os = "linux"))]
 const WAN22_TORCH_VERSION: &str = "torch==2.6.0";
+#[cfg(not(target_os = "linux"))]
 const WAN22_TORCHVISION_VERSION: &str = "torchvision==0.21.0";
+#[cfg(not(target_os = "linux"))]
 const WAN22_TORCHAUDIO_VERSION: &str = "torchaudio==2.6.0";
+#[cfg(not(target_os = "linux"))]
 const WAN22_TORCH_INDEX_URL: &str = "https://download.pytorch.org/whl/cu124";
 #[cfg(not(target_os = "linux"))]
 const WAN_FLASH_ATTN_WHEEL_URL: &str = "https://huggingface.co/lldacing/flash-attention-windows-wheel/resolve/main/flash_attn-2.7.4%2Bcu124torch2.6.0cxx11abiFALSE-cp310-cp310-win_amd64.whl";
@@ -273,6 +279,7 @@ print(json.dumps({
 if not ready:
     sys.exit(1)
 "#;
+#[cfg(not(target_os = "linux"))]
 const WAN22_RUNNER_SCRIPT: &str = r#"
 import argparse
 import json
@@ -386,6 +393,7 @@ if __name__ == "__main__":
         print(json.dumps({"event": "error", "message": str(exc)}), file=sys.stderr, flush=True)
         raise
 "#;
+#[cfg(not(target_os = "linux"))]
 const WAN22_STATUS_SCRIPT: &str = r#"
 import importlib
 import importlib.metadata as metadata
@@ -989,6 +997,7 @@ struct Wan21Status {
 #[serde(rename_all = "camelCase")]
 struct Wan22Status {
     state: String,
+    managed_runtime: bool,
     tool_path: String,
     repo_path: String,
     model_path: String,
@@ -1856,7 +1865,7 @@ fn tool_storage(selected: Option<&str>) -> Vec<ToolStorage> {
         (
             "wan22",
             "Wan2.2",
-            root.join("wan22"),
+            wan22_tool_dir(),
             "~25-60 GB depending on model cache and runtime",
         ),
         (
@@ -3201,7 +3210,7 @@ fn install_or_update_flux2_blocking(app: tauri::AppHandle) -> Result<JobResult, 
 async fn install_or_update_wan21(app: tauri::AppHandle) -> Result<JobResult, String> {
     tauri::async_runtime::spawn_blocking(move || {
         #[cfg(target_os = "linux")]
-        return wan21::install(&app);
+        return wan_linux::WAN21.install(&app);
         #[cfg(not(target_os = "linux"))]
         install_or_update_wan21_blocking(app)
     })
@@ -3215,7 +3224,7 @@ async fn delete_wan21(app: tauri::AppHandle) -> Result<JobResult, String> {
         #[cfg(target_os = "linux")]
         {
             let _ = app;
-            return wan21::detach();
+            return wan_linux::WAN21.detach();
         }
         #[cfg(not(target_os = "linux"))]
         delete_wan21_blocking(app)
@@ -3226,19 +3235,29 @@ async fn delete_wan21(app: tauri::AppHandle) -> Result<JobResult, String> {
 
 #[tauri::command]
 async fn install_or_update_wan22(app: tauri::AppHandle) -> Result<JobResult, String> {
-    if cfg!(target_os = "linux") {
-        return Err("Wan 2.2 setup is deferred on Linux.".into());
-    }
-    tauri::async_runtime::spawn_blocking(move || install_or_update_wan22_blocking(app))
-        .await
-        .map_err(|err| format!("Wan2.2 install task failed: {err}"))?
+    tauri::async_runtime::spawn_blocking(move || {
+        #[cfg(target_os = "linux")]
+        return wan_linux::WAN22.install(&app);
+        #[cfg(not(target_os = "linux"))]
+        install_or_update_wan22_blocking(app)
+    })
+    .await
+    .map_err(|err| format!("Wan2.2 install task failed: {err}"))?
 }
 
 #[tauri::command]
 async fn delete_wan22(app: tauri::AppHandle) -> Result<JobResult, String> {
-    tauri::async_runtime::spawn_blocking(move || delete_wan22_blocking(app))
-        .await
-        .map_err(|err| format!("Wan2.2 remove task failed: {err}"))?
+    tauri::async_runtime::spawn_blocking(move || {
+        #[cfg(target_os = "linux")]
+        {
+            let _ = app;
+            return wan_linux::WAN22.detach();
+        }
+        #[cfg(not(target_os = "linux"))]
+        delete_wan22_blocking(app)
+    })
+    .await
+    .map_err(|err| format!("Wan2.2 remove task failed: {err}"))?
 }
 
 #[cfg(not(target_os = "linux"))]
@@ -3562,6 +3581,7 @@ fn delete_wan21_blocking(app: tauri::AppHandle) -> Result<JobResult, String> {
     })
 }
 
+#[cfg(not(target_os = "linux"))]
 fn install_or_update_wan22_blocking(app: tauri::AppHandle) -> Result<JobResult, String> {
     let _guard = WAN22_LOCK.try_lock().map_err(|_| "WAN 2.2 is already in use.")?;
     let conda = find_tool("conda")
@@ -3749,6 +3769,7 @@ fn install_or_update_wan22_blocking(app: tauri::AppHandle) -> Result<JobResult, 
     })
 }
 
+#[cfg(not(target_os = "linux"))]
 fn delete_wan22_blocking(app: tauri::AppHandle) -> Result<JobResult, String> {
     let _guard = WAN22_LOCK.try_lock().map_err(|_| "WAN 2.2 is already in use.")?;
     let tool_dir = wan22_tool_dir();
@@ -5293,31 +5314,10 @@ fn run_wan22_video_job_blocking(
 ) -> Result<JobResult, String> {
     let _guard = WAN22_LOCK.try_lock().map_err(|_| "WAN 2.2 is already in use.")?;
     jobs::reset_legacy(&CANCEL_UPSCALE);
-    let conda = find_tool("conda").ok_or("Conda was not found in PATH.")?;
-    if !conda_named_env_ready(&conda, WAN22_ENV_NAME) {
-        return Err(
-            "Wan2.2 Conda environment is not ready. Install Wan2.2 from Video settings first."
-                .into(),
-        );
-    }
-    if !wan22_repo_ready() {
-        return Err(
-            "Wan2.2 repo is not installed. Install Wan2.2 from Video settings first.".into(),
-        );
-    }
-    if !wan22_model_ready() {
-        return Err(
-            "Wan2.2 TI2V-5B model is not installed. Install Wan2.2 from Video settings first."
-                .into(),
-        );
-    }
-    write_wan22_runtime_files()?;
-    let status = wan22_status();
-    if !status.runtime_ready {
-        return Err(
-            "Wan2.2 needs to finish setup before generation. Open Video settings and run Install / Update Wan2.2."
-                .into(),
-        );
+    let runtime = wan22_runtime_root()?;
+    let mut command = wan22_python(&runtime, "run")?;
+    if !wan22_model_ready_at(&runtime) {
+        return Err("Install the Wan 2.2 model in Settings first.".into());
     }
 
     let prompt = options.prompt.trim();
@@ -5332,11 +5332,13 @@ fn run_wan22_video_job_blocking(
 
     let output_folder = output_dir_for(OutputKind::Video, "wan")?;
     let output_name = output_video_name(&options.output_name, "wan22_generate.mp4");
-    let temp_dir = PathBuf::from(get_app_settings()?.temp_folder)
-        .join("jobs")
-        .join(format!("wan22_{}", timestamp_id()));
-    fs::create_dir_all(&temp_dir).map_err(|err| err.to_string())?;
-    let temp_output = temp_dir.join("wan22.mp4");
+    let jobs_dir = PathBuf::from(get_app_settings()?.temp_folder).join("jobs");
+    fs::create_dir_all(&jobs_dir).map_err(|err| err.to_string())?;
+    let temp_dir = tempfile::Builder::new()
+        .prefix("wan22_")
+        .tempdir_in(jobs_dir)
+        .map_err(|err| err.to_string())?;
+    let temp_output = temp_dir.path().join("wan22.mp4");
 
     emit_progress_detail(
         &app,
@@ -5345,14 +5347,11 @@ fn run_wan22_video_job_blocking(
         Some(5.0),
         Some("Preparing Wan2.2"),
     );
-    let mut command = Command::new(&conda);
     command
-        .args(["run", "--no-capture-output", "-n", WAN22_ENV_NAME, "python"])
-        .arg(wan22_runner_script_path())
         .arg("--repo")
-        .arg(wan22_repo_dir())
+        .arg(runtime.join("repo"))
         .arg("--ckpt-dir")
-        .arg(wan22_model_dir())
+        .arg(runtime.join("models/Wan2.2-TI2V-5B"))
         .arg("--prompt")
         .arg(prompt)
         .arg("--output")
@@ -5387,7 +5386,6 @@ fn run_wan22_video_job_blocking(
     {
         command.env("CUDA_VISIBLE_DEVICES", device);
     }
-    add_wan22_cache_env(&mut command);
     let settings = get_app_settings()?;
     let mut runtime_paths = Vec::new();
     push_existing_runtime_path(&mut runtime_paths, &settings.cuda_bin_folder);
@@ -5399,7 +5397,7 @@ fn run_wan22_video_job_blocking(
         &app,
         "Wan2.2",
         &mut command,
-        Some(wan22_tool_dir()),
+        Some(runtime),
         None,
         &mut full_log,
         Some(Duration::from_secs(20)),
@@ -5418,7 +5416,7 @@ fn run_wan22_video_job_blocking(
     );
     jobs::check_cancelled(&CANCEL_UPSCALE)?;
     let output_path = exports::copy(&temp_output, output_folder.join(output_name))?;
-    fs::remove_dir_all(&temp_dir).ok();
+
     emit_progress_detail(
         &app,
         "Wan2.2",
@@ -7396,7 +7394,7 @@ fn validate_flux2_reference_paths(paths: &[String]) -> Result<Vec<PathBuf>, Stri
 
 fn wan21_runtime_root() -> Result<PathBuf, String> {
     #[cfg(target_os = "linux")]
-    return wan21::root();
+    return wan_linux::WAN21.root();
     #[cfg(not(target_os = "linux"))]
     Ok(workspace_root().join("tools/wan21"))
 }
@@ -7453,7 +7451,7 @@ fn add_wan21_cache_env(command: &mut Command) {
 
 fn wan21_runtime_ready() -> bool {
     #[cfg(target_os = "linux")]
-    return wan21::root().is_ok_and(|root| wan21::ready(&root));
+    return wan_linux::WAN21.root().is_ok_and(|root| wan_linux::WAN21.ready(&root));
     #[cfg(not(target_os = "linux"))]
     find_tool("conda")
         .as_deref()
@@ -7473,7 +7471,7 @@ fn wan21_model_ready() -> bool {
 
 fn wan21_model_ready_at(root: &Path) -> bool {
     #[cfg(target_os = "linux")]
-    return wan21::model_ready(root);
+    return wan_linux::WAN21.model_ready(root);
     #[cfg(not(target_os = "linux"))]
     {
         let model_dir = root.join("models/Wan2.1-T2V-1.3B");
@@ -7487,7 +7485,7 @@ fn wan21_model_ready_at(root: &Path) -> bool {
 
 fn wan21_python(root: &Path, mode: &str) -> Result<Command, String> {
     #[cfg(target_os = "linux")]
-    return wan21::command(root, mode);
+    return wan_linux::WAN21.command(root, mode);
     #[cfg(not(target_os = "linux"))]
     {
         let conda = find_tool("conda").ok_or("Conda was not found in PATH.")?;
@@ -7673,8 +7671,15 @@ fn validate_wan21_frame_count(frame_count: u32) -> Result<u32, String> {
     Ok(clamped)
 }
 
+fn wan22_runtime_root() -> Result<PathBuf, String> {
+    #[cfg(target_os = "linux")]
+    return wan_linux::WAN22.root();
+    #[cfg(not(target_os = "linux"))]
+    Ok(workspace_root().join("tools/wan22"))
+}
+
 fn wan22_tool_dir() -> PathBuf {
-    workspace_root().join("tools").join("wan22")
+    wan22_runtime_root().unwrap_or_else(|_| workspace_root().join("tools/wan22"))
 }
 
 fn wan22_repo_dir() -> PathBuf {
@@ -7693,14 +7698,17 @@ fn wan22_cache_dir() -> PathBuf {
     wan22_tool_dir().join("cache")
 }
 
+#[cfg(not(target_os = "linux"))]
 fn wan22_runner_script_path() -> PathBuf {
     wan22_tool_dir().join("run_wan22.py")
 }
 
+#[cfg(not(target_os = "linux"))]
 fn wan22_status_script_path() -> PathBuf {
     wan22_tool_dir().join("check_wan22.py")
 }
 
+#[cfg(not(target_os = "linux"))]
 fn write_wan22_runtime_files() -> Result<(), String> {
     fs::create_dir_all(wan22_tool_dir()).map_err(|err| err.to_string())?;
     fs::create_dir_all(wan22_cache_dir()).map_err(|err| err.to_string())?;
@@ -7711,6 +7719,7 @@ fn write_wan22_runtime_files() -> Result<(), String> {
     Ok(())
 }
 
+#[cfg(not(target_os = "linux"))]
 fn add_wan22_cache_env(command: &mut Command) {
     let cache = wan22_cache_dir();
     command.env("HF_HOME", &cache);
@@ -7719,33 +7728,60 @@ fn add_wan22_cache_env(command: &mut Command) {
 }
 
 fn wan22_runtime_ready() -> bool {
+    #[cfg(target_os = "linux")]
+    return wan22_runtime_root().is_ok_and(|root| wan_linux::WAN22.ready(&root));
+    #[cfg(not(target_os = "linux"))]
     find_tool("conda")
         .as_deref()
-        .map(|conda| conda_named_env_ready(conda, WAN22_ENV_NAME))
-        .unwrap_or(false)
+        .is_some_and(|conda| conda_named_env_ready(conda, WAN22_ENV_NAME))
 }
 
+#[cfg(not(target_os = "linux"))]
 fn wan22_repo_ready() -> bool {
     wan22_repo_dir().join("generate.py").exists()
 }
 
+#[cfg(not(target_os = "linux"))]
 fn wan22_model_ready() -> bool {
-    let model_dir = wan22_model_dir();
-    model_dir.exists()
-        && find_first_file_with_extension(&model_dir, "safetensors")
-            .or_else(|| find_first_file_with_extension(&model_dir, "pt"))
-            .or_else(|| find_first_file_with_extension(&model_dir, "bin"))
-            .is_some()
+    wan22_model_ready_at(&wan22_tool_dir())
+}
+
+fn wan22_model_ready_at(root: &Path) -> bool {
+    #[cfg(target_os = "linux")]
+    return wan_linux::WAN22.model_ready(root);
+    #[cfg(not(target_os = "linux"))]
+    {
+        let model_dir = root.join("models/Wan2.2-TI2V-5B");
+        model_dir.exists()
+            && find_first_file_with_extension(&model_dir, "safetensors")
+                .or_else(|| find_first_file_with_extension(&model_dir, "pt"))
+                .or_else(|| find_first_file_with_extension(&model_dir, "bin"))
+                .is_some()
+    }
+}
+
+fn wan22_python(root: &Path, mode: &str) -> Result<Command, String> {
+    #[cfg(target_os = "linux")]
+    return wan_linux::WAN22.command(root, mode);
+    #[cfg(not(target_os = "linux"))]
+    {
+        let conda = find_tool("conda").ok_or("Conda was not found in PATH.")?;
+        if !wan22_repo_ready() || !conda_named_env_ready(&conda, WAN22_ENV_NAME) {
+            return Err("Install the Wan 2.2 repository and Conda environment in Settings first.".into());
+        }
+        write_wan22_runtime_files()?;
+        let mut command = Command::new(conda);
+        let script = if mode == "probe" { wan22_status_script_path() } else { wan22_runner_script_path() };
+        command.args(["run", "--no-capture-output", "-n", WAN22_ENV_NAME, "python"]).arg(script);
+        add_wan22_cache_env(&mut command);
+        Ok(command)
+    }
 }
 
 fn wan22_status() -> Wan22Status {
-    let conda = find_tool("conda");
-    let env_ready = conda
-        .as_deref()
-        .map(|path| conda_named_env_ready(path, WAN22_ENV_NAME))
-        .unwrap_or(false);
-    let repo_ready = wan22_repo_ready();
-    let model_ready = wan22_model_ready();
+    let root = wan22_tool_dir();
+    let repo_ready = root.join("repo/generate.py").is_file();
+    let model_ready = wan22_model_ready_at(&root);
     let mut runtime_ready = false;
     let mut cuda_ready = false;
     let mut cuda_label = String::new();
@@ -7755,46 +7791,14 @@ fn wan22_status() -> Wan22Status {
     let mut accelerate_version = String::new();
     let mut flash_attn_ready = false;
     let mut flash_attn_message = String::new();
-    let mut probe_message = if conda.is_none() {
-        "Conda was not found in PATH.".to_string()
-    } else if !repo_ready {
-        "Wan2.2 repo is not installed.".to_string()
-    } else if !env_ready {
-        format!("Conda env {WAN22_ENV_NAME} is not ready.")
-    } else {
-        "Wan2.2 runtime has not been validated.".to_string()
-    };
+    let probe = wan22_runtime_root().and_then(|root| wan22_python(&root, "probe"));
+    let env_ready = probe.is_ok();
+    let mut probe_message = probe.as_ref().err().cloned()
+        .unwrap_or_else(|| "Wan 2.2 runtime has not been validated.".into());
 
-    if let Some(conda) = conda.as_deref().filter(|_| repo_ready && env_ready) {
-        let Ok(_) = write_wan22_runtime_files() else {
-            return Wan22Status {
-                state: "needs_setup".to_string(),
-                tool_path: wan22_tool_dir().to_string_lossy().to_string(),
-                repo_path: wan22_repo_dir().to_string_lossy().to_string(),
-                model_path: wan22_model_dir().to_string_lossy().to_string(),
-                cache_path: wan22_cache_dir().to_string_lossy().to_string(),
-                env_name: WAN22_ENV_NAME.to_string(),
-                current_size_label: format_bytes(dir_size(&wan22_tool_dir())),
-                estimated_install_label: "~25-60 GB depending on model cache and runtime"
-                    .to_string(),
-                runtime_ready,
-                model_ready,
-                cuda_ready,
-                cuda_label,
-                torch_version,
-                transformers_version,
-                diffusers_version,
-                accelerate_version,
-                flash_attn_ready,
-                flash_attn_message,
-                message: "Could not write Wan2.2 runtime validation script.".to_string(),
-            };
-        };
-        let mut probe = Command::new(conda);
-        probe
-            .args(["run", "-n", WAN22_ENV_NAME, "python"])
-            .arg(wan22_status_script_path());
-        add_wan22_cache_env(&mut probe);
+    if let Ok(mut probe) = probe {
+        #[cfg(target_os = "linux")]
+        probe.arg("--repo").arg(root.join("repo"));
         let output = shared_runtime::configure(&workspace_root(), &mut probe)
             .and_then(|_| probe.output().map_err(|err| err.to_string()));
         if let Ok(output) = output {
@@ -7893,10 +7897,14 @@ fn wan22_status() -> Wan22Status {
 
     Wan22Status {
         state,
+        managed_runtime: cfg!(target_os = "linux"),
         tool_path: wan22_tool_dir().to_string_lossy().to_string(),
         repo_path: wan22_repo_dir().to_string_lossy().to_string(),
         model_path: wan22_model_dir().to_string_lossy().to_string(),
         cache_path: wan22_cache_dir().to_string_lossy().to_string(),
+        #[cfg(target_os = "linux")]
+        env_name: "Xtudio Python".into(),
+        #[cfg(not(target_os = "linux"))]
         env_name: WAN22_ENV_NAME.to_string(),
         current_size_label: format_bytes(dir_size(&wan22_tool_dir())),
         estimated_install_label: "~25-60 GB depending on model cache and runtime".to_string(),
@@ -9341,6 +9349,7 @@ fn find_file_by_name(root: &Path, name: &str) -> Option<PathBuf> {
     None
 }
 
+#[cfg(not(target_os = "linux"))]
 fn find_first_file_with_extension(root: &Path, extension: &str) -> Option<PathBuf> {
     for entry in fs::read_dir(root).ok()? {
         let path = entry.ok()?.path();

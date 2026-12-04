@@ -131,6 +131,7 @@ export type Flux2Status = {
 };
 
 export type Wan22Status = {
+  managedRuntime: boolean;
   state: "missing" | "needs_setup" | "installed";
   toolPath: string;
   repoPath: string;

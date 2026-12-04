@@ -149,6 +149,7 @@ export function Flux2ToolSection({ flux2Status, hasConda, setupError, isUpdating
 
 export function Wan22ToolSection({
   wan22Status,
+  setupError,
   isUpdatingWan22,
   hasWan22Update,
   storageFor,
@@ -156,6 +157,7 @@ export function Wan22ToolSection({
   onDeleteWan22,
 }: {
   wan22Status: Wan22Status | null;
+  setupError?: string;
   isUpdatingWan22: boolean;
   hasWan22Update: boolean;
   storageFor: (key: string) => ToolStorage | undefined;
@@ -180,11 +182,15 @@ export function Wan22ToolSection({
       customSetup busy={isUpdatingWan22} onInstall={onUpdateWan22} updateAvailable={hasWan22Update}
       secondaryActions={installed && <SecondaryButton className="danger-action" disabled={isUpdatingWan22} onClick={onDeleteWan22}><Trash2 />Uninstall</SecondaryButton>}
       primaryActions={<PrimaryButton disabled={isUpdatingWan22} onClick={onUpdateWan22}>
-        {installed ? <RefreshCw /> : <Download />}{installed ? (hasWan22Update ? "Update" : "Repair / Update") : setupLabel}
+        {installed ? <RefreshCw /> : <Download />}
+        {isUpdatingWan22 ? "Setting up…" : setupError ? "Retry setup" : installed ? (hasWan22Update ? "Update" : "Repair / Update") : setupLabel}
       </PrimaryButton>}>
+      {setupError && <SidebarAlert severity="failure" title="Wan 2.2 setup failed"><p>{setupError}</p></SidebarAlert>}
       <p>{summary}</p>
-      <p>Wan2.2 TI2V-5B generates short local videos from a prompt, with an optional image reference for image-to-video. This v1 installer only targets the 5B TI2V model.</p>
-      <p className="settings-note">Use an NVIDIA CUDA GPU for practical generation. Low-VRAM settings are enabled by default in the Video workspace.</p>
+      <p>Wan2.2 TI2V-5B generates short local videos from a prompt, with an optional image reference for image-to-video.</p>
+      <p className="settings-note">{wan22Status?.managedRuntime
+        ? "For low-memory GPUs, keep Offload model and T5 on CPU enabled in the Video workspace."
+        : "Use an NVIDIA CUDA GPU for practical generation. Low-VRAM settings are enabled by default in the Video workspace."}</p>
       <p className="settings-note">{wan22Status?.message || "Status unavailable."}</p>
       <div className="tool-component-row">
         <div>
@@ -199,14 +205,14 @@ export function Wan22ToolSection({
             <span className={`status-chip ${wan22Status?.cudaReady ? "installed" : "missing"}`}>
               {wan22Status?.cudaReady ? "CUDA" : "No CUDA"}
             </span>
-            <span className={`status-chip ${wan22Status?.flashAttnReady ? "installed" : "update"}`}>
-              {wan22Status?.flashAttnReady ? "Flash attention" : "No flash attention"}
+            <span className={`status-chip ${(wan22Status?.runtimeReady && wan22Status.managedRuntime) || wan22Status?.flashAttnReady ? "installed" : "update"}`}>
+              {wan22Status?.managedRuntime ? "PyTorch attention" : wan22Status?.flashAttnReady ? "Flash attention" : "No flash attention"}
             </span>
           </span>
           <span>{runtimeVersions.length ? runtimeVersions.join(" | ") : "PyTorch, Diffusers, Transformers, Accelerate, and Wan runtime packages will be installed into the Wan2.2 environment."}</span>
         </div>
       </div>
-      {wan22Status?.flashAttnMessage && !wan22Status.flashAttnReady && (
+      {wan22Status?.flashAttnMessage && !wan22Status.managedRuntime && !wan22Status.flashAttnReady && (
         <p className="settings-note">Flash attention warning: {wan22Status.flashAttnMessage}</p>
       )}
       <div className="settings-paths">
