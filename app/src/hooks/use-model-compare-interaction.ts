@@ -5,7 +5,7 @@ type ComparePan = {
   y: number;
 };
 
-export function useModelCompareInteraction() {
+export function useModelCompareInteraction(constrainPan = false) {
   const compareViewRef = useRef<HTMLDivElement | null>(null);
   const [compareSplit, setCompareSplit] = useState(50);
   const [compareZoom, setCompareZoom] = useState(1);
@@ -13,7 +13,19 @@ export function useModelCompareInteraction() {
   const [compareDragMode, setCompareDragMode] = useState<"split" | "pan" | null>(null);
   const [comparePanStart, setComparePanStart] = useState({ x: 0, y: 0, panX: 0, panY: 0 });
 
-  const compareTransform = `translate(${comparePan.x}px, ${comparePan.y}px) scale(${compareZoom})`;
+  function boundedPan(pan: ComparePan, zoom: number) {
+    const view = compareViewRef.current;
+    if (!constrainPan || !view) return pan;
+    const maxX = view.clientWidth * (zoom - 1) / 2;
+    const maxY = view.clientHeight * (zoom - 1) / 2;
+    return {
+      x: Math.max(-maxX, Math.min(maxX, pan.x)),
+      y: Math.max(-maxY, Math.min(maxY, pan.y)),
+    };
+  }
+
+  const visiblePan = boundedPan(comparePan, compareZoom);
+  const compareTransform = `translate(${visiblePan.x}px, ${visiblePan.y}px) scale(${compareZoom})`;
 
   function resetCompareInteraction() {
     setCompareSplit(50);
@@ -42,8 +54,8 @@ export function useModelCompareInteraction() {
       setComparePanStart({
         x: event.clientX,
         y: event.clientY,
-        panX: comparePan.x,
-        panY: comparePan.y,
+        panX: visiblePan.x,
+        panY: visiblePan.y,
       });
       return;
     }
@@ -55,10 +67,10 @@ export function useModelCompareInteraction() {
   function updateCompareInteraction(event: PointerEvent<HTMLDivElement>) {
     if (!compareDragMode) return;
     if (compareDragMode === "pan") {
-      setComparePan({
+      setComparePan(boundedPan({
         x: comparePanStart.panX + event.clientX - comparePanStart.x,
         y: comparePanStart.panY + event.clientY - comparePanStart.y,
-      });
+      }, compareZoom));
       return;
     }
     setCompareSplitFromClient(event.clientX);
@@ -81,10 +93,13 @@ export function useModelCompareInteraction() {
     const anchorY = event.clientY - bounds.top - bounds.height / 2;
     const ratio = nextZoom / Math.max(0.001, compareZoom);
     setCompareZoom(nextZoom);
-    setComparePan((value) => ({
-      x: anchorX - ratio * (anchorX - value.x),
-      y: anchorY - ratio * (anchorY - value.y),
-    }));
+    setComparePan(current => {
+      const pan = boundedPan(current, compareZoom);
+      return boundedPan({
+        x: anchorX - ratio * (anchorX - pan.x),
+        y: anchorY - ratio * (anchorY - pan.y),
+      }, nextZoom);
+    });
   }
 
   return {

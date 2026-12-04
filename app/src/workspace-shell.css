@@ -385,7 +385,31 @@
 
 .sidebar-alert-body { font-size: 14px; line-height: 20px; }
 .sidebar-alert code { color: var(--muted-foreground); font-size: 12px; line-height: 16px; }
-.sidebar-alert progress { width: 100%; height: 4px; accent-color: var(--primary); }
+.sidebar-alert progress {
+  width: 100%;
+  height: 4px;
+  appearance: none;
+  border: 0;
+  background: var(--app-progress-track);
+}
+
+.sidebar-alert progress::-webkit-progress-bar { background: transparent; }
+.sidebar-alert progress[value]::-webkit-progress-value { background: var(--primary); }
+.sidebar-alert progress[value]::-moz-progress-bar { background: var(--primary); }
+.sidebar-alert progress:not([value])::-webkit-progress-value { background: transparent; }
+.sidebar-alert progress:not([value])::-moz-progress-bar { background: transparent; }
+
+.sidebar-alert progress:not([value]) {
+  background: linear-gradient(var(--primary), var(--primary)) left / 20% 100% no-repeat var(--app-progress-track);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .sidebar-alert progress:not([value]) { animation: sidebar-progress 1.4s ease-in-out infinite alternate; }
+}
+
+@keyframes sidebar-progress {
+  to { background-position: right; }
+}
 
 .sidebar-alert-actions {
   display: flex;

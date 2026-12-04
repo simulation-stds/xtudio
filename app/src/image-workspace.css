@@ -323,6 +323,16 @@
   overflow: hidden;
 }
 
+.skin-mask-scroll {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  overflow: auto;
+  scrollbar-width: none;
+}
+
+.skin-mask-scroll::-webkit-scrollbar { display: none; }
+
 .skin-mask-surface {
   position: relative;
   flex: none;
@@ -338,6 +348,10 @@
   width: 100%;
   height: 100%;
 }
+
+.skin-mask-surface > canvas[data-pan] { cursor: default; }
+.skin-mask-surface > canvas[data-pan][data-zoomed] { cursor: grab; }
+.skin-mask-surface > canvas[data-panning] { cursor: grabbing; }
 
 .skin-mask-surface > canvas {
   cursor: crosshair;
@@ -542,6 +556,9 @@
 
 .skin-workspace .image-preview .image-compare-stage-labels .image-compare-preview {
   border-radius: 10px;
+}
+
+.skin-workspace .image-preview .image-compare-stage-labels .image-compare-preview:not([data-can-pan]) {
   cursor: ew-resize;
 }
 

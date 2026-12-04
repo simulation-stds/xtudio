@@ -13,6 +13,7 @@ type ImageComparePreviewProps = {
   crossfade?: boolean;
   className?: string;
   stageLabels?: boolean;
+  zoomable?: boolean;
   onExitCompare?: () => void;
 };
 
@@ -25,6 +26,7 @@ export function ImageComparePreview({
   crossfade = false,
   className = "",
   stageLabels = false,
+  zoomable = !stageLabels,
   onExitCompare,
 }: ImageComparePreviewProps) {
   const [failedAfterSrc, setFailedAfterSrc] = useState<string | null>(null);
@@ -42,7 +44,8 @@ export function ImageComparePreview({
     updateCompareInteraction,
     stopCompareInteraction,
     scrollCompare,
-  } = useModelCompareInteraction();
+  } = useModelCompareInteraction(stageLabels && zoomable);
+  const canPan = zoomable && (!stageLabels || compareZoom > 1);
 
   const labels = <>
     <span className="compare-label compare-label-left">{beforeLabel}</span>
@@ -54,11 +57,12 @@ export function ImageComparePreview({
       <div
         ref={compareViewRef}
         className={`compare-view image-compare-preview ${className} ${compareDragMode === "pan" ? "is-panning" : ""}`}
-        onPointerDown={event => startCompareInteraction(event, stageLabels)}
+        data-can-pan={canPan || undefined}
+        onPointerDown={event => startCompareInteraction(event, !canPan)}
         onPointerMove={updateCompareInteraction}
         onPointerUp={stopCompareInteraction}
         onPointerCancel={stopCompareInteraction}
-        onWheel={stageLabels ? undefined : scrollCompare}
+        onWheel={zoomable ? scrollCompare : undefined}
       >
         <div className="compare-underlay" style={{ clipPath: crossfade ? `inset(0 ${100 - compareSplit}% 0 0)` : undefined }}>
           <img className="compare-image compare-base" src={beforeSrc} alt={beforeLabel} draggable={false}
@@ -82,7 +86,8 @@ export function ImageComparePreview({
         <CompareDivider split={compareSplit} onChange={setCompareSplit} beforeLabel={beforeLabel} />
         {!stageLabels && labels}
       </div>
-      {stageLabels ? labels : <div className="image-preview-controls image-comparison-controls" role="group" aria-label="Comparison controls">
+      {stageLabels && labels}
+      {zoomable && <div className="image-preview-controls image-comparison-controls" role="group" aria-label="Comparison controls">
         <RangeControl label="Comparison zoom" min={100} max={1000} step={1} value={Math.round(compareZoom * 100)}
           displayValue={`${Math.round(compareZoom * 100)}%`} onChange={value => {
             const zoom = Number(value) / 100;
