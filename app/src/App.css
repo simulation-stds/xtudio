@@ -37,6 +37,7 @@
   --app-footer: #292a2d;
   --app-raised: #303236;
   --app-selected: #42454c;
+  --app-progress-track: #4a4e55;
   --app-line: #36383d;
   --app-control-line: #70747d;
   --app-text: #e2e3e5;
@@ -46,6 +47,7 @@
   --app-accent-pressed: #a1e13f;
   --app-accent-ink: #18200e;
   --app-danger: #f0a5a5;
+  --app-danger-surface: #3d2c2f;
   --app-warning: #e4c486;
   --app-shadow: rgb(0 0 0 / 28%);
   --app-preview-blur: blur(8px);

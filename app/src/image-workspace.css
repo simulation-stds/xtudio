@@ -22,6 +22,11 @@
   gap: var(--app-space-2);
 }
 
+.image-source-picker[data-dragging="true"] {
+  border-color: var(--primary);
+  color: var(--primary);
+}
+
 .image-preview .dither-preview-shell {
   min-width: 0;
   grid-template: minmax(0, 1fr) / minmax(0, 1fr);
@@ -323,6 +328,16 @@
   overflow: hidden;
 }
 
+.skin-mask-scroll {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  overflow: auto;
+  scrollbar-width: none;
+}
+
+.skin-mask-scroll::-webkit-scrollbar { display: none; }
+
 .skin-mask-surface {
   position: relative;
   flex: none;
@@ -339,11 +354,41 @@
   height: 100%;
 }
 
+.skin-mask-surface > canvas[data-pan] { cursor: default; }
+.skin-mask-surface > canvas[data-pan][data-zoomed]:not([data-panning]) { cursor: grab; }
+.skin-mask-surface > canvas[data-panning] { cursor: grabbing; }
+
 .skin-mask-surface > canvas {
   cursor: crosshair;
-  opacity: 0.48;
   touch-action: none;
 }
+
+.skin-mask-surface > .skin-mask-overlay { opacity: 0.48; }
+
+.skin-mask-surface > .skin-mask-shade,
+.skin-mask-crop-shade {
+  opacity: 0.38;
+  pointer-events: none;
+}
+
+.skin-mask-crop-shade {
+  position: absolute;
+  inset: 0;
+  background: #000;
+}
+
+.skin-mask-brush-preview {
+  position: absolute;
+  z-index: 1;
+  border: 1px solid white;
+  border-radius: 50%;
+  box-shadow: 0 0 0 1px black;
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+}
+
+.skin-mask-brush-preview[data-eraser] { border-style: dashed; }
+.skin-mask-overlay:is([data-pan], [data-panning]) ~ .skin-mask-brush-preview { visibility: hidden; }
 
 .skin-mask-crop {
   position: absolute;
@@ -394,7 +439,6 @@
 
 .skin-mask-legend small,
 .skin-tool-description,
-.skin-mask-detection > code,
 .skin-mask-editing-tools > p {
   color: var(--muted-foreground);
   font-size: 12px;
@@ -403,6 +447,7 @@
 
 .skin-mask-settings,
 .skin-mask-detection,
+.skin-mask-setting,
 .skin-mask-editing-tools,
 .skin-comparison-settings {
   display: grid;
@@ -411,7 +456,35 @@
 }
 
 .skin-mask-settings {
+  gap: var(--app-space-4);
+}
+
+.skin-mask-detection { gap: var(--app-space-3); }
+.skin-mask-setting { gap: var(--app-space-1); }
+
+.skin-mask-choices {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: var(--app-space-2);
+}
+
+.skin-mask-choices button,
+.skin-detect-button {
+  width: 100%;
+  min-width: 0;
+  gap: 6px;
+}
+
+.skin-workspace .workspace-inspector .skin-mask-choices button[aria-pressed="true"]:not(:hover) {
+  background: var(--app-toolbar);
+}
+
+.skin-mask-detection h3,
+.skin-mask-editing-tools h3,
+.skin-comparison-settings h3 {
+  font-size: 16px;
+  line-height: 22px;
+  font-weight: 500;
 }
 
 .skin-workspace .workspace-inspector-settings {
@@ -424,8 +497,8 @@
 }
 
 .skin-mask-editing-tools {
-  margin-top: 6px;
-  padding-top: var(--app-space-3);
+  gap: var(--app-space-2);
+  padding-top: var(--app-space-4);
   border-top: 1px solid var(--border);
 }
 
@@ -442,6 +515,18 @@
   min-width: 0;
 }
 
+.skin-mask-size > button,
+.skin-mask-coverage-icon {
+  width: var(--app-control-height);
+  height: var(--app-control-height);
+  flex: 0 0 auto;
+}
+
+.skin-mask-coverage-icon {
+  display: grid;
+  place-items: center;
+}
+
 .skin-mask-size .range-control > .setting-label,
 .skin-strength .range-control > .setting-label {
   position: absolute;
@@ -456,9 +541,8 @@
   opacity: 0.45;
 }
 
-.skin-comparison-settings h3 {
-  font-size: 16px;
-  line-height: 22px;
+.skin-mask-size:disabled .skin-mask-coverage-icon {
+  opacity: 0.45;
 }
 
 .skin-strength {
@@ -520,6 +604,12 @@
   width: 100%;
 }
 
+.skin-workspace .workspace-inspector-actions button[data-variant="destructive"] {
+  color: var(--destructive);
+  border-color: var(--destructive);
+  background: var(--app-danger-surface);
+}
+
 .skin-workspace .workspace-inspector-actions .skin-back-to-comparison {
   margin-right: auto;
 }
@@ -542,6 +632,9 @@
 
 .skin-workspace .image-preview .image-compare-stage-labels .image-compare-preview {
   border-radius: 10px;
+}
+
+.skin-workspace .image-preview .image-compare-stage-labels .image-compare-preview:not([data-can-pan]) {
   cursor: ew-resize;
 }
 

@@ -378,7 +378,8 @@ export function ImagePreview({
                 afterLabel="Enhanced skin"
                 afterOpacity={skinStrength / 100}
                 crossfade
-                stageLabels />
+                stageLabels
+                zoomable />
             </div>
           ) : <img className="ai-preview-image" src={imageSrc} alt="Original photo" />}
         </div>

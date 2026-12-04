@@ -15,6 +15,7 @@ import type { aspectRatios, ditherAlgorithms } from "@/lib/app-options";
 import { estimateImageEta } from "@/lib/eta";
 import { MediaSourceBar } from "@/components/previews/media-source-bar";
 import { PrimaryButton, SecondaryButton } from "@/components/app-controls";
+import { Button } from "@/components/ui/button";
 import { useNativeMediaDrop } from "@/hooks/use-native-media-drop";
 import { FolderOpen, Upload } from "lucide-react";
 
@@ -148,7 +149,10 @@ export function ImageWorkspace({
     ].filter(Boolean).join(" · ")
     : "Drop an image here or browse for a file.";
   const sourceLocked = (isVosr || isSkin) && (imageTools.isRunningVosr || imageTools.isEnhancingVosr || imageTools.isDetectingSkin || imageTools.isSavingVosrBlend);
-  const { dropTarget, dragging } = useNativeMediaDrop(imageTools.loadDroppedImage, sourceLocked || isGenerating || reviewingVosr);
+  const canDropSource = !sourceLocked && !isGenerating && !reviewingVosr;
+  const { dropTarget, dragging } = useNativeMediaDrop(imageTools.loadDroppedImage, !canDropSource);
+  const [webDraggingSource, setWebDraggingSource] = useState(false);
+  const draggingSource = canDropSource && (dragging || webDraggingSource);
 
   return (
     <section className={`workspace image-workspace${skinFlow ? " skin-workspace" : ""}`}>
@@ -159,8 +163,8 @@ export function ImageWorkspace({
         skinStatus={skinFlow && <SkinEnhanceStatus tools={imageTools} showingSaved={Boolean(savedSkinPath)} />}
         skinControls={skinEditing ? mask.settings : skinFlow && <SkinEnhanceControls tools={imageTools} showingSaved={Boolean(savedSkinPath)} />}
         skinActions={skinBusy ? (
-          <SecondaryButton className="skin-cancel-job" type="button"
-            disabled={imageTools.vosrActivity?.cancelling} onClick={imageTools.cancelVosr}>Cancel</SecondaryButton>
+          <Button className="skin-cancel-job" variant="destructive" type="button"
+            disabled={imageTools.vosrActivity?.cancelling} onClick={imageTools.cancelVosr}>Cancel</Button>
         ) : skinEditing ? mask.actions : skinFlow && (
           <SkinEnhanceActions tools={imageTools} showingSaved={Boolean(savedSkinPath)}
             onBack={() => setLastReviewedSkinPath(savedSkinPath)} />
@@ -262,16 +266,26 @@ export function ImageWorkspace({
         </div>
       ) : (
         <div className="media-workspace-main">
-          <MediaSourceBar intake={!hasSource && !reviewingVosr && !imageTools.imagePath ? "image" : undefined} ref={dropTarget} data-dragging={dragging}
+          <MediaSourceBar intake={!hasSource && !reviewingVosr && !imageTools.imagePath ? "image" : undefined} ref={dropTarget} data-dragging={draggingSource}
             aria-label={reviewingVosr || savedSkinPath ? "Image result" : "Image file drop zone"}
             name={savedSkinPath ? fileName(savedSkinPath) : reviewingVosr ? fileName(resultPath) : imageTools.imageFileName || "No image loaded"}
             metadata={hasSource && imageTools.imageAction === "dither"
               ? `${sourceDetails}  |  Output ${imageTools.ditherSettings.outputWidth} × ${imageTools.ditherSettings.outputHeight}`
               : sourceDetails}
             path={(savedSkinPath || (reviewingVosr ? resultPath : imageTools.imagePath)) || undefined}
-            onDragOver={event => event.preventDefault()} onDrop={event => {
+            onDragOver={event => {
               event.preventDefault();
-              if (!sourceLocked && !reviewingVosr) void imageTools.handleImageDrop(event);
+              if (!event.dataTransfer.types.includes("Files")) return;
+              event.dataTransfer.dropEffect = canDropSource ? "copy" : "none";
+              setWebDraggingSource(canDropSource);
+            }}
+            onDragLeave={event => {
+              if (!(event.relatedTarget instanceof Node) || !event.currentTarget.contains(event.relatedTarget)) setWebDraggingSource(false);
+            }}
+            onDrop={event => {
+              event.preventDefault();
+              setWebDraggingSource(false);
+              if (canDropSource) void imageTools.handleImageDrop(event);
             }}
             actions={skinBusy ? null : reviewingVosr ? (
               <SecondaryButton type="button" disabled={sourceLocked} onClick={() => {
@@ -279,7 +293,9 @@ export function ImageWorkspace({
                 if (skinFlow) imageTools.setVosrCompareDetail(false);
                 else setVosrSetupPath(resultPath);
               }}>{skinFlow ? "Back to result" : "Back to tool"}</SecondaryButton>
-            ) : <SecondaryButton type="button" disabled={sourceLocked} onClick={() => void imageTools.chooseInputImage()}>
+            ) : <SecondaryButton type="button" disabled={sourceLocked} data-dragging={draggingSource}
+              className="image-source-picker" title="Drop an image here or browse for a file"
+              onClick={() => void imageTools.chooseInputImage()}>
               {hasSource ? <FolderOpen aria-hidden="true" /> : !isSkin && <Upload aria-hidden="true" />}
               {hasSource ? isSkin ? "Replace image" : "Replace file" : "Choose image"}
             </SecondaryButton>} />
