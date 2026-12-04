@@ -12,14 +12,12 @@ use std::{
     time::Duration,
 };
 
-const PYTHON: &str = "3.11";
-const TORCH_INDEX: &str = "https://download.pytorch.org/whl/cu128";
-const TORCH: &[&str] = &["torch==2.8.0+cu128", "torchvision==0.23.0+cu128"];
 const REQUIREMENTS: &str = include_str!("../flux2/requirements.txt");
 
 fn runtime() -> Result<Runtime, String> {
     let recipe = format!(
-        "{PYTHON}\n{TORCH_INDEX}\n{TORCH:?}\n{REQUIREMENTS}\n{FLUX2_RUNNER_SCRIPT}\n{FLUX2_STATUS_SCRIPT}"
+        "{}\n{REQUIREMENTS}\n{FLUX2_RUNNER_SCRIPT}\n{FLUX2_STATUS_SCRIPT}",
+        linux_runtimes::cuda_python_recipe()
     );
     Runtime::new("flux2", &format!("{:x}", Sha256::digest(recipe)))
 }
@@ -69,29 +67,6 @@ pub(crate) fn command(root: &Path, script: &str) -> Result<Command, String> {
     worker(root, script)
 }
 
-fn setup_stage(
-    app: &tauri::AppHandle,
-    command: &mut Command,
-    stage: &str,
-    log: &mut String,
-) -> Result<(), String> {
-    linux_runtimes::configure_uv(command)?;
-    command
-        .env("UV_CONCURRENT_DOWNLOADS", "2")
-        .env("UV_CONCURRENT_BUILDS", "1")
-        .env("UV_HTTP_TIMEOUT", "120");
-    run_stage_with_heartbeat(
-        app,
-        stage,
-        command,
-        None,
-        None,
-        log,
-        Some(Duration::from_secs(15)),
-        None,
-    )
-}
-
 pub(crate) fn install(app: &tauri::AppHandle) -> Result<JobResult, String> {
     let installation = runtime()?.begin()?;
     let root = installation.path();
@@ -103,36 +78,17 @@ pub(crate) fn install(app: &tauri::AppHandle) -> Result<JobResult, String> {
     ] {
         fs::write(root.join(name), contents.trim_start()).map_err(|error| error.to_string())?;
     }
-    let uv = crate::vosr::installer(app, root)?;
-    let interpreter = python(root);
     let mut log = String::new();
-    if !interpreter.is_file() {
-        let mut create = Command::new(&uv);
-        create
-            .args(["venv", "--managed-python", "--python", PYTHON])
-            .arg(root.join("env"));
-        setup_stage(app, &mut create, "FLUX.2 Python environment", &mut log)?;
-    }
-    let mut torch = Command::new(&uv);
-    torch
-        .args(["pip", "install", "--python"])
-        .arg(&interpreter)
-        .args(["--index-url", TORCH_INDEX])
-        .args(TORCH);
-    setup_stage(app, &mut torch, "FLUX.2 CUDA packages", &mut log)?;
-    let mut libraries = Command::new(&uv);
-    libraries
-        .args(["pip", "install", "--python"])
-        .arg(&interpreter)
-        .arg("--only-binary=:all:")
-        .arg("-r")
-        .arg(root.join("requirements.txt"));
-    setup_stage(app, &mut libraries, "FLUX.2 inference libraries", &mut log)?;
-    setup_stage(
+    linux_runtimes::install_cuda_python(app, root, "FLUX.2", &mut log)?;
+    run_stage_with_heartbeat(
         app,
-        &mut worker(root, "check_flux2.py")?,
         "FLUX.2 verification",
+        &mut worker(root, "check_flux2.py")?,
+        None,
+        None,
         &mut log,
+        Some(Duration::from_secs(15)),
+        None,
     )?;
     linux_runtimes::require_probe(&log, &["ready", "pipelineReady"])?;
     let output_path = installation.publish()?.display().to_string();

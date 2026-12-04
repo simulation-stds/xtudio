@@ -119,6 +119,48 @@ pub fn configure_uv(command: &mut Command) -> Result<(), String> {
     Ok(())
 }
 
+const CUDA_PYTHON: &str = "3.11";
+const CUDA_TORCH_INDEX: &str = "https://download.pytorch.org/whl/cu128";
+const CUDA_TORCH: &[&str] = &["torch==2.8.0+cu128", "torchvision==0.23.0+cu128"];
+
+pub(crate) fn cuda_python_recipe() -> String {
+    format!("{CUDA_PYTHON}\n{CUDA_TORCH_INDEX}\n{CUDA_TORCH:?}")
+}
+
+pub(crate) fn install_cuda_python(
+    app: &tauri::AppHandle,
+    root: &Path,
+    tool: &str,
+    log: &mut String,
+) -> Result<(), String> {
+    let uv = crate::vosr::installer(app, root)?;
+    let python = root.join("env/bin/python");
+    let run = |phase: &str, command: &mut Command, log: &mut String| {
+        configure_uv(command)?;
+        command
+            .env("UV_CONCURRENT_DOWNLOADS", "2")
+            .env("UV_CONCURRENT_BUILDS", "1")
+            .env("UV_HTTP_TIMEOUT", "120");
+        crate::run_stage_with_heartbeat(
+            app, &format!("{tool} {phase}"), command, None, None, log,
+            Some(std::time::Duration::from_secs(15)), None,
+        )
+    };
+    if !python.is_file() {
+        let mut create = Command::new(&uv);
+        create.args(["venv", "--managed-python", "--python", CUDA_PYTHON]).arg(root.join("env"));
+        run("Python environment", &mut create, log)?;
+    }
+    let mut torch = Command::new(&uv);
+    torch.args(["pip", "install", "--python"]).arg(&python)
+        .args(["--index-url", CUDA_TORCH_INDEX]).args(CUDA_TORCH);
+    run("CUDA packages", &mut torch, log)?;
+    let mut libraries = Command::new(&uv);
+    libraries.args(["pip", "install", "--python"]).arg(&python)
+        .arg("--only-binary=:all:").arg("-r").arg(root.join("requirements.txt"));
+    run("inference libraries", &mut libraries, log)
+}
+
 pub fn file_lock(path: &Path) -> Result<File, String> {
     let file = OpenOptions::new()
         .read(true)

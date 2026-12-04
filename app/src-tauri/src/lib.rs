@@ -16,6 +16,8 @@ mod vosr;
 #[cfg(target_os = "linux")]
 mod flux2;
 #[cfg(target_os = "linux")]
+mod wan21;
+#[cfg(target_os = "linux")]
 mod supir;
 mod upscale_progress;
 #[cfg(target_os = "linux")]
@@ -46,7 +48,9 @@ const FACEFUSION_ENV_NAME: &str = "videotools-facefusion";
 const SUPIR_ENV_NAME: &str = "videotools-supir";
 #[cfg(not(target_os = "linux"))]
 const FLUX2_ENV_NAME: &str = "videotools-flux2";
+#[cfg(not(target_os = "linux"))]
 const WAN21_ENV_NAME: &str = "videotools-wan21";
+#[cfg(not(target_os = "linux"))]
 const WAN21_MODEL_ID: &str = "Wan-AI/Wan2.1-T2V-1.3B";
 const WAN21_REPO_URL: &str = "https://github.com/Wan-Video/Wan2.1";
 const WAN22_ENV_NAME: &str = "videotools-wan22";
@@ -69,6 +73,7 @@ const WAN22_TORCH_VERSION: &str = "torch==2.6.0";
 const WAN22_TORCHVISION_VERSION: &str = "torchvision==0.21.0";
 const WAN22_TORCHAUDIO_VERSION: &str = "torchaudio==2.6.0";
 const WAN22_TORCH_INDEX_URL: &str = "https://download.pytorch.org/whl/cu124";
+#[cfg(not(target_os = "linux"))]
 const WAN_FLASH_ATTN_WHEEL_URL: &str = "https://huggingface.co/lldacing/flash-attention-windows-wheel/resolve/main/flash_attn-2.7.4%2Bcu124torch2.6.0cxx11abiFALSE-cp310-cp310-win_amd64.whl";
 #[cfg(not(target_os = "linux"))]
 const SUPIR_TORCH_VERSION: &str = "torch==2.1.2+cu121";
@@ -78,6 +83,7 @@ const SUPIR_TORCHVISION_VERSION: &str = "torchvision==0.16.2+cu121";
 const SUPIR_TORCH_INDEX_URL: &str = "https://download.pytorch.org/whl/cu121";
 #[cfg(not(target_os = "linux"))]
 const SUPIR_XFORMERS_VERSION: &str = "xformers==0.0.23.post1";
+#[cfg(not(target_os = "linux"))]
 const WAN21_RUNNER_SCRIPT: &str = r#"
 import argparse
 import json
@@ -176,6 +182,7 @@ if __name__ == "__main__":
         print(json.dumps({"event": "error", "message": str(exc)}), file=sys.stderr, flush=True)
         raise
 "#;
+#[cfg(not(target_os = "linux"))]
 const WAN21_STATUS_SCRIPT: &str = r#"
 import importlib
 import importlib.metadata as metadata
@@ -957,6 +964,7 @@ struct Flux2Status {
 #[serde(rename_all = "camelCase")]
 struct Wan21Status {
     state: String,
+    managed_runtime: bool,
     tool_path: String,
     repo_path: String,
     model_path: String,
@@ -1854,7 +1862,7 @@ fn tool_storage(selected: Option<&str>) -> Vec<ToolStorage> {
         (
             "wan21",
             "Wan2.1",
-            root.join("wan21"),
+            wan21_tool_dir(),
             "~10-25 GB depending on model cache and runtime",
         ),
         (
@@ -3191,17 +3199,27 @@ fn install_or_update_flux2_blocking(app: tauri::AppHandle) -> Result<JobResult, 
 
 #[tauri::command]
 async fn install_or_update_wan21(app: tauri::AppHandle) -> Result<JobResult, String> {
-    if cfg!(target_os = "linux") {
-        return Err("Wan 2.1 setup is deferred on Linux.".into());
-    }
-    tauri::async_runtime::spawn_blocking(move || install_or_update_wan21_blocking(app))
+    tauri::async_runtime::spawn_blocking(move || {
+        #[cfg(target_os = "linux")]
+        return wan21::install(&app);
+        #[cfg(not(target_os = "linux"))]
+        install_or_update_wan21_blocking(app)
+    })
         .await
         .map_err(|err| format!("Wan2.1 install task failed: {err}"))?
 }
 
 #[tauri::command]
 async fn delete_wan21(app: tauri::AppHandle) -> Result<JobResult, String> {
-    tauri::async_runtime::spawn_blocking(move || delete_wan21_blocking(app))
+    tauri::async_runtime::spawn_blocking(move || {
+        #[cfg(target_os = "linux")]
+        {
+            let _ = app;
+            return wan21::detach();
+        }
+        #[cfg(not(target_os = "linux"))]
+        delete_wan21_blocking(app)
+    })
         .await
         .map_err(|err| format!("Wan2.1 remove task failed: {err}"))?
 }
@@ -3223,6 +3241,7 @@ async fn delete_wan22(app: tauri::AppHandle) -> Result<JobResult, String> {
         .map_err(|err| format!("Wan2.2 remove task failed: {err}"))?
 }
 
+#[cfg(not(target_os = "linux"))]
 fn install_or_update_wan21_blocking(app: tauri::AppHandle) -> Result<JobResult, String> {
     let _guard = WAN21_LOCK.try_lock().map_err(|_| "WAN 2.1 is already in use.")?;
     let conda = find_tool("conda")
@@ -3388,6 +3407,7 @@ fn install_or_update_wan21_blocking(app: tauri::AppHandle) -> Result<JobResult, 
     })
 }
 
+#[cfg(not(target_os = "linux"))]
 fn download_wan21_model(
     app: &tauri::AppHandle,
     conda: &str,
@@ -3447,6 +3467,7 @@ fn download_wan21_model(
     }
 }
 
+#[cfg(not(target_os = "linux"))]
 fn run_wan21_model_download_attempt(
     app: &tauri::AppHandle,
     conda: &str,
@@ -3493,6 +3514,7 @@ fn run_wan21_model_download_attempt(
     )
 }
 
+#[cfg(not(target_os = "linux"))]
 fn delete_wan21_blocking(app: tauri::AppHandle) -> Result<JobResult, String> {
     let _guard = WAN21_LOCK.try_lock().map_err(|_| "WAN 2.1 is already in use.")?;
     let tool_dir = wan21_tool_dir();
@@ -5147,31 +5169,10 @@ fn run_wan21_video_job_blocking(
 ) -> Result<JobResult, String> {
     let _guard = WAN21_LOCK.try_lock().map_err(|_| "WAN 2.1 is already in use.")?;
     jobs::reset_legacy(&CANCEL_UPSCALE);
-    let conda = find_tool("conda").ok_or("Conda was not found in PATH.")?;
-    if !conda_named_env_ready(&conda, WAN21_ENV_NAME) {
-        return Err(
-            "Wan2.1 Conda environment is not ready. Install Wan2.1 from Video settings first."
-                .into(),
-        );
-    }
-    if !wan21_repo_ready() {
-        return Err(
-            "Wan2.1 repo is not installed. Install Wan2.1 from Video settings first.".into(),
-        );
-    }
-    if !wan21_model_ready() {
-        return Err(
-            "Wan2.1 T2V-1.3B model is not installed. Install Wan2.1 from Video settings first."
-                .into(),
-        );
-    }
-    write_wan21_runtime_files()?;
-    let status = wan21_status();
-    if !status.runtime_ready {
-        return Err(
-            "Wan2.1 needs to finish setup before generation. Open Video settings and run Repair / Update Wan2.1."
-                .into(),
-        );
+    let runtime = wan21_runtime_root()?;
+    let mut command = wan21_python(&runtime, "run")?;
+    if !wan21_model_ready_at(&runtime) {
+        return Err("Install the Wan 2.1 model in Settings first.".into());
     }
 
     let prompt = options.prompt.trim();
@@ -5185,11 +5186,11 @@ fn run_wan21_video_job_blocking(
 
     let output_folder = output_dir_for(OutputKind::Video, "wan")?;
     let output_name = output_video_name(&options.output_name, "wan21_generate.mp4");
-    let temp_dir = PathBuf::from(get_app_settings()?.temp_folder)
-        .join("jobs")
-        .join(format!("wan21_{}", timestamp_id()));
-    fs::create_dir_all(&temp_dir).map_err(|err| err.to_string())?;
-    let temp_output = temp_dir.join("wan21.mp4");
+    let jobs_dir = PathBuf::from(get_app_settings()?.temp_folder).join("jobs");
+    fs::create_dir_all(&jobs_dir).map_err(|err| err.to_string())?;
+    let temp_dir = tempfile::Builder::new().prefix("wan21_").tempdir_in(jobs_dir)
+        .map_err(|err| err.to_string())?;
+    let temp_output = temp_dir.path().join("wan21.mp4");
 
     emit_progress_detail(
         &app,
@@ -5198,14 +5199,11 @@ fn run_wan21_video_job_blocking(
         Some(5.0),
         Some("Preparing Wan2.1"),
     );
-    let mut command = Command::new(&conda);
     command
-        .args(["run", "--no-capture-output", "-n", WAN21_ENV_NAME, "python"])
-        .arg(wan21_runner_script_path())
         .arg("--repo")
-        .arg(wan21_repo_dir())
+        .arg(runtime.join("repo"))
         .arg("--ckpt-dir")
-        .arg(wan21_model_dir())
+        .arg(runtime.join("models/Wan2.1-T2V-1.3B"))
         .arg("--prompt")
         .arg(prompt)
         .arg("--output")
@@ -5234,7 +5232,6 @@ fn run_wan21_video_job_blocking(
     {
         command.env("CUDA_VISIBLE_DEVICES", device);
     }
-    add_wan21_cache_env(&mut command);
     let settings = get_app_settings()?;
     let mut runtime_paths = Vec::new();
     push_existing_runtime_path(&mut runtime_paths, &settings.cuda_bin_folder);
@@ -5246,7 +5243,7 @@ fn run_wan21_video_job_blocking(
         &app,
         "Wan2.1",
         &mut command,
-        Some(wan21_tool_dir()),
+        Some(runtime),
         None,
         &mut full_log,
         Some(Duration::from_secs(20)),
@@ -5265,7 +5262,9 @@ fn run_wan21_video_job_blocking(
     );
     jobs::check_cancelled(&CANCEL_UPSCALE)?;
     let output_path = exports::copy(&temp_output, output_folder.join(output_name))?;
-    fs::remove_dir_all(&temp_dir).ok();
+    if let Err(error) = app.asset_protocol_scope().allow_file(&output_path) {
+        full_log.push_str(&format!("Saved the video, but could not enable its preview: {error}\n"));
+    }
     emit_progress_detail(
         &app,
         "Wan2.1",
@@ -7395,34 +7394,45 @@ fn validate_flux2_reference_paths(paths: &[String]) -> Result<Vec<PathBuf>, Stri
         .collect()
 }
 
+fn wan21_runtime_root() -> Result<PathBuf, String> {
+    #[cfg(target_os = "linux")]
+    return wan21::root();
+    #[cfg(not(target_os = "linux"))]
+    Ok(workspace_root().join("tools/wan21"))
+}
+
 fn wan21_tool_dir() -> PathBuf {
-    workspace_root().join("tools").join("wan21")
+    wan21_runtime_root().unwrap_or_else(|_| workspace_root().join("tools/wan21"))
 }
 
 fn wan21_repo_dir() -> PathBuf {
     wan21_tool_dir().join("repo")
 }
 
+#[cfg(not(target_os = "linux"))]
 fn wan21_models_dir() -> PathBuf {
     wan21_tool_dir().join("models")
 }
 
 fn wan21_model_dir() -> PathBuf {
-    wan21_models_dir().join("Wan2.1-T2V-1.3B")
+    wan21_tool_dir().join("models/Wan2.1-T2V-1.3B")
 }
 
 fn wan21_cache_dir() -> PathBuf {
     wan21_tool_dir().join("cache")
 }
 
+#[cfg(not(target_os = "linux"))]
 fn wan21_runner_script_path() -> PathBuf {
     wan21_tool_dir().join("run_wan21.py")
 }
 
+#[cfg(not(target_os = "linux"))]
 fn wan21_status_script_path() -> PathBuf {
     wan21_tool_dir().join("check_wan21.py")
 }
 
+#[cfg(not(target_os = "linux"))]
 fn write_wan21_runtime_files() -> Result<(), String> {
     fs::create_dir_all(wan21_tool_dir()).map_err(|err| err.to_string())?;
     fs::create_dir_all(wan21_cache_dir()).map_err(|err| err.to_string())?;
@@ -7433,6 +7443,7 @@ fn write_wan21_runtime_files() -> Result<(), String> {
     Ok(())
 }
 
+#[cfg(not(target_os = "linux"))]
 fn add_wan21_cache_env(command: &mut Command) {
     let cache = wan21_cache_dir();
     command.env("HF_HOME", &cache);
@@ -7441,33 +7452,62 @@ fn add_wan21_cache_env(command: &mut Command) {
 }
 
 fn wan21_runtime_ready() -> bool {
+    #[cfg(target_os = "linux")]
+    return wan21::root().is_ok_and(|root| wan21::ready(&root));
+    #[cfg(not(target_os = "linux"))]
     find_tool("conda")
         .as_deref()
         .map(|conda| conda_named_env_ready(conda, WAN21_ENV_NAME))
         .unwrap_or(false)
 }
 
+#[cfg(not(target_os = "linux"))]
 fn wan21_repo_ready() -> bool {
     wan21_repo_dir().join("generate.py").exists()
 }
 
+#[cfg(not(target_os = "linux"))]
 fn wan21_model_ready() -> bool {
-    let model_dir = wan21_model_dir();
-    model_dir.exists()
-        && find_first_file_with_extension(&model_dir, "safetensors")
-            .or_else(|| find_first_file_with_extension(&model_dir, "pt"))
-            .or_else(|| find_first_file_with_extension(&model_dir, "bin"))
-            .is_some()
+    wan21_model_ready_at(&wan21_tool_dir())
+}
+
+fn wan21_model_ready_at(root: &Path) -> bool {
+    #[cfg(target_os = "linux")]
+    return wan21::model_ready(root);
+    #[cfg(not(target_os = "linux"))]
+    {
+        let model_dir = root.join("models/Wan2.1-T2V-1.3B");
+        model_dir.exists()
+            && find_first_file_with_extension(&model_dir, "safetensors")
+                .or_else(|| find_first_file_with_extension(&model_dir, "pt"))
+                .or_else(|| find_first_file_with_extension(&model_dir, "bin"))
+                .is_some()
+    }
+}
+
+fn wan21_python(root: &Path, mode: &str) -> Result<Command, String> {
+    #[cfg(target_os = "linux")]
+    return wan21::command(root, mode);
+    #[cfg(not(target_os = "linux"))]
+    {
+        let conda = find_tool("conda").ok_or("Conda was not found in PATH.")?;
+        if !wan21_repo_ready() || !conda_named_env_ready(&conda, WAN21_ENV_NAME) {
+            return Err("Install the Wan 2.1 repository and Conda environment in Settings first.".into());
+        }
+        write_wan21_runtime_files()?;
+        let mut command = Command::new(conda);
+        let script = if mode == "probe" { "check_wan21.py" } else { "run_wan21.py" };
+        command.args(["run", "--no-capture-output", "-n", WAN21_ENV_NAME, "python"])
+            .arg(root.join(script));
+        add_wan21_cache_env(&mut command);
+        Ok(command)
+    }
 }
 
 fn wan21_status() -> Wan21Status {
-    let conda = find_tool("conda");
-    let env_ready = conda
-        .as_deref()
-        .map(|path| conda_named_env_ready(path, WAN21_ENV_NAME))
-        .unwrap_or(false);
-    let repo_ready = wan21_repo_ready();
-    let model_ready = wan21_model_ready();
+    let root = wan21_tool_dir();
+    let repo_ready = root.join("repo/generate.py").is_file();
+    let model_ready = wan21_model_ready_at(&root);
     let mut runtime_ready = false;
     let mut cuda_ready = false;
     let mut cuda_label = String::new();
@@ -7477,46 +7517,14 @@ fn wan21_status() -> Wan21Status {
     let mut accelerate_version = String::new();
     let mut flash_attn_ready = false;
     let mut flash_attn_message = String::new();
-    let mut probe_message = if conda.is_none() {
-        "Conda was not found in PATH.".to_string()
-    } else if !repo_ready {
-        "Wan2.1 repo is not installed.".to_string()
-    } else if !env_ready {
-        format!("Conda env {WAN21_ENV_NAME} is not ready.")
-    } else {
-        "Wan2.1 runtime has not been validated.".to_string()
-    };
+    let probe = wan21_runtime_root().and_then(|root| wan21_python(&root, "probe"));
+    let env_ready = probe.is_ok();
+    let mut probe_message = probe.as_ref().err().cloned()
+        .unwrap_or_else(|| "Wan 2.1 runtime has not been validated.".into());
 
-    if let Some(conda) = conda.as_deref().filter(|_| repo_ready && env_ready) {
-        let Ok(_) = write_wan21_runtime_files() else {
-            return Wan21Status {
-                state: "needs_setup".to_string(),
-                tool_path: wan21_tool_dir().to_string_lossy().to_string(),
-                repo_path: wan21_repo_dir().to_string_lossy().to_string(),
-                model_path: wan21_model_dir().to_string_lossy().to_string(),
-                cache_path: wan21_cache_dir().to_string_lossy().to_string(),
-                env_name: WAN21_ENV_NAME.to_string(),
-                current_size_label: format_bytes(dir_size(&wan21_tool_dir())),
-                estimated_install_label: "~10-25 GB depending on model cache and runtime"
-                    .to_string(),
-                runtime_ready,
-                model_ready,
-                cuda_ready,
-                cuda_label,
-                torch_version,
-                transformers_version,
-                diffusers_version,
-                accelerate_version,
-                flash_attn_ready,
-                flash_attn_message,
-                message: "Could not write Wan2.1 runtime validation script.".to_string(),
-            };
-        };
-        let mut probe = Command::new(conda);
-        probe
-            .args(["run", "-n", WAN21_ENV_NAME, "python"])
-            .arg(wan21_status_script_path());
-        add_wan21_cache_env(&mut probe);
+    if let Ok(mut probe) = probe {
+        #[cfg(target_os = "linux")]
+        probe.arg("--repo").arg(root.join("repo"));
         let output = shared_runtime::configure(&workspace_root(), &mut probe)
             .and_then(|_| probe.output().map_err(|err| err.to_string()));
         if let Ok(output) = output {
@@ -7615,10 +7623,14 @@ fn wan21_status() -> Wan21Status {
 
     Wan21Status {
         state,
+        managed_runtime: cfg!(target_os = "linux"),
         tool_path: wan21_tool_dir().to_string_lossy().to_string(),
         repo_path: wan21_repo_dir().to_string_lossy().to_string(),
         model_path: wan21_model_dir().to_string_lossy().to_string(),
         cache_path: wan21_cache_dir().to_string_lossy().to_string(),
+        #[cfg(target_os = "linux")]
+        env_name: root.join("env").display().to_string(),
+        #[cfg(not(target_os = "linux"))]
         env_name: WAN21_ENV_NAME.to_string(),
         current_size_label: format_bytes(dir_size(&wan21_tool_dir())),
         estimated_install_label: "~10-25 GB depending on model cache and runtime".to_string(),

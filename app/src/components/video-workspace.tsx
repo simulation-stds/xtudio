@@ -105,7 +105,10 @@ export function VideoWorkspace({
   const wanReference = referencePath ? [{ id: referencePath, path: referencePath, name: fileName(referencePath), src: localAssetSrc(referencePath) }] : [];
   const modelCheck = toolState.checks[isWan22 ? "wan22" : "wan21"];
   const wanStatus = isWan22 ? toolState.wan22Status : toolState.wan21Status;
-  const modelReady = modelCheck === "checked" && Boolean(wanStatus?.runtimeReady && wanStatus.modelReady);
+  const nativeWan21 = !isWan22 && toolState.wan21Status?.managedRuntime;
+  const modelReady = modelCheck === "checked" && Boolean(
+    wanStatus?.runtimeReady && wanStatus.modelReady && (!nativeWan21 || wanStatus.cudaReady),
+  );
   const modelLabel = isWan22 ? "WAN 2.2" : "WAN 2.1";
   const canReplaceReference = isWan22 && !videoJobs.isRunning && !reviewingGeneration;
   function dropReference(paths: string[]) {

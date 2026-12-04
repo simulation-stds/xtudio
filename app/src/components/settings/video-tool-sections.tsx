@@ -220,6 +220,7 @@ export function Wan22ToolSection({
 
 export function Wan21ToolSection({
   wan21Status,
+  setupError,
   isUpdatingWan21,
   hasWan21Update,
   storageFor,
@@ -227,6 +228,7 @@ export function Wan21ToolSection({
   onDeleteWan21,
 }: {
   wan21Status: Wan21Status | null;
+  setupError?: string;
   isUpdatingWan21: boolean;
   hasWan21Update: boolean;
   storageFor: (key: string) => ToolStorage | undefined;
@@ -251,8 +253,10 @@ export function Wan21ToolSection({
       customSetup busy={isUpdatingWan21} onInstall={onUpdateWan21} updateAvailable={hasWan21Update}
       secondaryActions={installed && <SecondaryButton className="danger-action" disabled={isUpdatingWan21} onClick={onDeleteWan21}><Trash2 />Uninstall</SecondaryButton>}
       primaryActions={<PrimaryButton disabled={isUpdatingWan21} onClick={onUpdateWan21}>
-        {installed ? <RefreshCw /> : <Download />}{installed ? (hasWan21Update ? "Update" : "Repair / Update") : setupLabel}
+        {installed ? <RefreshCw /> : <Download />}
+        {isUpdatingWan21 ? "Setting up…" : setupError ? "Retry setup" : installed ? (hasWan21Update ? "Update" : "Repair / Update") : setupLabel}
       </PrimaryButton>}>
+      {setupError && <SidebarAlert severity="failure" title="Wan 2.1 setup failed"><p>{setupError}</p></SidebarAlert>}
       <p>{summary}</p>
       <p>Wan2.1 T2V-1.3B generates prompt-only local videos at 480p. It is kept separate from Wan2.2 because it uses its own runtime, model, and lower-memory generation path.</p>
       <p className="settings-note">Use an NVIDIA CUDA GPU for practical generation. Conservative offload settings are enabled by default in the Video workspace.</p>
@@ -270,14 +274,14 @@ export function Wan21ToolSection({
             <span className={`status-chip ${wan21Status?.cudaReady ? "installed" : "missing"}`}>
               {wan21Status?.cudaReady ? "CUDA" : "No CUDA"}
             </span>
-            <span className={`status-chip ${wan21Status?.flashAttnReady ? "installed" : "update"}`}>
-              {wan21Status?.flashAttnReady ? "Flash attention" : "No flash attention"}
+            <span className={`status-chip ${(wan21Status?.runtimeReady && wan21Status.managedRuntime) || wan21Status?.flashAttnReady ? "installed" : "update"}`}>
+              {wan21Status?.managedRuntime ? "PyTorch attention" : wan21Status?.flashAttnReady ? "Flash attention" : "No flash attention"}
             </span>
           </span>
           <span>{runtimeVersions.length ? runtimeVersions.join(" | ") : "PyTorch, Diffusers, Transformers, Accelerate, and Wan runtime packages will be installed into the Wan2.1 environment."}</span>
         </div>
       </div>
-      {wan21Status?.flashAttnMessage && !wan21Status.flashAttnReady && (
+      {wan21Status?.flashAttnMessage && !wan21Status.managedRuntime && !wan21Status.flashAttnReady && (
         <p className="settings-note">Flash attention warning: {wan21Status.flashAttnMessage}</p>
       )}
       <div className="settings-paths">

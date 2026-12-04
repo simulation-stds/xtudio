@@ -92,6 +92,7 @@ export function VideoSettings({
 
           <Wan21ToolSection
             wan21Status={wan21Status}
+            setupError={modelSetupErrors.wan21}
             isUpdatingWan21={isUpdatingWan21}
             hasWan21Update={hasWan21Update}
             storageFor={storageFor}

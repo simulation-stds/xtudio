@@ -154,6 +154,7 @@ export type Wan22Status = {
 
 export type Wan21Status = {
   state: "missing" | "needs_setup" | "installed";
+  managedRuntime: boolean;
   toolPath: string;
   repoPath: string;
   modelPath: string;

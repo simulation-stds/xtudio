@@ -149,6 +149,7 @@ export function useToolManagement({
 
   const updateWan21 = useCallback(async () => {
     setIsUpdatingWan21(true);
+    setModelSetupErrors(errors => ({ ...errors, wan21: "" }));
     appendLog("Starting Wan2.1 install/update...");
     try {
       const result = await invoke<JobResult>("install_or_update_wan21");
@@ -156,7 +157,9 @@ export function useToolManagement({
       appendLog(`Wan2.1 ready: ${result.outputPath}`);
       await refreshToolState(["wan21"]);
     } catch (error) {
-      appendLog(`Wan2.1 update failed: ${String(error).trim()}`);
+      const message = String(error).trim();
+      setModelSetupErrors(errors => ({ ...errors, wan21: message }));
+      appendLog(`Wan2.1 update failed: ${message}`);
     } finally {
       setIsUpdatingWan21(false);
     }
