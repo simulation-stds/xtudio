@@ -1,10 +1,23 @@
 # Simulation Studio
 
-Local creative media tools for Windows, built with Tauri, React, TypeScript, Rust, and shadcn/Tailwind.
+Local tools for video, image, and audio processing, built with Tauri, React, TypeScript, Rust, and shadcn/Tailwind.
 
 The current MVP focuses on free local workflows so the app stays easier to install, share, and run offline.
 
-Current version: `v0.1.0`.
+Current version is `0.1.0`.
+
+## Install on Ubuntu (amd64)
+
+Download the `.deb` installer and its `.sha256` checksum file to the same folder. [Xtudio 0.1.0 for Linux](https://github.com/simulation-stds/xtudio/releases/tag/linux-v0.1.0)
+
+Open a terminal in that folder. The command starts installation only after the checksum passes.
+
+```sh
+sha256sum --check --strict simulation-studio_0.1.0_amd64.deb.sha256 &&
+  sudo apt install ./simulation-studio_0.1.0_amd64.deb
+```
+
+The installer was tested on Ubuntu 26.04 amd64. Apt installs FFmpeg, which includes FFprobe.
 
 ## Current Tools
 
@@ -51,13 +64,13 @@ The intended MVP experience is that non-technical users install a packaged Simul
 
 Users should not need to install Python manually. Tools that need Python, such as FaceFusion, use a managed Miniforge/Conda environment under `tools/`.
 
-Minimum practical requirements:
+### Windows requirements
 
 - Windows 10/11.
 - Current GPU drivers.
 - FFmpeg, installed or managed from the app settings.
 
-Optional requirements:
+### Optional Windows dependencies
 
 - Git, only for source-based tools such as FaceFusion.
 - CUDA Toolkit 12.x and cuDNN 9, only for FaceFusion CUDA acceleration on NVIDIA GPUs.
