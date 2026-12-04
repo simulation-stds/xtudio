@@ -30,7 +30,7 @@ const MASK_PREVIEW_LIMIT = 1600;
 type MaskGesture =
   | { kind: "crop"; pointerId: number; start: SkinPoint }
   | { kind: "stroke"; pointerId: number; stroke: SkinStroke }
-  | { kind: "pan"; pointerId: number; x: number; y: number; left: number; top: number };
+  | { kind: "pan"; pointerId: number; x: number; y: number; left: number; top: number; temporary: boolean };
 
 type MaskTool = "brush" | "eraser" | "crop" | "pan";
 type MaskEdit = { kind: "crop"; previous: SkinCrop | null } | { kind: "stroke" };
@@ -66,6 +66,14 @@ function maskPoint(event: PointerEvent<HTMLCanvasElement>): SkinPoint {
   ];
 }
 
+function outsideCrop([left, top, right, bottom]: SkinCrop) {
+  const x = `${left * 100}%`;
+  const y = `${top * 100}%`;
+  const endX = `${right * 100}%`;
+  const endY = `${bottom * 100}%`;
+  return `polygon(evenodd, 0 0, 100% 0, 100% 100%, 0 100%, 0 0, ${x} ${y}, ${endX} ${y}, ${endX} ${endY}, ${x} ${endY}, ${x} ${y})`;
+}
+
 function MaskIconButton({ label, icon: Icon, onClick, disabled, pressed }: {
   label: string;
   icon: LucideIcon;
@@ -92,6 +100,9 @@ export function useSkinMaskEditor({
   const scrollport = useRef<HTMLDivElement>(null);
   const surface = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
+  const shade = useRef<HTMLCanvasElement>(null);
+  const shadeFrame = useRef<number | null>(null);
+  const brushPreview = useRef<HTMLDivElement>(null);
   const gesture = useRef<MaskGesture | null>(null);
   const [tool, setTool] = useState<MaskTool>("brush");
   const drawingCrop = tool === "crop";
@@ -99,6 +110,7 @@ export function useSkinMaskEditor({
   const [zoom, setZoom] = useState(100);
   const zoomAnchor = useRef<ZoomAnchor | null>(null);
   const [panning, setPanning] = useState(false);
+  const [spaceHeld, setSpaceHeld] = useState(false);
   const [draftCrop, setDraftCrop] = useState<SkinCrop | null>(null);
   const cropOutline = draftCrop ?? crop;
   const [imageSize, setImageSize] = useState({ src: "", width: 0, height: 0 });
@@ -113,6 +125,7 @@ export function useSkinMaskEditor({
     zoomAnchor.current = null;
     setZoom(100);
     setPanning(false);
+    setSpaceHeld(false);
     setHistory([]);
     setTool("brush");
     setDraftCrop(null);
@@ -150,6 +163,10 @@ export function useSkinMaskEditor({
     ? Math.min(viewportSize.width / imageSize.width, viewportSize.height / imageSize.height)
     : 0;
   const displayScale = fit * zoom / 100;
+  const panTool = tool === "pan" || spaceHeld;
+  const brushTool = tool === "brush" || tool === "eraser";
+  const brushDiameter = Math.min(imageSize.width, imageSize.height) * displayScale *
+    (tool === "eraser" ? eraserSize : brushSize) / 100;
 
   function changeZoom(nextZoom: number, anchor?: { clientX: number; clientY: number }) {
     const scroll = scrollport.current;
@@ -218,6 +235,30 @@ export function useSkinMaskEditor({
     return { probabilities, overlay };
   }, [autoMask, maskImage, maskWidth, maskHeight]);
 
+  const redrawShade = useCallback((hasSelection: boolean) => {
+    if (shadeFrame.current !== null) cancelAnimationFrame(shadeFrame.current);
+    shadeFrame.current = requestAnimationFrame(() => {
+      shadeFrame.current = null;
+      const mask = canvas.current;
+      const context = shade.current?.getContext("2d");
+      if (!context || !mask) return;
+      context.clearRect(0, 0, mask.width, mask.height);
+      if (!hasSelection) return;
+      context.drawImage(mask, 0, 0);
+      context.globalCompositeOperation = "source-out";
+      context.fillStyle = "#000";
+      context.fillRect(0, 0, mask.width, mask.height);
+      context.globalCompositeOperation = "source-over";
+    });
+  }, []);
+
+  useEffect(() => () => {
+    if (shadeFrame.current !== null) cancelAnimationFrame(shadeFrame.current);
+  }, []);
+
+  const hasPaint = strokes.some(stroke => !stroke.erase);
+  const hasMask = Boolean(autoMask || hasPaint);
+  const hasPreviewSelection = Boolean(preview || hasPaint);
   const redrawMask = useCallback(() => {
     const context = canvas.current?.getContext("2d");
     if (!context) return;
@@ -231,8 +272,10 @@ export function useSkinMaskEditor({
       context.clearRect(0, 0, maskWidth, maskHeight);
     }
     for (const stroke of strokes) drawStroke(context, stroke);
-    if (gesture.current?.kind === "stroke") drawStroke(context, gesture.current.stroke);
-  }, [strokes, maskWidth, maskHeight, preview, coverage]);
+    const pending = gesture.current;
+    if (pending?.kind === "stroke") drawStroke(context, pending.stroke);
+    redrawShade(hasPreviewSelection || (pending?.kind === "stroke" && !pending.stroke.erase));
+  }, [strokes, maskWidth, maskHeight, preview, coverage, hasPreviewSelection, redrawShade]);
 
   useEffect(() => {
     if (active) redrawMask();
@@ -279,7 +322,12 @@ export function useSkinMaskEditor({
     if (busy || event.defaultPrevented || event.isComposing || document.querySelector('[role="dialog"][data-state="open"]')) return;
     const target = event.target;
     if (target instanceof HTMLElement && (target.isContentEditable || target.closest("textarea, input:not([type=range])"))) return;
-    if (event.key === "Escape") {
+    if (event.code === "Space" && !event.ctrlKey && !event.metaKey && !event.altKey) {
+      if (target instanceof HTMLElement && target.closest("button, [role=slider], input, select, a") &&
+        !canvas.current?.matches(":hover")) return;
+      event.preventDefault();
+      if (!event.repeat && !gesture.current) setSpaceHeld(true);
+    } else if (event.key === "Escape") {
       event.preventDefault();
       selectTool("pan");
     } else if ((event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === "z") {
@@ -288,22 +336,53 @@ export function useSkinMaskEditor({
     }
   });
 
+  const releaseSpace = useEffectEvent(() => {
+    setSpaceHeld(false);
+    const pan = gesture.current;
+    if (pan?.kind !== "pan" || !pan.temporary) return;
+    gesture.current = null;
+    setPanning(false);
+    const element = canvas.current;
+    if (element?.hasPointerCapture(pan.pointerId)) element.releasePointerCapture(pan.pointerId);
+  });
+
   useEffect(() => {
     if (!active) return;
     const handleKey = (event: KeyboardEvent) => handleEditorKey(event);
+    const handleKeyUp = (event: KeyboardEvent) => { if (event.code === "Space") releaseSpace(); };
+    const handleBlur = () => releaseSpace();
     document.addEventListener("keydown", handleKey);
-    return () => document.removeEventListener("keydown", handleKey);
+    document.addEventListener("keyup", handleKeyUp);
+    window.addEventListener("blur", handleBlur);
+    return () => {
+      document.removeEventListener("keydown", handleKey);
+      document.removeEventListener("keyup", handleKeyUp);
+      window.removeEventListener("blur", handleBlur);
+    };
   }, [active]);
+
+  function showBrushPreview(event: PointerEvent<HTMLCanvasElement>) {
+    const marker = brushPreview.current;
+    if (!marker || event.pointerType === "touch") return;
+    const [x, y] = maskPoint(event);
+    marker.style.left = `${x * 100}%`;
+    marker.style.top = `${y * 100}%`;
+    marker.hidden = false;
+  }
+
+  function hideBrushPreview() {
+    if (brushPreview.current) brushPreview.current.hidden = true;
+  }
 
   function startGesture(event: PointerEvent<HTMLCanvasElement>) {
     if (busy || (event.button !== 0 && event.button !== 1) || gesture.current) return;
-    if (tool === "pan" || event.button === 1) {
+    if (panTool || event.button === 1) {
       const scroll = scrollport.current;
       if (!scroll || zoom === 100) return;
       event.preventDefault();
       event.currentTarget.setPointerCapture(event.pointerId);
       gesture.current = { kind: "pan", pointerId: event.pointerId, x: event.clientX, y: event.clientY,
-        left: scroll.scrollLeft, top: scroll.scrollTop };
+        left: scroll.scrollLeft, top: scroll.scrollTop, temporary: spaceHeld && tool !== "pan" && event.button === 0 };
       setPanning(true);
       return;
     }
@@ -319,9 +398,11 @@ export function useSkinMaskEditor({
     gesture.current = { kind: "stroke", pointerId: event.pointerId, stroke };
     const context = event.currentTarget.getContext("2d");
     if (context) drawStroke(context, stroke);
+    redrawShade(hasPreviewSelection || !erase);
   }
 
   function continueGesture(event: PointerEvent<HTMLCanvasElement>) {
+    showBrushPreview(event);
     const active = gesture.current;
     if (!active || active.pointerId !== event.pointerId) return;
     if (active.kind === "pan") {
@@ -338,6 +419,7 @@ export function useSkinMaskEditor({
     active.stroke.points.push(point);
     const context = event.currentTarget.getContext("2d");
     if (context) drawStroke(context, active.stroke, [previous, point]);
+    redrawShade(hasPreviewSelection || !active.stroke.erase);
   }
 
   function finishGesture(event: PointerEvent<HTMLCanvasElement>) {
@@ -367,12 +449,11 @@ export function useSkinMaskEditor({
   }
 
 
-  const hasMask = Boolean(autoMask || strokes.some(stroke => !stroke.erase));
-  const help = drawingCrop ? "Drag on the image to set the detection area."
-    : tool === "pan" && zoom > 100 ? "Drag to pan the image."
+  const help = panTool && zoom > 100 ? "Drag to pan the image."
+    : drawingCrop ? "Drag on the image to set the detection area."
     : autoMask ? "Skin detected. Brush or erase to refine the mask."
     : "Detect skin or paint the areas to enhance.";
-  const toolLabel = { crop: "Crop", eraser: "Eraser", brush: "Brush", pan: "Pan" }[tool];
+  const toolLabel = panTool ? "Pan" : { crop: "Crop", eraser: "Eraser", brush: "Brush", pan: "Pan" }[tool];
   const modeName = mode === "fast" ? "Fast" : "Detail";
   const settings = busy ? (
     <div className="skin-mask-settings">
@@ -402,7 +483,7 @@ export function useSkinMaskEditor({
           <MaskIconButton label="Use full image" icon={Maximize} disabled={!crop && !drawingCrop}
             onClick={() => { if (crop) rememberEdit({ kind: "crop", previous: crop }); onCropChange(null); selectTool("brush"); }} />
           <MaskIconButton label="Undo" icon={Undo2} disabled={!drawingCrop && !history.length && !strokes.length && !crop} onClick={undoEdit} />
-          <MaskIconButton label="Pan image" icon={Hand} pressed={tool === "pan"} disabled={!ready}
+          <MaskIconButton label="Pan image (hold Space)" icon={Hand} pressed={tool === "pan"} disabled={!ready}
             onClick={() => selectTool("pan")} />
         </div>
         <div className="skin-mask-size">
@@ -442,12 +523,17 @@ export function useSkinMaskEditor({
               setImageSize({ src, width: event.currentTarget.naturalWidth, height: event.currentTarget.naturalHeight });
             }}
             onError={() => setFailedSrc(src)} />
-          {maskWidth > 0 && maskHeight > 0 && (
-            <canvas ref={canvas} width={maskWidth} height={maskHeight} aria-label="Skin mask overlay"
-              data-pan={tool === "pan" || undefined} data-zoomed={zoom > 100 || undefined} data-panning={panning || undefined}
+          {maskWidth > 0 && maskHeight > 0 && <>
+            <canvas ref={shade} className="skin-mask-shade" width={maskWidth} height={maskHeight} hidden={Boolean(cropOutline)} aria-hidden="true" />
+            <canvas ref={canvas} className="skin-mask-overlay" width={maskWidth} height={maskHeight} aria-label="Skin mask overlay"
+              data-pan={panTool || undefined} data-zoomed={zoom > 100 || undefined} data-panning={panning || undefined}
+              onPointerEnter={showBrushPreview} onPointerLeave={hideBrushPreview}
               onPointerDown={startGesture} onPointerMove={continueGesture} onPointerUp={finishGesture}
               onPointerCancel={finishGesture} onLostPointerCapture={finishGesture} />
-          )}
+            {cropOutline && <div className="skin-mask-crop-shade" style={{ clipPath: outsideCrop(cropOutline) }} aria-hidden="true" />}
+            {!busy && brushTool && <div ref={brushPreview} className="skin-mask-brush-preview" data-eraser={tool === "eraser" || undefined}
+              style={{ width: brushDiameter, height: brushDiameter }} hidden aria-hidden="true" />}
+          </>}
           {cropOutline && (
             <div className="skin-mask-crop" aria-hidden="true" style={{
               left: (cropOutline[0] * 100) + "%", top: (cropOutline[1] * 100) + "%",

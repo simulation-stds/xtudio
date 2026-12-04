@@ -22,6 +22,11 @@
   gap: var(--app-space-2);
 }
 
+.image-source-picker[data-dragging="true"] {
+  border-color: var(--primary);
+  color: var(--primary);
+}
+
 .image-preview .dither-preview-shell {
   min-width: 0;
   grid-template: minmax(0, 1fr) / minmax(0, 1fr);
@@ -350,14 +355,40 @@
 }
 
 .skin-mask-surface > canvas[data-pan] { cursor: default; }
-.skin-mask-surface > canvas[data-pan][data-zoomed] { cursor: grab; }
+.skin-mask-surface > canvas[data-pan][data-zoomed]:not([data-panning]) { cursor: grab; }
 .skin-mask-surface > canvas[data-panning] { cursor: grabbing; }
 
 .skin-mask-surface > canvas {
   cursor: crosshair;
-  opacity: 0.48;
   touch-action: none;
 }
+
+.skin-mask-surface > .skin-mask-overlay { opacity: 0.48; }
+
+.skin-mask-surface > .skin-mask-shade,
+.skin-mask-crop-shade {
+  opacity: 0.38;
+  pointer-events: none;
+}
+
+.skin-mask-crop-shade {
+  position: absolute;
+  inset: 0;
+  background: #000;
+}
+
+.skin-mask-brush-preview {
+  position: absolute;
+  z-index: 1;
+  border: 1px solid white;
+  border-radius: 50%;
+  box-shadow: 0 0 0 1px black;
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+}
+
+.skin-mask-brush-preview[data-eraser] { border-style: dashed; }
+.skin-mask-overlay:is([data-pan], [data-panning]) ~ .skin-mask-brush-preview { visibility: hidden; }
 
 .skin-mask-crop {
   position: absolute;
