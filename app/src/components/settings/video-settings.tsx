@@ -146,6 +146,7 @@ export function ImageModelSettings({
   vosrSettings,
   tools,
   flux2Status,
+  flux2SetupError,
   isUpdatingFlux2,
   hasFlux2Update,
   updatingImageCodecTool,
@@ -158,6 +159,7 @@ export function ImageModelSettings({
   vosrSettings: ReactNode;
   tools: ToolStatus | null;
   flux2Status: Flux2Status | null;
+  flux2SetupError?: string;
   isUpdatingFlux2: boolean;
   hasFlux2Update: boolean;
   updatingImageCodecTool: ImageCodecTool | "";
@@ -173,6 +175,7 @@ export function ImageModelSettings({
       <Flux2ToolSection
         hasConda={Boolean(tools?.conda)}
         flux2Status={flux2Status}
+        setupError={flux2SetupError}
         isUpdatingFlux2={isUpdatingFlux2}
         hasFlux2Update={hasFlux2Update}
         storageFor={storageFor}

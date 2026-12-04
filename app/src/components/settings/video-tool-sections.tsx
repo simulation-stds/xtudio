@@ -110,9 +110,10 @@ export function FaceFusionToolSection({
   );
 }
 
-export function Flux2ToolSection({ flux2Status, hasConda, isUpdatingFlux2, hasFlux2Update, storageFor, onUpdateFlux2 }: {
+export function Flux2ToolSection({ flux2Status, hasConda, setupError, isUpdatingFlux2, hasFlux2Update, storageFor, onUpdateFlux2 }: {
   flux2Status: Flux2Status | null;
   hasConda: boolean;
+  setupError?: string;
   isUpdatingFlux2: boolean;
   hasFlux2Update: boolean;
   storageFor: (key: string) => ToolStorage | undefined;
@@ -121,17 +122,20 @@ export function Flux2ToolSection({ flux2Status, hasConda, isUpdatingFlux2, hasFl
   const navigation = useContext(CatalogNavigation);
   const checks = useContext(ToolCheckContext);
   const installed = flux2Status?.state === "installed";
-  const needsConda = checks?.checks.conda === "checked" && !hasConda && !flux2Status?.runtimeReady;
+  const requiresConda = flux2Status?.requiresConda ?? true;
+  const needsConda = requiresConda && checks?.checks.conda === "checked" && !hasConda && !flux2Status?.runtimeReady;
   return (
-    <CatalogToolRow tool="flux2" title="FLUX.2" description="Local image generation" fact="Conda environment · Weights download on first use"
+    <CatalogToolRow tool="flux2" title="FLUX.2" description="Local image generation"
+      fact={`${requiresConda ? "Conda environment" : "Managed Python runtime"} · Weights download on first use`}
       customSetup installed={installed} busy={isUpdatingFlux2} onInstall={onUpdateFlux2} updateAvailable={hasFlux2Update}
       primaryActions={<>
         {needsConda && navigation ? <PrimaryButton onClick={() => navigation.openRuntime("environments", "Miniforge")}>Set up Miniforge</PrimaryButton>
-          : (!installed || hasFlux2Update) && <PrimaryButton disabled={isUpdatingFlux2 || !flux2Status || !hasConda && !flux2Status.runtimeReady} onClick={onUpdateFlux2}>
-            {isUpdatingFlux2 ? "Setting up…" : installed ? "Update" : "Install environment"}
+          : (!installed || hasFlux2Update || setupError) && <PrimaryButton disabled={isUpdatingFlux2 || !flux2Status || requiresConda && !hasConda && !flux2Status.runtimeReady} onClick={onUpdateFlux2}>
+            {isUpdatingFlux2 ? "Setting up…" : setupError ? "Retry setup" : installed ? "Update" : "Install environment"}
           </PrimaryButton>}
       </>}>
       {needsConda && <SidebarAlert severity="setup" title="Conda is required"><p>Set up Miniforge, then return here to install the image generation environment.</p></SidebarAlert>}
+      {setupError && <SidebarAlert severity="failure" title="FLUX.2 setup failed"><p>{setupError}</p></SidebarAlert>}
       <dl className="settings-package-facts">
         <dt>Environment folder</dt><dd>{flux2Status?.toolPath || "Checking…"}</dd>
         <dt>Model cache</dt><dd>{flux2Status?.cachePath || "Checking…"}</dd>

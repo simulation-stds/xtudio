@@ -263,7 +263,7 @@ export function ImageSidebar({
               onChange={onSetFlux2Device}
               options={modelDeviceOptions(devices, preferredModelDevice, true)} />
           </FormRow>
-          <SwitchRow checked={flux2CpuOffload} onCheckedChange={onSetFlux2CpuOffload} help="Offload model parts to CPU to reduce VRAM pressure. This is slower but more likely to fit.">
+          <SwitchRow checked={flux2CpuOffload} onCheckedChange={onSetFlux2CpuOffload} help="Reduce GPU memory use by offloading model weights. On Linux, offload uses temporary disk space.">
             CPU offload
           </SwitchRow>
         </section>

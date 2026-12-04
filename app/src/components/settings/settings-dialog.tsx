@@ -372,6 +372,7 @@ export function SettingsDialog({
                     onCancel={() => { void invoke("cancel_vosr").catch(() => {}); }} />}
                   tools={tools}
                   flux2Status={flux2Status}
+                  flux2SetupError={toolManagement.modelSetupErrors.flux2}
                   isUpdatingFlux2={toolManagement.isUpdatingFlux2}
                   hasFlux2Update={updateAvailability.flux2}
                   updatingImageCodecTool={toolManagement.updatingImageCodecTool}

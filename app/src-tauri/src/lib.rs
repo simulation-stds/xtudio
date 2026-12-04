@@ -14,6 +14,8 @@ mod linux_runtimes;
 mod shared_runtime;
 mod vosr;
 #[cfg(target_os = "linux")]
+mod flux2;
+#[cfg(target_os = "linux")]
 mod supir;
 mod upscale_progress;
 #[cfg(target_os = "linux")]
@@ -42,6 +44,7 @@ static WAN21_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 const FACEFUSION_ENV_NAME: &str = "videotools-facefusion";
 #[cfg(not(target_os = "linux"))]
 const SUPIR_ENV_NAME: &str = "videotools-supir";
+#[cfg(not(target_os = "linux"))]
 const FLUX2_ENV_NAME: &str = "videotools-flux2";
 const WAN21_ENV_NAME: &str = "videotools-wan21";
 const WAN21_MODEL_ID: &str = "Wan-AI/Wan2.1-T2V-1.3B";
@@ -50,11 +53,17 @@ const WAN22_ENV_NAME: &str = "videotools-wan22";
 const WAN22_MODEL_ID: &str = "Wan-AI/Wan2.2-TI2V-5B";
 const WAN22_REPO_URL: &str = "https://github.com/Wan-Video/Wan2.2";
 const FLUX2_MODEL_ID: &str = "black-forest-labs/FLUX.2-klein-4B";
+#[cfg(not(target_os = "linux"))]
 const FLUX2_TORCH_VERSION: &str = "torch==2.8.0";
+#[cfg(not(target_os = "linux"))]
 const FLUX2_TORCHVISION_VERSION: &str = "torchvision==0.23.0";
+#[cfg(not(target_os = "linux"))]
 const FLUX2_TORCH_INDEX_URL: &str = "https://download.pytorch.org/whl/cu128";
+#[cfg(not(target_os = "linux"))]
 const FLUX2_TRANSFORMERS_VERSION: &str = "transformers==4.56.1";
+#[cfg(not(target_os = "linux"))]
 const FLUX2_ACCELERATE_VERSION: &str = "accelerate==1.12.0";
+#[cfg(not(target_os = "linux"))]
 const FLUX2_SAFETENSORS_VERSION: &str = "safetensors>=0.8.0rc0";
 const WAN22_TORCH_VERSION: &str = "torch==2.6.0";
 const WAN22_TORCHVISION_VERSION: &str = "torchvision==0.21.0";
@@ -485,6 +494,36 @@ def load_reference_image(path):
         return ImageOps.exif_transpose(image).convert("RGB")
 
 
+def load_disk_offloaded_pipeline(model, dtype, directory):
+    from diffusers import Flux2Transformer2DModel
+    from diffusers.hooks import apply_group_offloading
+    from transformers import Qwen3ForCausalLM
+
+    device = torch.device("cuda")
+    offload_root = Path(directory)
+    log("Loading the FLUX.2 text encoder with disk-backed offload.")
+    text_encoder = Qwen3ForCausalLM.from_pretrained(
+        model, subfolder="text_encoder", torch_dtype=dtype, low_cpu_mem_usage=True
+    )
+    apply_group_offloading(
+        text_encoder, onload_device=device, offload_type="leaf_level",
+        offload_to_disk_path=str(offload_root / "text_encoder"),
+    )
+    log("Loading the FLUX.2 transformer with disk-backed offload.")
+    transformer = Flux2Transformer2DModel.from_pretrained(
+        model, subfolder="transformer", torch_dtype=dtype, low_cpu_mem_usage=True
+    )
+    transformer.enable_group_offload(
+        onload_device=device, offload_device=torch.device("cpu"), offload_type="leaf_level",
+        offload_to_disk_path=str(offload_root / "transformer"),
+    )
+    pipe = Flux2KleinPipeline.from_pretrained(
+        model, torch_dtype=dtype, text_encoder=text_encoder, transformer=transformer
+    )
+    pipe.vae.to(device)
+    return pipe
+
+
 def main():
     parser = argparse.ArgumentParser(description="Run Flux.2 Klein text-to-image inference.")
     parser.add_argument("--prompt", required=True)
@@ -497,19 +536,35 @@ def main():
     parser.add_argument("--model", default="black-forest-labs/FLUX.2-klein-4B")
     parser.add_argument("--reference", action="append", default=[])
     parser.add_argument("--cpu-offload", action="store_true")
+    parser.add_argument("--offload-directory")
+    parser.add_argument("--require-cuda", action="store_true")
     args = parser.parse_args()
 
     seed = int(args.seed) if str(args.seed).strip() else random.randint(0, 2**31 - 1)
     device = "cuda" if torch.cuda.is_available() else "cpu"
+    if args.require_cuda and device != "cuda":
+        raise RuntimeError("The selected CUDA GPU is unavailable. Choose Auto or a CUDA device.")
     dtype = torch.bfloat16 if device == "cuda" else torch.float32
     reference_images = [load_reference_image(path) for path in args.reference]
 
     log(json.dumps({"event": "load", "model": args.model, "device": device, "dtype": str(dtype), "seed": seed}))
-    pipe = Flux2KleinPipeline.from_pretrained(args.model, torch_dtype=dtype)
-    if device == "cuda" and args.cpu_offload:
-        pipe.enable_model_cpu_offload()
+    if device == "cuda" and args.cpu_offload and args.offload_directory:
+        from huggingface_hub import snapshot_download
+
+        torch.set_num_threads(2)
+        log("Preparing the FLUX.2 model cache. The first run downloads the weights.")
+        model = snapshot_download(
+            args.model,
+            allow_patterns=["model_index.json", "scheduler/*", "text_encoder/*", "tokenizer/*", "transformer/*", "vae/*"],
+            max_workers=2,
+        )
+        pipe = load_disk_offloaded_pipeline(model, dtype, args.offload_directory)
     else:
-        pipe = pipe.to(device)
+        pipe = Flux2KleinPipeline.from_pretrained(args.model, torch_dtype=dtype)
+        if device == "cuda" and args.cpu_offload:
+            pipe.enable_model_cpu_offload()
+        else:
+            pipe = pipe.to(device)
 
     generator_device = "cuda" if device == "cuda" else "cpu"
     generator = torch.Generator(device=generator_device).manual_seed(seed)
@@ -882,6 +937,7 @@ struct SupirStatus {
 #[serde(rename_all = "camelCase")]
 struct Flux2Status {
     state: String,
+    requires_conda: bool,
     tool_path: String,
     env_name: String,
     cache_path: String,
@@ -1786,7 +1842,7 @@ fn tool_storage(selected: Option<&str>) -> Vec<ToolStorage> {
         (
             "flux2",
             "Flux.2",
-            root.join("flux2"),
+            flux2_tool_dir(),
             "~12-30 GB depending on cache and model weights",
         ),
         (
@@ -3016,14 +3072,17 @@ fn detect_wan22() -> Wan22Status {
 
 #[tauri::command]
 async fn install_or_update_flux2(app: tauri::AppHandle) -> Result<JobResult, String> {
-    if cfg!(target_os = "linux") {
-        return Err("FLUX.2 setup is deferred on Linux.".into());
-    }
-    tauri::async_runtime::spawn_blocking(move || install_or_update_flux2_blocking(app))
+    tauri::async_runtime::spawn_blocking(move || {
+        #[cfg(target_os = "linux")]
+        return flux2::install(&app);
+        #[cfg(not(target_os = "linux"))]
+        install_or_update_flux2_blocking(app)
+    })
         .await
         .map_err(|err| format!("Flux.2 install task failed: {err}"))?
 }
 
+#[cfg(not(target_os = "linux"))]
 fn install_or_update_flux2_blocking(app: tauri::AppHandle) -> Result<JobResult, String> {
     let conda = find_tool("conda")
         .ok_or("Conda was not found in PATH. Install Miniforge before installing Flux.2.")?;
@@ -4964,15 +5023,6 @@ fn run_flux2_image_job_blocking(
     options: Flux2ImageOptions,
 ) -> Result<JobResult, String> {
     jobs::reset_legacy(&CANCEL_UPSCALE);
-    let conda = find_tool("conda").ok_or("Conda was not found in PATH.")?;
-    if !conda_named_env_ready(&conda, FLUX2_ENV_NAME) {
-        return Err(
-            "Flux.2 Conda environment is not ready. Install Flux.2 from Image settings first."
-                .into(),
-        );
-    }
-    write_flux2_runtime_files()?;
-
     let prompt = options.prompt.trim();
     if prompt.is_empty() {
         return Err("Flux.2 needs a prompt.".into());
@@ -4981,14 +5031,16 @@ fn run_flux2_image_job_blocking(
     let reference_paths = validate_flux2_reference_paths(&options.reference_paths)?;
     let steps = options.steps.clamp(1, 50);
     let guidance = options.guidance.clamp(0.0, 20.0);
+    let runtime = flux2_runtime_root()?;
+    let mut command = flux2_python(&runtime, "run_flux2.py")?;
 
     let output_folder = output_dir_for(OutputKind::Image, "generate")?;
     let output_name = output_image_name(&options.output_name, Path::new("flux2.png"), "flux2");
-    let temp_dir = PathBuf::from(get_app_settings()?.temp_folder)
-        .join("jobs")
-        .join(format!("flux2_{}", timestamp_id()));
-    fs::create_dir_all(&temp_dir).map_err(|err| err.to_string())?;
-    let temp_output = temp_dir.join("flux2.png");
+    let staging = PathBuf::from(get_app_settings()?.temp_folder).join("jobs");
+    fs::create_dir_all(&staging).map_err(|err| err.to_string())?;
+    let temp_dir = tempfile::Builder::new().prefix("flux2_").tempdir_in(staging)
+        .map_err(|err| err.to_string())?;
+    let temp_output = temp_dir.path().join("flux2.png");
 
     emit_progress_detail(
         &app,
@@ -4997,10 +5049,7 @@ fn run_flux2_image_job_blocking(
         Some(5.0),
         Some("Preparing Flux.2"),
     );
-    let mut command = Command::new(&conda);
     command
-        .args(["run", "--no-capture-output", "-n", FLUX2_ENV_NAME, "python"])
-        .arg(flux2_runner_script_path())
         .arg("--prompt")
         .arg(prompt)
         .arg("--output")
@@ -5022,6 +5071,12 @@ fn run_flux2_image_job_blocking(
     }
     if options.cpu_offload {
         command.arg("--cpu-offload");
+        #[cfg(target_os = "linux")]
+        command.arg("--offload-directory").arg(temp_dir.path().join("offload"));
+    }
+    #[cfg(target_os = "linux")]
+    if options.device.as_deref().map(str::trim) != Some("-1") {
+        command.arg("--require-cuda");
     }
     if let Some(device) = options
         .device
@@ -5031,7 +5086,6 @@ fn run_flux2_image_job_blocking(
     {
         command.env("CUDA_VISIBLE_DEVICES", device);
     }
-    add_flux2_cache_env(&mut command);
     let settings = get_app_settings()?;
     let mut runtime_paths = Vec::new();
     push_existing_runtime_path(&mut runtime_paths, &settings.cuda_bin_folder);
@@ -5043,7 +5097,7 @@ fn run_flux2_image_job_blocking(
         &app,
         "Flux.2",
         &mut command,
-        Some(flux2_tool_dir()),
+        Some(runtime),
         None,
         &mut full_log,
         Some(Duration::from_secs(15)),
@@ -5062,7 +5116,6 @@ fn run_flux2_image_job_blocking(
     );
     jobs::check_cancelled(&CANCEL_UPSCALE)?;
     let output_path = exports::copy(&temp_output, output_folder.join(output_name))?;
-    fs::remove_dir_all(&temp_dir).ok();
     if let Err(error) = app.asset_protocol_scope().allow_file(&output_path) {
         full_log.push_str(&format!("Generated image was saved but could not be previewed: {error}\n"));
     }
@@ -7116,40 +7169,66 @@ fn normalize_app_settings(mut settings: AppSettings) -> AppSettings {
     settings
 }
 
+fn flux2_runtime_root() -> Result<PathBuf, String> {
+    #[cfg(target_os = "linux")]
+    return flux2::root();
+    #[cfg(not(target_os = "linux"))]
+    Ok(workspace_root().join("tools/flux2"))
+}
+
 fn flux2_tool_dir() -> PathBuf {
-    workspace_root().join("tools").join("flux2")
+    flux2_runtime_root().unwrap_or_else(|_| workspace_root().join("tools/flux2"))
 }
 
 fn flux2_cache_dir() -> PathBuf {
+    #[cfg(target_os = "linux")]
+    if let Ok(cache) = flux2::cache() {
+        return cache;
+    }
     flux2_tool_dir().join("cache")
 }
 
-fn flux2_runner_script_path() -> PathBuf {
-    flux2_tool_dir().join("run_flux2.py")
-}
-
-fn flux2_status_script_path() -> PathBuf {
-    flux2_tool_dir().join("check_flux2.py")
-}
-
+#[cfg(not(target_os = "linux"))]
 fn write_flux2_runtime_files() -> Result<(), String> {
-    fs::create_dir_all(flux2_tool_dir()).map_err(|err| err.to_string())?;
-    fs::create_dir_all(flux2_cache_dir()).map_err(|err| err.to_string())?;
-    fs::write(flux2_runner_script_path(), FLUX2_RUNNER_SCRIPT.trim_start())
-        .map_err(|err| format!("Failed to write Flux.2 runner: {err}"))?;
-    fs::write(flux2_status_script_path(), FLUX2_STATUS_SCRIPT.trim_start())
-        .map_err(|err| format!("Failed to write Flux.2 status check: {err}"))?;
+    let root = flux2_tool_dir();
+    fs::create_dir_all(&root).map_err(|error| error.to_string())?;
+    fs::create_dir_all(flux2_cache_dir()).map_err(|error| error.to_string())?;
+    for (name, contents) in [
+        ("run_flux2.py", FLUX2_RUNNER_SCRIPT),
+        ("check_flux2.py", FLUX2_STATUS_SCRIPT),
+    ] {
+        fs::write(root.join(name), contents.trim_start())
+            .map_err(|error| format!("Failed to write the FLUX.2 script {name}: {error}"))?;
+    }
     Ok(())
 }
 
-fn add_flux2_cache_env(command: &mut Command) {
-    let cache = flux2_cache_dir();
-    command.env("HF_HOME", &cache);
-    command.env("HF_HUB_CACHE", cache.join("hub"));
-    command.env("TRANSFORMERS_CACHE", cache.join("transformers"));
+fn flux2_python(root: &Path, script: &str) -> Result<Command, String> {
+    #[cfg(target_os = "linux")]
+    return flux2::command(root, script);
+    #[cfg(not(target_os = "linux"))]
+    {
+        let conda = find_tool("conda").ok_or("Conda was not found in PATH.")?;
+        if !conda_named_env_ready(&conda, FLUX2_ENV_NAME) {
+            return Err(format!("Conda env {FLUX2_ENV_NAME} is not ready."));
+        }
+        write_flux2_runtime_files()?;
+        let cache = flux2_cache_dir();
+        let mut command = Command::new(conda);
+        command
+            .args(["run", "--no-capture-output", "-n", FLUX2_ENV_NAME, "python"])
+            .arg(root.join(script))
+            .env("HF_HOME", &cache)
+            .env("HF_HUB_CACHE", cache.join("hub"))
+            .env("TRANSFORMERS_CACHE", cache.join("transformers"));
+        Ok(command)
+    }
 }
 
 fn flux2_runtime_ready() -> bool {
+    #[cfg(target_os = "linux")]
+    return flux2::root().is_ok_and(|root| flux2::ready(&root));
+    #[cfg(not(target_os = "linux"))]
     find_tool("conda")
         .as_deref()
         .map(|conda| conda_named_env_ready(conda, FLUX2_ENV_NAME))
@@ -7157,11 +7236,6 @@ fn flux2_runtime_ready() -> bool {
 }
 
 fn flux2_status() -> Flux2Status {
-    let conda = find_tool("conda");
-    let env_ready = conda
-        .as_deref()
-        .map(|path| conda_named_env_ready(path, FLUX2_ENV_NAME))
-        .unwrap_or(false);
     let mut runtime_ready = false;
     let mut cuda_ready = false;
     let mut cuda_label = String::new();
@@ -7169,39 +7243,12 @@ fn flux2_status() -> Flux2Status {
     let mut diffusers_version = String::new();
     let mut transformers_version = String::new();
     let mut accelerate_version = String::new();
-    let mut probe_message = if conda.is_none() {
-        "Conda was not found in PATH.".to_string()
-    } else if !env_ready {
-        format!("Conda env {FLUX2_ENV_NAME} is not ready.")
-    } else {
-        "Flux.2 runtime has not been validated.".to_string()
-    };
+    let probe = flux2_runtime_root().and_then(|root| flux2_python(&root, "check_flux2.py"));
+    let env_ready = probe.is_ok();
+    let mut probe_message = probe.as_ref().err().cloned()
+        .unwrap_or_else(|| "FLUX.2 runtime has not been validated.".into());
 
-    if let Some(conda) = conda.as_deref().filter(|_| env_ready) {
-        let Ok(_) = write_flux2_runtime_files() else {
-            return Flux2Status {
-                state: "needs_setup".to_string(),
-                tool_path: flux2_tool_dir().to_string_lossy().to_string(),
-                env_name: FLUX2_ENV_NAME.to_string(),
-                cache_path: flux2_cache_dir().to_string_lossy().to_string(),
-                current_size_label: format_bytes(dir_size(&flux2_tool_dir())),
-                estimated_install_label: "~12-30 GB depending on cache and model weights"
-                    .to_string(),
-                runtime_ready,
-                cuda_ready,
-                cuda_label,
-                torch_version,
-                diffusers_version,
-                transformers_version,
-                accelerate_version,
-                message: "Could not write Flux.2 runtime validation script.".to_string(),
-            };
-        };
-        let mut probe = Command::new(conda);
-        probe
-            .args(["run", "-n", FLUX2_ENV_NAME, "python"])
-            .arg(flux2_status_script_path());
-        add_flux2_cache_env(&mut probe);
+    if let Ok(mut probe) = probe {
         let output = shared_runtime::configure(&workspace_root(), &mut probe)
             .and_then(|_| probe.output().map_err(|err| err.to_string()));
         if let Ok(output) = output {
@@ -7286,7 +7333,11 @@ fn flux2_status() -> Flux2Status {
 
     Flux2Status {
         state,
+        requires_conda: !cfg!(target_os = "linux"),
         tool_path: flux2_tool_dir().to_string_lossy().to_string(),
+        #[cfg(target_os = "linux")]
+        env_name: flux2_tool_dir().join("env").display().to_string(),
+        #[cfg(not(target_os = "linux"))]
         env_name: FLUX2_ENV_NAME.to_string(),
         cache_path: flux2_cache_dir().to_string_lossy().to_string(),
         current_size_label: format_bytes(dir_size(&flux2_tool_dir())),

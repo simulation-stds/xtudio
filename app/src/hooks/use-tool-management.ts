@@ -116,6 +116,7 @@ export function useToolManagement({
 
   const updateFlux2 = useCallback(async () => {
     setIsUpdatingFlux2(true);
+    setModelSetupErrors(errors => ({ ...errors, flux2: "" }));
     appendLog("Starting Flux.2 install/update...");
     try {
       const result = await invoke<JobResult>("install_or_update_flux2");
@@ -123,7 +124,9 @@ export function useToolManagement({
       appendLog(`Flux.2 ready: ${result.outputPath}`);
       await refreshToolState(["flux2"]);
     } catch (error) {
-      appendLog(`Flux.2 update failed: ${String(error).trim()}`);
+      const message = String(error).trim();
+      setModelSetupErrors(errors => ({ ...errors, flux2: message }));
+      appendLog(`Flux.2 update failed: ${message}`);
     } finally {
       setIsUpdatingFlux2(false);
     }

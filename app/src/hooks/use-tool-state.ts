@@ -114,6 +114,7 @@ export type SupirStatus = {
 
 export type Flux2Status = {
   state: "missing" | "needs_setup" | "installed";
+  requiresConda: boolean;
   toolPath: string;
   envName: string;
   cachePath: string;
