@@ -15,6 +15,7 @@ import type { aspectRatios, ditherAlgorithms } from "@/lib/app-options";
 import { estimateImageEta } from "@/lib/eta";
 import { MediaSourceBar } from "@/components/previews/media-source-bar";
 import { PrimaryButton, SecondaryButton } from "@/components/app-controls";
+import { Button } from "@/components/ui/button";
 import { useNativeMediaDrop } from "@/hooks/use-native-media-drop";
 import { FolderOpen, Upload } from "lucide-react";
 
@@ -162,8 +163,8 @@ export function ImageWorkspace({
         skinStatus={skinFlow && <SkinEnhanceStatus tools={imageTools} showingSaved={Boolean(savedSkinPath)} />}
         skinControls={skinEditing ? mask.settings : skinFlow && <SkinEnhanceControls tools={imageTools} showingSaved={Boolean(savedSkinPath)} />}
         skinActions={skinBusy ? (
-          <SecondaryButton className="skin-cancel-job" type="button"
-            disabled={imageTools.vosrActivity?.cancelling} onClick={imageTools.cancelVosr}>Cancel</SecondaryButton>
+          <Button className="skin-cancel-job" variant="destructive" type="button"
+            disabled={imageTools.vosrActivity?.cancelling} onClick={imageTools.cancelVosr}>Cancel</Button>
         ) : skinEditing ? mask.actions : skinFlow && (
           <SkinEnhanceActions tools={imageTools} showingSaved={Boolean(savedSkinPath)}
             onBack={() => setLastReviewedSkinPath(savedSkinPath)} />

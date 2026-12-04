@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type PointerEvent } from "react";
-import { Crop, Eraser, Hand, Maximize, Paintbrush, ScanFace, Undo2, type LucideIcon } from "lucide-react";
+import { CircleDotDashed, Crop, Eraser, Hand, Maximize, Paintbrush, ScanFace, Undo2, type LucideIcon } from "lucide-react";
 import { FieldLabel, PrimaryButton, RangeControl, SecondaryButton } from "@/components/app-controls";
 import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
@@ -451,10 +451,19 @@ export function useSkinMaskEditor({
 
   const help = panTool && zoom > 100 ? "Drag to pan the image."
     : drawingCrop ? "Drag on the image to set the detection area."
-    : autoMask ? "Skin detected. Brush or erase to refine the mask."
+    : autoMask ? "Skin detected. Brush or erase to refine."
     : "Detect skin or paint the areas to enhance.";
   const toolLabel = panTool ? "Pan" : { crop: "Crop", eraser: "Eraser", brush: "Brush", pan: "Pan" }[tool];
-  const modeName = mode === "fast" ? "Fast" : "Detail";
+  const fullImage = !crop && !drawingCrop;
+  const canUndo = drawingCrop || history.length > 0 || strokes.length > 0 || Boolean(crop);
+
+  function useFullImage() {
+    if (fullImage) return;
+    if (crop) rememberEdit({ kind: "crop", previous: crop });
+    onCropChange(null);
+    selectTool("brush");
+  }
+
   const settings = busy ? (
     <div className="skin-mask-settings">
       <FieldLabel>{detecting ? "Detection mode" : "Processing"}</FieldLabel>
@@ -462,30 +471,38 @@ export function useSkinMaskEditor({
     </div>
   ) : (
     <div className="skin-mask-settings">
-      <div className="skin-mask-detection" role="group" aria-label="Detection mode">
-        <FieldLabel help="Stars Speck runs locally on CPU. Detail helps with small skin regions.">Detection mode</FieldLabel>
-        <div className="skin-mask-tools">
-          <SecondaryButton type="button" aria-pressed={mode === "fast"} onClick={() => onModeChange("fast")}>Fast</SecondaryButton>
-          <SecondaryButton type="button" aria-pressed={mode === "detail"} onClick={() => onModeChange("detail")}>Detail</SecondaryButton>
+      <section className="skin-mask-detection" aria-label="Skin detection">
+        <h3>Skin detection</h3>
+        <div className="skin-mask-setting" role="group" aria-label="Detection mode">
+          <FieldLabel help="Stars Speck runs locally on CPU. Detail helps with small skin regions.">Detection mode</FieldLabel>
+          <div className="skin-mask-choices">
+            <SecondaryButton type="button" aria-pressed={mode === "fast"} onClick={() => onModeChange("fast")}>Fast · 512 px</SecondaryButton>
+            <SecondaryButton type="button" aria-pressed={mode === "detail"} onClick={() => onModeChange("detail")}>Detail · 1024 px</SecondaryButton>
+          </div>
         </div>
-        <code>{modeName} · {mode === "fast" ? "512" : "1024"} px</code>
-      </div>
-      <fieldset disabled={!autoMask}>
-        <RangeControl label="Mask coverage" help="Increase coverage to include more pixels from the detected mask."
-          min={1} max={99} step={1} value={coverage} displayValue={coverage + "%"} onChange={value => onCoverageChange(Number(value))} />
-      </fieldset>
-      <div className="skin-mask-editing-tools">
+        <div className="skin-mask-setting" role="group" aria-label="Detection area">
+          <FieldLabel>Detection area</FieldLabel>
+          <div className="skin-mask-choices">
+            <SecondaryButton type="button" disabled={!ready} aria-pressed={drawingCrop}
+              onClick={() => selectTool(drawingCrop ? "pan" : "crop")}><Crop aria-hidden="true" />Draw crop</SecondaryButton>
+            <SecondaryButton type="button" disabled={!ready} aria-pressed={fullImage}
+              onClick={useFullImage}><Maximize aria-hidden="true" />Full image</SecondaryButton>
+          </div>
+        </div>
+        <SecondaryButton className="skin-detect-button" type="button" disabled={!ready || drawingCrop} onClick={onDetect}>
+          <ScanFace aria-hidden="true" />Detect skin
+        </SecondaryButton>
+      </section>
+      <section className="skin-mask-editing-tools" aria-label="Refine mask">
+        <h3>Refine mask</h3>
         <p role="status">{help}</p>
-        <div className="skin-mask-tools" role="group" aria-label="Mask tools">
-          <MaskIconButton label="Draw crop" icon={Crop} pressed={drawingCrop} disabled={!ready}
-            onClick={() => selectTool(drawingCrop ? "pan" : "crop")} />
-          <MaskIconButton label="Detect skin" icon={ScanFace} disabled={!ready || drawingCrop} onClick={onDetect} />
-          <MaskIconButton label="Use full image" icon={Maximize} disabled={!crop && !drawingCrop}
-            onClick={() => { if (crop) rememberEdit({ kind: "crop", previous: crop }); onCropChange(null); selectTool("brush"); }} />
-          <MaskIconButton label="Undo" icon={Undo2} disabled={!drawingCrop && !history.length && !strokes.length && !crop} onClick={undoEdit} />
-          <MaskIconButton label="Pan image (hold Space)" icon={Hand} pressed={tool === "pan"} disabled={!ready}
-            onClick={() => selectTool("pan")} />
-        </div>
+        <fieldset className="skin-mask-size" disabled={!autoMask}>
+          <span className="skin-mask-coverage-icon" title="Mask coverage. Increase to include more skin pixels." aria-hidden="true">
+            <CircleDotDashed size={16} />
+          </span>
+          <RangeControl label="Mask coverage" min={1} max={99} step={1} value={coverage}
+            displayValue={coverage + "%"} onChange={value => onCoverageChange(Number(value))} />
+        </fieldset>
         <div className="skin-mask-size">
           <MaskIconButton label="Brush" icon={Paintbrush} pressed={tool === "brush"} onClick={() => selectTool("brush")} />
           <RangeControl label="Brush size" min={0.5} max={25} step={0.5} value={brushSize} displayValue={brushSize + "%"}
@@ -496,7 +513,12 @@ export function useSkinMaskEditor({
           <RangeControl label="Eraser size" min={0.5} max={25} step={0.5} value={eraserSize} displayValue={eraserSize + "%"}
             onChange={value => setEraserSize(Number(value))} />
         </div>
-      </div>
+        <div className="skin-mask-tools" role="group" aria-label="Mask tools">
+          <Button type="button" variant="ghost" disabled={!canUndo} onClick={undoEdit}><Undo2 aria-hidden="true" />Undo</Button>
+          <Button type="button" variant="ghost" disabled={!ready} aria-pressed={tool === "pan"}
+            title="Hold Space to pan temporarily" onClick={() => selectTool("pan")}><Hand aria-hidden="true" />Pan</Button>
+        </div>
+      </section>
       {imageFailed && <p role="alert">Could not load the source image for mask editing.</p>}
     </div>
   );
@@ -507,8 +529,8 @@ export function useSkinMaskEditor({
       setHistory([]);
       onClear();
     }}>Clear mask</SecondaryButton>
-    <SecondaryButton type="button" onClick={onClose}>Cancel</SecondaryButton>
-    <PrimaryButton type="button" disabled={!hasMask} onClick={onApply}>Apply</PrimaryButton>
+    <Button type="button" variant="destructive" onClick={onClose}>Cancel</Button>
+    <PrimaryButton type="button" disabled={!hasMask} onClick={onApply}>Enhance</PrimaryButton>
   </>;
 
   const previewStage = (
