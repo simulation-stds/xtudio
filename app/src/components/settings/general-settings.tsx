@@ -4,7 +4,7 @@ import { Button } from "@/components/ui/button";
 import { SecondaryButton, SwitchRow } from "@/components/app-controls";
 import { SidebarAlert } from "@/components/sidebar-alert";
 import type { CheckState } from "@/hooks/use-tool-state";
-import { Cpu, Monitor } from "lucide-react";
+import { Cpu, Gpu } from "lucide-react";
 
 type FolderPaths = { defaultDownloadFolder: string; tempFolder: string };
 type FolderDefaults = FolderPaths & { outputPath: string };
@@ -128,11 +128,12 @@ export function GeneralSettings({ defaultDownloadFolder, tempFolder, savedTempFo
         <div className="settings-device-choices" role="group" aria-label="Preferred device">
           {detectedDeviceRows.map(device => {
             const selected = preferredModelDevice === device.id;
-            const DeviceIcon = /cpu/i.test(device.runtime) || device.id === "" ? Cpu : Monitor;
+            const DeviceIcon = /cpu/i.test(device.runtime) || device.id === "" ? Cpu : Gpu;
             return (
               <Button key={device.id} type="button" variant="outline" aria-pressed={selected}
                 onClick={() => onSetPreferredModelDevice(device.id)}>
-                <DeviceIcon aria-hidden="true" /><span><strong>{device.name}</strong><small>{device.runtime}</small></span>
+                <DeviceIcon aria-hidden="true" className="size-[20px] text-muted-foreground" size={20} strokeWidth={1.8} absoluteStrokeWidth />
+                <span><strong>{device.name}</strong><small>{device.runtime}</small></span>
               </Button>
             );
           })}

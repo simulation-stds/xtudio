@@ -94,7 +94,7 @@ export function SubtitleFontSettings({ tools: t }: { tools: Transcription }) {
   return <section className="subtitle-font-settings" aria-label="Fonts">
     <h2>Fonts</h2>
     <p>Fonts installed here are available in all apps on this computer.</p>
-    <Tabs className="settings-font-tabs" value={tab} onValueChange={setTab}>
+    <Tabs value={tab} onValueChange={setTab}>
       <TabsList variant="line" className="settings-catalog-tabs" aria-label="Font library">
         <TabsTrigger value="installed">Installed</TabsTrigger>
         <TabsTrigger value="explore">Explore</TabsTrigger>

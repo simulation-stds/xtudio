@@ -77,11 +77,11 @@ export function MustHaveSettings({
   return (
     <section className="runtime-page">
       <h2>Runtimes</h2>
-      <Tabs value={runtimeTab} onValueChange={value => onRuntimeTab(value as RuntimeTab)}>
+      <Tabs className="gap-3" value={runtimeTab} onValueChange={value => onRuntimeTab(value as RuntimeTab)}>
         <TabsList variant="line" className="settings-catalog-tabs" aria-label="Runtime categories">
           <TabsTrigger value="environments">Environments</TabsTrigger><TabsTrigger value="gpu">GPU libraries</TabsTrigger>
         </TabsList>
-        <TabsContent value="environments">
+        <TabsContent value="environments" className="runtime-environments">
           <h3>Environment tools</h3>
           <p>Xtudio uses these tools to install and locate package environments.</p>
           <MustHaveEnvironmentsSection
