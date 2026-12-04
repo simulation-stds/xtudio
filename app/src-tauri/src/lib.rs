@@ -9646,7 +9646,6 @@ pub fn run() {
             subtitle_fonts::preview_subtitle_font,
             subtitle_fonts::install_subtitle_font,
             subtitle_fonts::install_subtitle_font_system,
-            subtitle_fonts::import_subtitle_font,
             subtitle_fonts::read_subtitle_font,
             subtitle_fonts::remove_subtitle_font,
             video_effects::preview_video_effects,

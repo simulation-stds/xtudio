@@ -1,14 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { invoke, isTauri } from '@tauri-apps/api/core';
-import { open } from '@tauri-apps/plugin-dialog';
 import { subtitleFonts } from '@/lib/subtitles';
 export type LocalSubtitleFont = {id:string;family:string;license:string;systemInstalled?:boolean;files:{file:string;weight:number;unicodeRange?:string}[]};
 export type CatalogueFont = {id:string;family:string;category:string;subsets:string[]};
 export function useSubtitleFonts() {
   const [fonts,setFonts]=useState<LocalSubtitleFont[]>([]);
   const [installErrors, setInstallErrors] = useState<Record<string, string>>({});
-  const [importError, setImportError] = useState('');
-  const [importing, setImporting] = useState(false);
   const active = useRef(false);
   const latest=useRef(fonts);latest.current=fonts;
   const [error,setError]=useState('');const [working,setWorking]=useState(false);const [revision,setRevision]=useState(0);
@@ -56,26 +53,7 @@ export function useSubtitleFonts() {
       setWorking(false);
     }
   }
-  async function importLocalFont() {
-    if (active.current) return;
-    active.current = true;
-    setWorking(true);
-    try {
-      const path = await open({ multiple: false, filters: [{ name: 'Font files', extensions: ['ttf', 'otf'] }] });
-      if (typeof path !== 'string') return;
-      setImportError('');
-      setImporting(true);
-      await invoke('import_subtitle_font', { path });
-    } catch (reason) {
-      setImportError(reason instanceof Error ? reason.message : String(reason));
-    } finally {
-      await refresh();
-      active.current = false;
-      setImporting(false);
-      setWorking(false);
-    }
-  }
-  return { fonts, error, working, revision, refresh, ensureFont, installErrors, importError, importing, importLocalFont,
+  return { fonts, error, working, revision, refresh, ensureFont, installErrors,
     install: (id: string) => change(id, 'install'),
     remove: (id: string) => change(id, 'remove'),
   };

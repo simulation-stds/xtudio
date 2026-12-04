@@ -30,7 +30,6 @@ zip = "8.6.0"
 tempfile = "3.27.0"
 sha2 = "0.10"
 keyring = { version = "=3.6.3", default-features = false, features = ["windows-native", "sync-secret-service", "crypto-rust"] }
-ttf-parser = { version = "0.25.1", default-features = false, features = ["std"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 futures-util = "0.3"
