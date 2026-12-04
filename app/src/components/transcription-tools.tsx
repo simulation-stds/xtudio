@@ -1,3 +1,4 @@
+import { SettingsPath } from "@/components/settings/settings-path";
 import { captionWords, transcriptWords } from "@/lib/caption-words";
 import { drawCaption } from "@/lib/caption-renderer";
 import { useEffect, useRef, useState } from "react";
@@ -15,29 +16,46 @@ import { defaultSubtitleStyle, subtitleFonts, type SubtitleStyle, type SubtitleC
 const languages = [{ value: "en", label: "English" }, { value: "es", label: "Spanish" }, { value: "fr", label: "French" }, { value: "de", label: "German" }, { value: "it", label: "Italian" }, { value: "pt", label: "Portuguese" }, { value: "ja", label: "Japanese" }, { value: "zh", label: "Chinese" }];
 
 export function TranscriptionTools({ tools: t, installationOnly = false }: { tools: Transcription; installationOnly?: boolean }) {
-  return <div className="panel transcription-tools">
-    <h2>WhisperX transcription</h2>
+  const modelFields = <>
     <FormRow label="Processing"><SelectControl value={t.device} onChange={t.setDevice} disabled={t.busy} options={[{ value: "cpu", label: "CPU" }, { value: "cuda", label: "NVIDIA GPU" }]} /></FormRow>
     <FormRow label="Model"><SelectControl value={t.model} onChange={t.setModel} disabled={t.busy} options={[{ value: "tiny", label: "Tiny — smallest" }, { value: "base", label: "Base" }, { value: "small", label: "Small — balanced" }, { value: "medium", label: "Medium" }, { value: "turbo", label: "Turbo" }, { value: "large-v3", label: "Large v3" }]} /></FormRow>
-    {!installationOnly && <><FormRow label="Language"><SelectControl value={t.language} onChange={next => { t.setLanguage(next); if (next !== "auto") t.setSetupLanguage(next); }} disabled={t.busy} options={[{ value: "auto", label: "Detect automatically" }, ...languages]} /></FormRow>
-    <SwitchRow checked={t.selectionOnly} onCheckedChange={t.setSelectionOnly}>Transcribe selection only</SwitchRow></>}
-    {installationOnly && <div className="transcription-setup">
-      <p>Installed once for your user account. Downloads Python, WhisperX and the selected models; allow several GB of free space. Your media is processed locally.</p>
-      <FormRow label="Initial alignment language"><SelectControl value={t.setupLanguage} onChange={t.setSetupLanguage} disabled={t.busy} options={languages} /></FormRow>
-      <p>Other models and alignment languages download on first use. Complete their downloads before working offline.</p>
-      <PrimaryButton type="button" disabled={t.busy || t.blocked || !t.status} onClick={() => void t.setup()}>{t.status?.installed ? "Repair / download selected model" : "Set up transcription"}</PrimaryButton>
-      {t.status && <small className="transcription-path">Storage: {t.status.path}</small>}
-      {t.device === "cuda" && t.status && !t.status.gpuAvailable && <p>No NVIDIA GPU detected. Use CPU or check your GPU driver.</p>}
-      {t.status?.installed && <>
-        <SecondaryButton type="button" disabled={t.busy || t.blocked} onClick={() => void t.remove(false)}>Remove runtime</SecondaryButton>
-        <SecondaryButton type="button" disabled={t.busy || t.blocked} onClick={() => void t.remove(true)}>Remove runtime and model downloads</SecondaryButton>
-      </>}
-    </div>}
-    {installationOnly && <SpeakerDetectionSettings tools={t} />}
-    {!installationOnly && t.status?.installed && <PrimaryButton type="button" disabled={t.busy || t.blocked || t.isGroupingPreview || !t.source || !t.duration} onClick={() => void t.run()}>Transcribe{t.project ? " again" : ""}</PrimaryButton>}
+  </>;
+  const feedback = <>
     {t.busy && <SecondaryButton type="button" onClick={() => void t.cancel()}>Cancel</SecondaryButton>}
     <p role="status">{t.busy ? t.step : t.status?.installed ? "Ready" : t.status ? "Set up WhisperX in Settings → Tool catalog → Audio." : "Checking transcription setup…"}</p>
     {t.error && <p className="transcription-error" role="alert">{t.error}</p>}
+  </>;
+  if (installationOnly) return <>
+    <SpeakerDetectionSettings tools={t} />
+    <div className="catalog-runtime-options">
+      <div className="transcription-setup">
+        {modelFields}
+        <p>Installed once for your user account. Downloads Python, WhisperX and the selected models; allow several GB of free space. Your media is processed locally.</p>
+        <FormRow label="Initial alignment language"><SelectControl value={t.setupLanguage} onChange={t.setSetupLanguage} disabled={t.busy} options={languages} /></FormRow>
+        <p>Other models and alignment languages download on first use. Complete their downloads before working offline.</p>
+        <SettingsPath label="Storage" showLabel path={t.status?.path} />
+        {t.device === "cuda" && t.status && !t.status.gpuAvailable && <p>No NVIDIA GPU detected. Use CPU or check your GPU driver.</p>}
+      </div>
+    </div>
+    <p role="status">{t.busy ? t.step : t.status?.installed ? "Ready" : !t.status ? "Checking transcription setup…" : "Ready for setup"}</p>
+    {t.error && <p className="transcription-error" role="alert">{t.error}</p>}
+    <div className="catalog-package-actions">
+      {t.status?.installed && <>
+        <SecondaryButton className="danger-action" disabled={t.busy || t.blocked} onClick={() => void t.remove(false)}>Remove runtime</SecondaryButton>
+        <SecondaryButton className="danger-action" disabled={t.busy || t.blocked} onClick={() => void t.remove(true)}>Remove runtime and models</SecondaryButton>
+      </>}
+      {(t.status?.installed || !t.status) && <SecondaryButton disabled={t.busy || t.blocked || (!t.status && !t.error)} onClick={() => void t.refresh()}>{t.status ? "Check installation" : "Retry check"}</SecondaryButton>}
+      {t.busy && <SecondaryButton onClick={() => void t.cancel()}>Cancel</SecondaryButton>}
+      <PrimaryButton disabled={t.busy || t.blocked || !t.status} onClick={() => void t.setup()}>{t.status?.installed ? "Repair / download model" : "Set up transcription"}</PrimaryButton>
+    </div>
+  </>;
+  return <div className="panel transcription-tools">
+    <h2>WhisperX transcription</h2>
+    {modelFields}
+    <FormRow label="Language"><SelectControl value={t.language} onChange={next => { t.setLanguage(next); if (next !== "auto") t.setSetupLanguage(next); }} disabled={t.busy} options={[{ value: "auto", label: "Detect automatically" }, ...languages]} /></FormRow>
+    <SwitchRow checked={t.selectionOnly} onCheckedChange={t.setSelectionOnly}>Transcribe selection only</SwitchRow>
+    {t.status?.installed && <PrimaryButton type="button" disabled={t.busy || t.blocked || t.isGroupingPreview || !t.source || !t.duration} onClick={() => void t.run()}>Transcribe{t.project ? " again" : ""}</PrimaryButton>}
+    {feedback}
   </div>;
 }
 
@@ -55,7 +73,7 @@ function SpeakerDetectionSettings({ tools: t }: { tools: Transcription }) {
   return <section className="transcription-setup speaker-detection-settings" aria-label="Automatic speaker detection setup">
     <h3>Automatic speaker detection</h3>
     <p>WhisperX uses pyannote Community-1 to detect different voices locally. Accept the model conditions with your Hugging Face account, then add a token with read access.</p>
-    <div className="subtitle-export">
+    <div className="catalog-package-actions">
       <SecondaryButton type="button" onClick={() => void openUrl("https://huggingface.co/pyannote/speaker-diarization-community-1").catch(() => setError("Could not open the model conditions."))}>Model conditions</SecondaryButton>
       <SecondaryButton type="button" onClick={() => void openUrl("https://huggingface.co/settings/tokens").catch(() => setError("Could not open Hugging Face token settings."))}>Get a read token</SecondaryButton>
     </div>
@@ -64,16 +82,18 @@ function SpeakerDetectionSettings({ tools: t }: { tools: Transcription }) {
     </FormRow>
     <SwitchRow checked={remember} onCheckedChange={setRemember}>Remember securely on this computer</SwitchRow>
     <small>Remembered tokens use the system credential store. Otherwise the token lasts for this app session. Tokens are excluded from subtitle projects and logs.</small>
-    <div className="subtitle-export">
-      <SecondaryButton type="button" disabled={working || t.busy || !token.trim()} onClick={() => void credential(() => t.saveHuggingFaceToken(token, remember))}>Save token</SecondaryButton>
-      <SecondaryButton type="button" disabled={working || t.busy || !t.status?.tokenConfigured} onClick={() => void credential(t.clearHuggingFaceToken)}>Remove token</SecondaryButton>
+    <div className="catalog-package-actions">
+      <SecondaryButton className="danger-action" disabled={working || t.busy || !t.status?.tokenConfigured} onClick={() => void credential(t.clearHuggingFaceToken)}>Remove token</SecondaryButton>
+      <SecondaryButton disabled={working || t.busy || !token.trim()} onClick={() => void credential(() => t.saveHuggingFaceToken(token, remember))}>Save token</SecondaryButton>
     </div>
     <p role="status">{t.status?.tokenConfigured ? t.status.tokenPersistent ? "Token stored securely" : "Token available for this session" : "No token configured"} · {t.status?.speakerModelReady ? "Speaker model ready" : "Speaker model needs setup"}</p>
     {t.status?.credentialError && !t.status.tokenConfigured && <p role="status">{t.status.credentialError}</p>}
     {error && <p role="alert" className="transcription-error">{error}</p>}
-    <PrimaryButton type="button" disabled={t.busy || t.blocked || working || !t.status?.installed || !t.status.tokenConfigured} onClick={() => void t.setupSpeakers()}>{t.status?.speakerModelReady ? "Verify / repair speaker model" : "Set up speaker detection"}</PrimaryButton>
+    <div className="catalog-package-actions">
+      {t.status?.speakerModelReady && <SecondaryButton className="danger-action" type="button" disabled={t.busy || t.blocked || working} onClick={() => void t.removeSpeakers()}>Remove speaker model</SecondaryButton>}
+      <PrimaryButton type="button" disabled={t.busy || t.blocked || working || !t.status?.installed || !t.status.tokenConfigured} onClick={() => void t.setupSpeakers()}>{t.status?.speakerModelReady ? "Verify / repair speaker model" : "Set up speaker detection"}</PrimaryButton>
+    </div>
     {!t.status?.installed && <small>Set up the selected WhisperX processing runtime first.</small>}
-    {t.status?.speakerModelReady && <SecondaryButton type="button" disabled={t.busy || t.blocked || working} onClick={() => void t.removeSpeakers()}>Remove speaker model</SecondaryButton>}
     <small>Model: pyannote/speaker-diarization-community-1 · CC BY 4.0. Once set up, detection uses downloaded models without uploading your recording.</small>
   </section>;
 }
@@ -155,7 +175,7 @@ export function SubtitleExport({ tools: t }: { tools: Transcription }) {
         {exportMode !== "file" && <small>Exports the full video with captions permanently visible. Subtitle files use source timing. Word effects and rounded boxes are preserved in the video; ASS uses basic styling.</small>}
         {t.captionExport.running && <div role="status"><progress aria-label="Captioned video export progress" value={t.captionExport.progress} max={1}/><p>{t.captionExport.message}</p></div>}
         {t.error && <p role="alert" className="transcription-error">{t.error}</p>}
-        {savedPath && <SavedOutputAlert key={savedPath} path={savedPath} title="Export saved" description="Your file is available in the selected folder." />}
+        {savedPath && <SavedOutputAlert key={savedPath} path={savedPath} title="Export saved" description="Your file is in the Captions output folder." />}
         {t.saveError ? <p role="alert" className="transcription-error">Could not save: {t.saveError}</p> : <small role="status">{t.saving ? "Saving edits…" : "Edits save automatically on this computer. Export a project to keep a portable copy."}</small>}
       </DialogContent>
     </Dialog>

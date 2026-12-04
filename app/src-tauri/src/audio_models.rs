@@ -653,16 +653,16 @@ pub(crate) async fn run_audio_model(
     model: AudioModel,
     options: AudioJobOptions,
     selection: bool,
+    job_id: Option<String>,
 ) -> Result<AudioModelResult, String> {
-    tauri::async_runtime::spawn_blocking(move || {
+    crate::jobs::spawn(job_id, move || {
         let _guard = AUDIO_MODEL_LOCK
             .try_lock()
             .map_err(|_| "An audio model is busy.")?;
-        CANCEL_MODEL_JOB.store(false, Ordering::SeqCst);
+        crate::jobs::reset_legacy(&CANCEL_MODEL_JOB);
         run_model(&app, model, options, selection)
     })
     .await
-    .map_err(|error| error.to_string())?
 }
 
 #[derive(Deserialize, Serialize)]
@@ -786,7 +786,10 @@ fn run_model(
         return Err("Select at least one millisecond of audio.".into());
     }
 
-    let output_root = output_dir_for(OutputKind::Audio)?;
+    let output_root = output_dir_for(OutputKind::Audio, match model {
+        AudioModel::Bandit => "stems",
+        AudioModel::Deepfilter => "clean-speech",
+    })?;
     let scratch = tempfile::tempdir_in(&output_root).map_err(|error| error.to_string())?;
     let input = scratch.path().join("input.wav");
     let original = Path::new(&options.input_path);
@@ -840,31 +843,27 @@ fn run_model(
         .file_stem()
         .and_then(|name| name.to_str())
         .unwrap_or("audio");
-    let publish = tempfile::Builder::new()
-        .prefix(&format!("{prefix}_"))
-        .tempdir_in(output_root)
-        .map_err(|error| error.to_string())?;
-    let mut outputs = Vec::with_capacity(model.stems().len());
+    let publish = scratch.path().join("export");
+    fs::create_dir(&publish).map_err(|error| error.to_string())?;
     for &(file, label) in model.stems() {
         let source = results.join(file);
         verify_wav(&source)?;
-        let destination = publish.path().join(stem_file_name(label));
-        fs::rename(source, &destination).map_err(|error| error.to_string())?;
-        app.asset_protocol_scope()
-            .allow_file(&destination)
-            .map_err(|error| error.to_string())?;
-        outputs.push(AudioModelOutput {
-            label,
-            path: destination.display().to_string(),
-        });
+        let destination = publish.join(stem_file_name(label));
+        fs::rename(source, destination).map_err(|error| error.to_string())?;
     }
-    if CANCEL_MODEL_JOB.load(Ordering::SeqCst) {
+    if crate::jobs::cancelled(&CANCEL_MODEL_JOB) {
         return Err("Audio job cancelled.".into());
     }
-    let project_path = write_audio_project(publish.path(), prefix, model)?
-        .display()
-        .to_string();
-    let _ = publish.keep();
+    let project = write_audio_project(&publish, prefix, model)?;
+    let folder = crate::exports::publish_folder(&publish, &output_root.join(prefix))?;
+    let outputs = model.stems().iter().map(|&(_, label)| {
+        let path = folder.join(stem_file_name(label));
+        if let Err(error) = app.asset_protocol_scope().allow_file(&path) {
+            crate::emit_progress(app, "Audio", format!("Could not enable preview for {}: {error}", path.display()));
+        }
+        AudioModelOutput { label, path: path.display().to_string() }
+    }).collect();
+    let project_path = folder.join(project.file_name().ok_or("Missing project name.")?).display().to_string();
     emit_progress_detail(
         app,
         "Audio",
@@ -963,6 +962,8 @@ pub(crate) async fn prepare_video_audio(
 }
 
 fn run_child(command: &mut Command) -> Result<(), String> {
+    crate::jobs::check_cancelled(&CANCEL_MODEL_JOB)?;
+    crate::jobs::isolate_process(command);
     let mut log = tempfile::tempfile().map_err(|error| error.to_string())?;
     let stderr = log.try_clone().map_err(|error| error.to_string())?;
     let mut child = command
@@ -972,9 +973,8 @@ fn run_child(command: &mut Command) -> Result<(), String> {
         .spawn()
         .map_err(|error| format!("{:?}: {error}", command.get_program()))?;
     loop {
-        if CANCEL_MODEL_JOB.load(Ordering::SeqCst) {
-            let _ = child.kill();
-            let _ = child.wait();
+        if crate::jobs::cancelled(&CANCEL_MODEL_JOB) {
+            crate::jobs::stop_process(&mut child);
             return Err("Audio job cancelled.".into());
         }
         match child.try_wait() {

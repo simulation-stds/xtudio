@@ -35,8 +35,9 @@ function timestamp(seconds: number) {
     + "." + String(centiseconds % 100).padStart(2, "0");
 }
 
-export async function exportContactSheet({ path, start, end, count, tileWidth, outputName }: ContactSheetOptions) {
-  const frames = await invoke<SampledFrame[]>("sample_contact_sheet", { path, start, end, count, tileWidth });
+export async function exportContactSheet({ path, start, end, count, tileWidth, outputName }: ContactSheetOptions, signal?: AbortSignal, jobId?: string) {
+  const frames = await invoke<SampledFrame[]>("sample_contact_sheet", { path, start, end, count, tileWidth, jobId });
+  signal?.throwIfAborted();
   const columns = Math.min(count, Math.ceil(Math.sqrt(count * 4 / 3)));
   const rows = Math.ceil(count / columns);
   const frameHeight = tileWidth * 9 / 16;
@@ -59,6 +60,7 @@ export async function exportContactSheet({ path, start, end, count, tileWidth, o
     const image = new Image();
     image.src = frame.dataUrl;
     await image.decode();
+    signal?.throwIfAborted();
     const x = gap + (index % columns) * (tileWidth + gap);
     const y = gap + Math.floor(index / columns) * (tileHeight + gap);
     const scale = Math.min(tileWidth / image.naturalWidth, frameHeight / image.naturalHeight);
@@ -73,6 +75,7 @@ export async function exportContactSheet({ path, start, end, count, tileWidth, o
 
   const stem = outputName.trim().replace(/\.[^./\\]+$/, "") || "contact-sheet";
   return invoke<{ outputPath: string; log: string }>("save_data_url_to_downloads", {
+      tool: "contact-sheet",
     outputName: `${stem}.png`,
     dataUrl: canvas.toDataURL("image/png"),
   });

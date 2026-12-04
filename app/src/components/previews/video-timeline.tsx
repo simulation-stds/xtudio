@@ -1,5 +1,4 @@
 import type { CSSProperties, KeyboardEvent, PointerEvent, PointerEventHandler, RefObject } from "react";
-import trimGrip from "@/assets/trim-grip.svg";
 
 type Thumbnail = {
   time: number;
@@ -116,33 +115,35 @@ export function VideoTimeline({
         )}
         {ready && showTrim && (
           <>
-            <div className="video-trim-shade" style={{ left: 0, right: `${100 - trimStartPercent}%` }} />
-            <div className="video-trim-shade" style={{ left: `${trimEndPercent}%`, right: 0 }} />
-            <div className="selection-fill" style={{ left: `${trimStartPercent}%`, width: `${Math.max(0, trimEndPercent - trimStartPercent)}%` }} />
+            {(trimStartPercent > 0 || trimEndPercent < 100) && (
+              <>
+                <div className="trim-excluded" style={{ left: 0, width: `${trimStartPercent}%` }} />
+                <div className="selection-fill" style={{ left: `${trimStartPercent}%`, width: `${Math.max(0, trimEndPercent - trimStartPercent)}%` }} />
+                <div className="trim-excluded" style={{ left: `${trimEndPercent}%`, right: 0 }} />
+              </>
+            )}
             <button
               type="button"
               tabIndex={-1}
               className="trim-handle trim-handle-start"
+              data-edge={trimStartPercent <= 0 ? "start" : trimStartPercent >= 100 ? "end" : undefined}
               style={{ "--time-position": `${trimStartPercent}%` } as CSSProperties}
               onPointerDown={(event) => onStartTrimDrag("start", event)}
               onPointerMove={onUpdateTrimDrag}
               onPointerUp={onStopTrimDrag}
               onPointerCancel={onStopTrimDrag}
-              aria-label="Drag trim start">
-              <img src={trimGrip} alt="" draggable={false} />
-            </button>
+              aria-label="Drag trim start" />
             <button
               type="button"
               tabIndex={-1}
               className="trim-handle trim-handle-end"
+              data-edge={trimEndPercent <= 0 ? "start" : trimEndPercent >= 100 ? "end" : undefined}
               style={{ "--time-position": `${trimEndPercent}%` } as CSSProperties}
               onPointerDown={(event) => onStartTrimDrag("end", event)}
               onPointerMove={onUpdateTrimDrag}
               onPointerUp={onStopTrimDrag}
               onPointerCancel={onStopTrimDrag}
-              aria-label="Drag trim end">
-              <img src={trimGrip} alt="" draggable={false} />
-            </button>
+              aria-label="Drag trim end" />
           </>
         )}
         <div ref={thumbnailGridRef} className="thumbnail-grid">

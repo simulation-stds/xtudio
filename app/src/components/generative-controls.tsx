@@ -1,11 +1,11 @@
 import type { DragEvent, ReactNode, Ref } from "react";
 import { DropdownMenu } from "radix-ui";
-import { FormRow, SecondaryButton } from "@/components/app-controls";
+import { AspectRatioControl, FieldLabel, FormRow, SecondaryButton } from "@/components/app-controls";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
-import { aspectRatiosForOrientation, type GenerativeAspectOrientation } from "@/lib/generative-sizing";
-import { ArrowUp, ChevronDown, Crop, ImagePlus, Info, RectangleHorizontal, RectangleVertical, Square, X } from "lucide-react";
+import { generativeAspectRatios } from "@/lib/generative-sizing";
+import { ArrowUp, ChevronDown, ImagePlus, Info, Square, Trash2 } from "lucide-react";
 
 export type GenerativeReferenceItem = {
   id: string;
@@ -24,70 +24,49 @@ export function GenerationSummary({ prompt, references, model }: { prompt: strin
   );
 }
 
+export function VideoOrientationControl({ value, onChange, help }: {
+  value: string;
+  onChange: (orientation: string) => void;
+  help: string;
+}) {
+  return (
+    <fieldset className="generation-orientation">
+      <legend><FieldLabel help={help}>Orientation</FieldLabel></legend>
+      <div>
+        {["horizontal", "vertical"].map(option => (
+          <Button key={option} type="button" variant="ghost" aria-pressed={option === value} onClick={() => onChange(option)}>
+            {option === "horizontal" ? "Horizontal" : "Vertical"}
+          </Button>
+        ))}
+      </div>
+    </fieldset>
+  );
+}
+
 type GenerativeSizeControlsProps = {
-  orientation: GenerativeAspectOrientation;
   aspectRatio: string;
   width: string;
   height: string;
-  onSetOrientation: (value: GenerativeAspectOrientation) => void;
   onSetAspectRatio: (value: string) => void;
   onSetWidth: (value: string) => void;
 };
 
 export function GenerativeSizeControls({
-  orientation,
   aspectRatio,
   width,
   height,
-  onSetOrientation,
   onSetAspectRatio,
   onSetWidth,
 }: GenerativeSizeControlsProps) {
-  const ratios = aspectRatiosForOrientation(orientation);
-
-  function updateOrientation(next: GenerativeAspectOrientation) {
-    onSetOrientation(next);
-    const nextRatios = aspectRatiosForOrientation(next);
-    if (!nextRatios.some((ratio) => ratio.value === aspectRatio)) {
-      onSetAspectRatio(nextRatios[0]?.value || "1:1");
-    }
-  }
-
   return (
     <div className="settings-grid">
-      <div className="dither-mode-switch" role="radiogroup" aria-label="Image direction">
-        <Button type="button" className={orientation === "horizontal" ? "active" : ""} onClick={() => updateOrientation("horizontal")} aria-pressed={orientation === "horizontal"}>
-          <RectangleHorizontal className="app-icon" />
-          Horizontal
-        </Button>
-        <Button type="button" className={orientation === "vertical" ? "active" : ""} onClick={() => updateOrientation("vertical")} aria-pressed={orientation === "vertical"}>
-          <RectangleVertical className="app-icon" />
-          Vertical
-        </Button>
-      </div>
-
-      <FormRow label="Aspect ratio" help="Choose the image shape. Square is available in both directions.">
-        <div className="ratio-options generative-ratio-options" role="radiogroup" aria-label="Aspect ratio">
-          {ratios.map((item) => (
-            <Button
-              key={item.value}
-              type="button"
-              className={aspectRatio === item.value ? "active" : ""}
-              onClick={() => onSetAspectRatio(item.value)}
-              aria-label={item.label}
-              aria-pressed={aspectRatio === item.value}
-            >
-              <Crop className="app-icon" />
-              {item.label}
-            </Button>
-          ))}
-        </div>
-      </FormRow>
+      <AspectRatioControl value={aspectRatio} onChange={onSetAspectRatio} options={generativeAspectRatios}
+        help="Choose the output shape. Height updates to match the width." />
 
       <FormRow label="Width" help="Output width in pixels. Height updates automatically from the selected shape.">
         <Input type="number" min="256" max="2048" step="16" value={width} onChange={(event) => onSetWidth(event.currentTarget.value)} />
       </FormRow>
-      <p className="settings-note">Height auto: {height}px</p>
+      {aspectRatio !== "1:1" && <p className="settings-note">Height <code>{height} px</code></p>}
     </div>
   );
 }
@@ -175,19 +154,19 @@ export function GenerativePromptBox({
         <TooltipProvider delayDuration={350}>
           <ul className="generation-attachments" aria-label="Reference images">
             {attachments.references.map((reference, index) => (
-              <li key={reference.id} className="generation-attachment">
-                <img src={reference.src} alt={reference.name} />
-                <code>@image{index + 1}</code>
-                <Tooltip>
-                  <TooltipTrigger asChild>
+              <Tooltip key={reference.id}>
+                <TooltipTrigger asChild>
+                  <li className="generation-attachment">
+                    <img src={reference.src} alt={reference.name} />
+                    <code>@image{index + 1}</code>
                     <Button type="button" variant="secondary" size="icon-xs" className="generation-attachment-remove"
                       disabled={isRunning} aria-label={`Remove ${reference.name}`} onClick={() => attachments.onRemove(reference.id)}>
-                      <X aria-hidden="true" />
+                      <Trash2 aria-hidden="true" />
                     </Button>
-                  </TooltipTrigger>
-                  <TooltipContent sideOffset={6}>Remove reference</TooltipContent>
-                </Tooltip>
-              </li>
+                  </li>
+                </TooltipTrigger>
+                <TooltipContent sideOffset={6}>{reference.name}</TooltipContent>
+              </Tooltip>
             ))}
           </ul>
         </TooltipProvider>

@@ -235,7 +235,12 @@ fn stage_package(root: &Path, archive: &Path, selected: &[String]) -> Result<(),
     let staged = temp.path().join("staged");
     fs::create_dir(&staged).map_err(|e| e.to_string())?;
     fs::create_dir(staged.join("models")).map_err(|e| e.to_string())?;
-    fs::copy(&binary, staged.join(executable_name())).map_err(|e| e.to_string())?;
+    let installed_binary = root.join(executable_name());
+    let reuse_runtime = !selected.is_empty() && installed_binary.is_file()
+        && fs::read_to_string(root.join("version.txt"))
+            .is_ok_and(|version| version.trim() == format!("{RELEASE} / 20220424"));
+    let runtime_source = if reuse_runtime { &installed_binary } else { &binary };
+    fs::copy(runtime_source, staged.join(executable_name())).map_err(|e| e.to_string())?;
     for name in [
         "README.md",
         "README_ubuntu.md",
@@ -265,21 +270,10 @@ fn stage_package(root: &Path, archive: &Path, selected: &[String]) -> Result<(),
             }
         }
     }
-    let requested: Vec<String> = if selected.is_empty() {
-        let installed: Vec<_> = MODELS
-            .iter()
-            .filter(|m| model_ready(root, m))
-            .map(|m| m.to_string())
-            .collect();
-        if installed.is_empty() {
-            vec![MODELS[0].into()]
-        } else {
-            installed
+    for name in selected {
+        if model_ready(&staged, name) {
+            continue;
         }
-    } else {
-        selected.to_vec()
-    };
-    for name in &requested {
         if !MODELS.contains(&name.as_str()) {
             return Err(format!("Unsupported Real-ESRGAN model: {name}"));
         }
@@ -318,11 +312,23 @@ pub(crate) fn install(
     app: &tauri::AppHandle,
     selected: &[String],
 ) -> Result<crate::JobResult, String> {
-    let _guard = lock()?;
+    let _guard = LOCK.lock().map_err(|error| error.to_string())?;
     for name in selected {
         if !MODELS.contains(&name.as_str()) {
             return Err(format!("Unsupported Real-ESRGAN model: {name}"));
         }
+    }
+    let current = root()?;
+    if !selected.is_empty() && current.join(executable_name()).is_file()
+        && selected.iter().all(|model| model_ready(&current, model)) {
+        #[cfg(target_os = "linux")]
+        for name in selected {
+            crate::linux_runtimes::write_preference(&format!("realesrgan-hide-{name}"), "available")?;
+        }
+        return Ok(crate::JobResult {
+            output_path: current.join(executable_name()).display().to_string(),
+            log: "Selected Real-ESRGAN model and runtime were already available.".into(),
+        });
     }
     let (platform, hash) = package(std::env::consts::OS, std::env::consts::ARCH)?;
     #[cfg(target_os = "linux")]
@@ -339,7 +345,7 @@ pub(crate) fn install(
     #[cfg(target_os = "linux")]
     let root = {
         let target = installation.path();
-        crate::linux_runtimes::seed(&root()?, target, &["models"])?;
+        crate::linux_runtimes::seed(&root()?, target, &["models", executable_name(), "version.txt"])?;
         if !crate::linux_runtimes::staging() {
             crate::linux_runtimes::seed(&legacy()?, target, &["models"])?;
         }
@@ -361,16 +367,21 @@ pub(crate) fn install(
             crate::linux_runtimes::seed(&source, &root, &[executable_name(), "version.txt", "SOURCE.txt", "models", "README_ubuntu.md"])?;
         }
     } else {
-        let temp = tempfile::tempdir().map_err(|e| e.to_string())?;
-        let archive = temp.path().join("runtime.zip");
-        let url = format!("https://github.com/xinntao/Real-ESRGAN/releases/download/{RELEASE}/realesrgan-ncnn-vulkan-20220424-{platform}.zip");
-        crate::emit_progress(
-            app,
-            "Real-ESRGAN installation",
-            "Downloading the official runtime and selected models…".into(),
-        );
-        crate::download_with_progress(app, "Real-ESRGAN installation", &url, &archive)?;
-        verify_archive(&archive, hash)?;
+        #[cfg(target_os = "linux")]
+        let cache = crate::linux_runtimes::profile_data("realesrgan-package", RELEASE)?;
+        #[cfg(not(target_os = "linux"))]
+        let cache = current.parent().ok_or("Missing Real-ESRGAN runtime directory.")?
+            .join("realesrgan-package");
+        fs::create_dir_all(&cache).map_err(|e| e.to_string())?;
+        let archive = cache.join(format!("{platform}-{RELEASE}.zip"));
+        if !archive.is_file() || verify_archive(&archive, hash).is_err() {
+            let download = tempfile::NamedTempFile::new_in(&cache).map_err(|e| e.to_string())?;
+            let url = format!("https://github.com/xinntao/Real-ESRGAN/releases/download/{RELEASE}/realesrgan-ncnn-vulkan-20220424-{platform}.zip");
+            crate::emit_progress(app, "Real-ESRGAN installation", "Downloading the official Real-ESRGAN package…".into());
+            crate::download_with_progress(app, "Real-ESRGAN installation", &url, download.path())?;
+            verify_archive(download.path(), hash)?;
+            download.persist(&archive).map_err(|e| e.to_string())?;
+        }
         stage_package(&root, &archive, selected)?;
     }
     crate::emit_progress(
@@ -378,7 +389,11 @@ pub(crate) fn install(
         "Real-ESRGAN installation",
         "Checking GPU inference…".into(),
     );
-    let result = checked_probe(&root);
+    let result = if MODELS.iter().any(|name| model_ready(&root, name)) {
+        checked_model_probe(&root, selected.first().map(String::as_str))
+    } else {
+        Ok(Vec::new())
+    };
     #[cfg(target_os = "linux")]
     {
         result.as_ref().map_err(|e| e.to_owned())?;
@@ -412,7 +427,14 @@ pub(crate) fn devices() -> Result<Vec<crate::RealEsrganDevice>, String> {
     checked_probe(&root()?)
 }
 fn checked_probe(root: &Path) -> Result<Vec<crate::RealEsrganDevice>, String> {
-    let result = probe_at(root);
+    checked_model_probe(root, None)
+}
+
+fn checked_model_probe(root: &Path, selected: Option<&str>) -> Result<Vec<crate::RealEsrganDevice>, String> {
+    let result = match selected {
+        Some(model) => probe_model_at(root, model),
+        None => probe_at(root),
+    };
     *HEALTH.lock().map_err(|e| e.to_string())? = Some(match &result {
         Ok(_) => (true, None),
         Err(e) => (false, Some(e.clone())),
@@ -425,6 +447,10 @@ pub(crate) fn probe_at(root: &Path) -> Result<Vec<crate::RealEsrganDevice>, Stri
         .iter()
         .find(|m| model_ready(root, m))
         .ok_or("Install a Real-ESRGAN model in Settings first")?;
+    probe_model_at(root, model)
+}
+
+fn probe_model_at(root: &Path, model: &str) -> Result<Vec<crate::RealEsrganDevice>, String> {
     let ffmpeg = crate::find_tool("ffmpeg").ok_or("Install FFmpeg before checking Real-ESRGAN")?;
     let temp = tempfile::tempdir().map_err(|e| e.to_string())?;
     let input = temp.path().join("input.png");
@@ -460,7 +486,7 @@ pub(crate) fn probe_at(root: &Path) -> Result<Vec<crate::RealEsrganDevice>, Stri
         .arg("-o")
         .arg(&output)
         .arg("-m")
-        .arg(root.join("models"))
+        .arg("models")
         .arg("-n")
         .arg(model_argument(model))
         .arg("-s")

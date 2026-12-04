@@ -1,4 +1,4 @@
-import { useContext } from "react";
+import { createContext, useContext } from "react";
 import { ToolCheckContext } from "@/components/settings/tool-check-context";
 import type { ToolKey } from "@/hooks/use-tool-state";
 import type { ComponentProps, CSSProperties, ReactNode } from "react";
@@ -8,9 +8,9 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
-import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
-import { CircleHelp } from "lucide-react";
+import { Info } from "lucide-react";
 
 const fpsOptions = ["Auto from source", "12", "15", "20", "24", "25", "30", "48", "50", "60", "90", "120"];
 
@@ -24,11 +24,24 @@ export type SelectOption = {
 
 type ButtonProps = ComponentProps<typeof Button>;
 
+export const InfoIconsVisibility = createContext(true);
+
+export function HelpProvider({ showInfoIcons, children }: { showInfoIcons: boolean; children: ReactNode }) {
+  return (
+    <InfoIconsVisibility.Provider value={showInfoIcons}>
+      <TooltipProvider>{children}</TooltipProvider>
+    </InfoIconsVisibility.Provider>
+  );
+}
+
 export function InfoTooltip({ text }: { text: string }) {
+  const visible = useContext(InfoIconsVisibility);
+  if (!visible) return null;
+
   return (
     <Tooltip>
       <TooltipTrigger asChild>
-        <CircleHelp className="app-icon help-icon" aria-label={text} tabIndex={0} />
+        <Info className="app-icon help-icon" aria-label={text} tabIndex={0} />
       </TooltipTrigger>
       <TooltipContent side="top" className="max-w-[280px]">
         {text}
@@ -41,11 +54,11 @@ export function HelpIcon({ text }: { text: string }) {
   return <InfoTooltip text={text} />;
 }
 
-export function FieldLabel({ children, help }: { children: ReactNode; help: string }) {
+export function FieldLabel({ children, help }: { children: ReactNode; help?: string }) {
   return (
     <span className="setting-label">
       {children}
-      <InfoTooltip text={help} />
+      {help && <InfoTooltip text={help} />}
     </span>
   );
 }
@@ -113,7 +126,7 @@ export function RangeControl({
   onChange,
 }: {
   label: string;
-  help: string;
+  help?: string;
   value: string | number;
   min: string | number;
   max: string | number;
@@ -253,5 +266,18 @@ export function FpsSelect({ value, onChange }: { value: string; onChange: (value
       value={value}
       onChange={onChange}
       options={fpsOptions.map((fps) => ({ value: fps === "Auto from source" ? "auto" : fps, label: fps === "Auto from source" ? fps : `${fps} fps` }))} />
+  );
+}
+
+export function AspectRatioControl({ value, onChange, options, help }: {
+  value: string;
+  onChange: (value: string) => void;
+  options: SelectOption[];
+  help: string;
+}) {
+  return (
+    <FormRow label="Aspect ratio" help={help}>
+      <SelectControl value={value} onChange={onChange} options={options} />
+    </FormRow>
   );
 }

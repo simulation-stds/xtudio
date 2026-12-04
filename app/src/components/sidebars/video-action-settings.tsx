@@ -65,6 +65,7 @@ export function VideoActionSettings({
             options={contactSheetResolutions}
           />
         </FormRow>
+        <small>Sample 1–{maxContactSheetFrames} frames from the selected range.</small>
       </>
     );
   }

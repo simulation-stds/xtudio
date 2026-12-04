@@ -15,7 +15,7 @@ export function VideoSourceBar({ media, canOpenProject, onOpenProject, onBackToT
   const { dropTarget, dragging } = useNativeMediaDrop(paths => void media.loadDroppedVideo(paths), media.isLoading || Boolean(onBackToTool));
   const { metadata } = media;
   return (
-    <MediaSourceBar ref={dropTarget} className="video-source-bar" aria-label="Video file drop zone"
+    <MediaSourceBar intake={!metadata && !media.isLoading ? "video" : undefined} ref={dropTarget} className="video-source-bar" aria-label="Video file drop zone"
       aria-busy={media.isLoading} data-dragging={dragging}
       onDrop={onBackToTool ? event => event.preventDefault() : media.handleDrop} onDragOver={event => event.preventDefault()}
       name={metadata ? fileName(media.inputPath) : media.isLoading ? "Loading video…" : "No video loaded"}
@@ -28,7 +28,7 @@ export function VideoSourceBar({ media, canOpenProject, onOpenProject, onBackToT
         {onBackToTool ? <SecondaryButton type="button" onClick={onBackToTool}>Back to tool</SecondaryButton> : (
           <SecondaryButton type="button" disabled={media.isLoading} onClick={() => void media.chooseInputVideo()}>
             {metadata ? <FolderOpen aria-hidden="true" /> : <Upload aria-hidden="true" />}
-            {metadata ? "Replace file" : "Browse video"}
+            {metadata ? "Replace file" : "Choose video"}
           </SecondaryButton>)}
       </>} />
   );

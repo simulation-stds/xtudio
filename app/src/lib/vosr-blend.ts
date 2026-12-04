@@ -22,15 +22,15 @@ export async function loadVosrBlendSource(originalSrc: string, resultSrc: string
   return original && matchesVosrDimensions(original, result) ? originalSrc : "";
 }
 
-export async function loadSkinBlendImages(vosrSrc: string, skinSrc: string) {
-  const [vosr, skin] = await Promise.all([
-    loadBlendImage(vosrSrc, "VOSR result"),
+export async function loadSkinBlendImages(baseSrc: string, skinSrc: string) {
+  const [base, skin] = await Promise.all([
+    loadBlendImage(baseSrc, "base"),
     loadBlendImage(skinSrc, "Skin Enhance result"),
   ]);
-  if (vosr.naturalWidth !== skin.naturalWidth || vosr.naturalHeight !== skin.naturalHeight) {
-    throw new Error("Choose a Skin Enhance result with the same dimensions as the saved VOSR image.");
+  if (base.naturalWidth !== skin.naturalWidth || base.naturalHeight !== skin.naturalHeight) {
+    throw new Error("Choose a Skin Enhance result with the same dimensions as the base image.");
   }
-  return [vosr, skin] as const;
+  return [base, skin] as const;
 }
 
 export async function encodeVosrBlend(originalSrc: string, resultSrc: string, strength: number) {
@@ -44,8 +44,8 @@ export async function encodeVosrBlend(originalSrc: string, resultSrc: string, st
   return encodeBlend(original, result, strength / 100);
 }
 
-export async function encodeSkinBlend(vosrSrc: string, skinSrc: string, strength: number) {
-  const [vosr, skin] = await loadSkinBlendImages(vosrSrc, skinSrc);
+export async function encodeSkinBlend(baseSrc: string, skinSrc: string, strength: number) {
+  const [base, skin] = await loadSkinBlendImages(baseSrc, skinSrc);
   const canvas = document.createElement("canvas");
   const strip = document.createElement("canvas");
   canvas.width = strip.width = skin.naturalWidth;
@@ -57,15 +57,15 @@ export async function encodeSkinBlend(vosrSrc: string, skinSrc: string, strength
   const opacity = strength / 100;
   const width = canvas.width;
   try {
-    context.drawImage(vosr, 0, 0);
+    context.drawImage(base, 0, 0);
     for (let y = 0; y < canvas.height; y += strip.height) {
       const rows = Math.min(strip.height, canvas.height - y);
-      const base = context.getImageData(0, y, width, rows);
+      const basePixels = context.getImageData(0, y, width, rows);
       stripContext.clearRect(0, 0, width, rows);
       stripContext.drawImage(skin, 0, y, width, rows, 0, 0, width, rows);
       const detail = stripContext.getImageData(0, 0, width, rows).data;
-      mixSkinPixels(base.data, detail, opacity);
-      context.putImageData(base, 0, y);
+      mixSkinPixels(basePixels.data, detail, opacity);
+      context.putImageData(basePixels, 0, y);
     }
     return await pngDataUrl(canvas);
   } finally {

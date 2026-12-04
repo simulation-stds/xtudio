@@ -1,3 +1,4 @@
+import type { JobTracker, RunningJob } from "@/hooks/use-running-jobs";
 import { useEffect } from "react";
 import type { useAppSettings } from "@/hooks/use-app-settings";
 import type { useToolState } from "@/hooks/use-tool-state";
@@ -15,6 +16,9 @@ import { defaultModelDevice } from "@/lib/model-devices";
 type UseVideoWorkspaceControllerArgs = {
   appendLog: (message: string) => void;
   resetJobProgress: () => void;
+  jobs: JobTracker;
+  activeJobs: RunningJob[];
+  visible: boolean;
   appSettingsState: ReturnType<typeof useAppSettings>;
   toolState: ReturnType<typeof useToolState>;
 };
@@ -22,12 +26,15 @@ type UseVideoWorkspaceControllerArgs = {
 export function useVideoWorkspaceController({
   appendLog,
   resetJobProgress,
+  jobs,
+  activeJobs,
+  visible,
   appSettingsState,
   toolState,
 }: UseVideoWorkspaceControllerArgs) {
   const videoInteraction = useVideoInteractionState();
   const { models, rifeModels } = toolState;
-  const { appSettings } = appSettingsState;
+  const { savedAppSettings: appSettings } = appSettingsState;
   const videoMedia = useVideoMedia({
     videoRef: videoInteraction.videoRef,
     previewCanPlayLoggedRef: videoInteraction.previewCanPlayLoggedRef,
@@ -44,9 +51,7 @@ export function useVideoWorkspaceController({
     rifeModels,
   });
   const filePickers = useFilePickers({
-    appSettings,
     setAppSettings: appSettingsState.setAppSettings,
-    saveSettings: appSettingsState.saveSettings,
     appendLog,
   });
 
@@ -79,7 +84,6 @@ export function useVideoWorkspaceController({
     loopPlayback: videoInteraction.loopPlayback,
     trimStart: videoInteraction.trimStart,
     trimEnd: videoInteraction.trimEnd,
-    currentTime: videoMedia.currentTime,
     previewStart: videoMedia.previewStart,
     previewEnd: videoMedia.previewEnd,
     timelineTimeFromClientX: videoTimeline.timelineTimeFromClientX,
@@ -105,7 +109,9 @@ export function useVideoWorkspaceController({
     wan22ReferencePath: filePickers.wan22ReferencePath,
     onVideoOutput: videoMedia.loadVideo,
     appendLog,
-    resetJobProgress,
+    jobs,
+    activeJobs,
+    visible,
   });
   const modelCompare = useModelCompare({
     metadata: videoMedia.metadata,
@@ -116,9 +122,10 @@ export function useVideoWorkspaceController({
     tileSize: videoForm.tileSize,
     threads: videoForm.threads,
     appendLog,
+    jobs,
+    activeJobs,
   });
   const derivedState = useDerivedUiState({
-    appSettings,
     selectedModel: videoForm.selectedModel,
     selectedFrames: videoMetrics.selectedFrames,
     rifeMultiplier: videoForm.rifeMultiplier,

@@ -1,3 +1,5 @@
+import type { JobTracker } from "@/hooks/use-running-jobs";
+import { fileName } from "@/lib/media-utils";
 import { useVideoEffects } from "./use-video-effects";
 import { useSubtitleFonts } from "./use-subtitle-fonts";
 import { useCaptionExport } from "./use-caption-export";
@@ -5,7 +7,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { listen } from "@tauri-apps/api/event";
-import { confirm, open, save } from "@tauri-apps/plugin-dialog";
+import { confirm, open } from "@tauri-apps/plugin-dialog";
 import { exportAss, exportSubtitles, validProject, type SubtitleCue, type SubtitleGroupingOptions, type TranscriptProject } from "@/lib/subtitles";
 
 import { regroupSubtitles, canUndoGrouping, undoSubtitleGrouping, type GroupingUndo } from "@/lib/subtitle-grouping";
@@ -13,14 +15,15 @@ import { regroupSubtitles, canUndoGrouping, undoSubtitleGrouping, type GroupingU
 type Status = { installed: boolean; path: string; gpuAvailable: boolean;
   speakerModelReady: boolean; tokenConfigured: boolean; tokenPersistent: boolean; credentialError?: string;
 };
-type Context = { frame?: { width: number; height: number }; enabled: boolean; source: string; duration: number; start: number; end: number; currentTime: number; seek: (time: number) => void; blocked: boolean };
+type Context = { media: "video" | "audio"; outputName: string; frame?: { width: number; height: number }; enabled: boolean; source: string; duration: number; start: number; end: number; currentTime: number; seek: (time: number) => void; blocked: boolean };
 export type Transcription = ReturnType<typeof useTranscription>;
 
-export function useTranscription(context: Context, appendLog: (message: string) => void) {
+export function useTranscription(context: Context, appendLog: (message: string) => void, jobs: JobTracker) {
   const fontLibrary = useSubtitleFonts();
-  const captionExport = useCaptionExport();
+  const captionExport = useCaptionExport(jobs);
+  const jobRef = useRef<string | null>(null);
   const cancelActive = useRef<() => Promise<void>>(async () => {});
-  cancelActive.current = async () => { if (captionExport.isRunning()) await captionExport.cancel(); else await invoke("cancel_transcription"); };
+  cancelActive.current = async () => { if (captionExport.isRunning()) await captionExport.cancel(); else if (jobRef.current) await jobs.cancel(jobRef.current); else await invoke("cancel_transcription"); };
   const [device, setDevice] = useState("cpu");
   const [model, setModel] = useState("small");
   const [language, setLanguage] = useState("auto");
@@ -70,11 +73,13 @@ export function useTranscription(context: Context, appendLog: (message: string) 
   useEffect(() => { if (context.enabled || project) { setStatus(undefined); void refresh(); } }, [refresh, context.enabled, !!project]);
   useEffect(() => {
     if (!isTauri()) return;
-    const unlisten = listen<{ message: string }>("transcription-progress", ({ payload }) => {
+    const unlisten = listen<{ jobId?: string | null; message: string }>("transcription-progress", ({ payload }) => {
+      if (payload.jobId && payload.jobId !== jobRef.current) return;
+      if (payload.jobId) jobs.update(payload.jobId, null, payload.message);
       setStep(payload.message); appendLog(`WhisperX: ${payload.message}`);
     });
     return () => { void unlisten.then(f => f()).catch(() => {}); };
-  }, [appendLog]);
+  }, [appendLog, jobs]);
   useEffect(() => {
     const source = context.source;
     if (!source || latest.current[source] || !isTauri()) return;
@@ -182,7 +187,16 @@ export function useTranscription(context: Context, appendLog: (message: string) 
     await operation(async () => {
       setStep("Preparing speaker detection");
       await saveAll();
-      const result = await invoke<unknown>("detect_transcript_speakers", { device, project, speakerCount: count });
+      const id = jobs.begin({ category: context.media, action: "detect-speakers", source, label: "Detect speakers", sourceLabel: fileName(source) });
+      if (!id) return;
+      jobRef.current = id;
+      let result: unknown;
+      try {
+        result = await invoke<unknown>("detect_transcript_speakers", { jobId: id, device, project, speakerCount: count });
+      } finally {
+        jobRef.current = null;
+        jobs.finish(id);
+      }
       if (!validProject(result) || result.source !== source) throw new Error("Speaker detection returned an invalid project.");
       saved.current[source] = result;
       setDocuments(previous => ({ ...previous, [source]: result }));
@@ -200,7 +214,16 @@ export function useTranscription(context: Context, appendLog: (message: string) 
     await operation(async () => {
       setStep("Preparing audio");
       await saveAll();
-      const result = await invoke<unknown>("run_transcription", { options: { source, start, end, model, device, language } });
+      const id = jobs.begin({ category: context.media, action: "transcribe", source, label: "Create captions", sourceLabel: fileName(source) });
+      if (!id) return;
+      jobRef.current = id;
+      let result: unknown;
+      try {
+        result = await invoke<unknown>("run_transcription", { jobId: id, options: { source, start, end, model, device, language } });
+      } finally {
+        jobRef.current = null;
+        jobs.finish(id);
+      }
       if (!validProject(result) || result.source !== source) throw new Error("The transcription returned an invalid project.");
       saved.current[source] = result;
       setDocuments(prev => ({ ...prev, [source]: result }));
@@ -231,11 +254,17 @@ export function useTranscription(context: Context, appendLog: (message: string) 
     if (!project) return;
     if (isGroupingPreview) { setError("Apply or cancel the grouping preview before exporting."); return; }
     try {
-      const name = context.source.split(/[\\/]/).pop()?.replace(/\.[^.]+$/, "") || "subtitles";
-      const path = await save({ defaultPath: `${name}.${format === "json" ? "subtitles.json" : format}`, filters: [{ name: format.toUpperCase(), extensions: [format] }] });
-      if (!path) return;
-      await invoke("export_transcript", { path, text: format === "json" ? JSON.stringify(project, null, 2) : format === "ass" ? exportAss(project, shiftToZero, includeSpeakers, context.frame) : exportSubtitles(project, format, shiftToZero, includeSpeakers) });
-      setStep(`Saved ${format.toUpperCase()} file`); setError("");
+      const name = context.outputName.trim().replace(/\.(mp4|srt|vtt|ass|txt|json)$/i, "") || context.source.split(/[\\/]/).pop()?.replace(/\.[^.]+$/, "") || "subtitles";
+      const outputName = `${name}.${format === "json" ? "subtitles.json" : format}`;
+      const path = await invoke<string>("export_transcript", {
+        path: outputName,
+        media: context.frame ? "video" : "audio",
+        text: format === "json" ? JSON.stringify(project, null, 2)
+          : format === "ass" ? exportAss(project, shiftToZero, includeSpeakers, context.frame)
+          : exportSubtitles(project, format, shiftToZero, includeSpeakers),
+      });
+      setStep(`Saved ${path.split(/[\\/]/).pop()}`); setError("");
+      appendLog(`Saved subtitles: ${path}`);
       return path;
     } catch (e) { setError(String(e)); }
   }
@@ -247,15 +276,13 @@ export function useTranscription(context: Context, appendLog: (message: string) 
     if (end <= start) { setError("Choose a nonempty video range."); return; }
     try {
       const name = context.source.split(/[\\/]/).pop()?.replace(/\.[^.]+$/, "") || "video";
-      const path = await save({ defaultPath: `${name}-${videoEffects.settings.enabled ? "effects" : "captioned"}.mp4`, filters: [{ name: "Captioned video", extensions: ["mp4"] }] });
-      if (!path) return;
+      const outputName = `${context.outputName.trim().replace(/\.mp4$/i, "") || name}.mp4`;
       const sidecar = sidecarFormat && project ? { extension: sidecarFormat, text: sidecarFormat === "ass" ? exportAss(project, false, includeSpeakers, context.frame) : exportSubtitles(project, sidecarFormat, false, includeSpeakers) } : undefined;
-      if (sidecar && !await confirm(`Save the video and a matching .${sidecar.extension} subtitle file? An existing subtitle file with the same name will be replaced.`, { title: "Export video and subtitles" })) return;
       let savedPath: string | undefined;
       await operation(async () => {
-        await captionExport.run(renderProject, context.frame!, context.duration, path, fontLibrary.ensureFont, sidecar, {effects:videoEffects.settings,start,end});
-        setStep("MP4 saved"); appendLog(`Saved MP4: ${path}`);
-        savedPath = path;
+        savedPath = await captionExport.run(renderProject, context.frame!, context.duration, outputName, fontLibrary.ensureFont,
+          sidecar, { effects: videoEffects.settings, start, end, tool: videoEffects.settings.enabled ? "effects" : "captions" });
+        setStep("MP4 saved"); appendLog(`Saved MP4: ${savedPath}`);
       }, true);
       return savedPath;
     } catch (failure) { setError(String(failure)); }
@@ -291,7 +318,7 @@ export function useTranscription(context: Context, appendLog: (message: string) 
     if (!await confirm(models ? "Remove this runtime and all shared transcription model downloads? Saved subtitle projects will be kept." : "Remove this transcription runtime? Model downloads and saved projects will be kept.", { title: "Remove transcription tools", kind: "warning" })) return;
     await operation(async () => { await invoke("remove_transcription", { device, models }); setStep("Transcription tools removed"); });
   }
-  return { ...context, videoEffects, fontLibrary, captionExport, exportVideo, device, setDevice, model, setModel, language, setLanguage, setupLanguage, setSetupLanguage,
+  return { ...context, refresh, videoEffects, fontLibrary, captionExport, exportVideo, device, setDevice, model, setModel, language, setLanguage, setupLanguage, setSetupLanguage,
     speakerCount, setSpeakerCount, saveHuggingFaceToken, clearHuggingFaceToken, setupSpeakers, removeSpeakers, detectSpeakers,
     displayProject, isGroupingPreview, groupingPreview: preview, previewGrouping, applyGrouping,
     cancelGroupingPreview: () => setGroupingPreview(undefined), undoGrouping, canUndoGrouping: canUndo,

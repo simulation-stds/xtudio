@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState, type PointerEvent, type ReactNode } from "react";
 import { AudioTimeRuler } from "@/components/previews/audio-time-ruler";
-import { SecondaryButton } from "@/components/app-controls";
 import { AudioTransport } from "@/components/previews/audio-transport";
 import { Switch } from "@/components/ui/switch";
 import type { AudioModelOutput } from "@/hooks/use-audio-tools";
@@ -62,9 +61,8 @@ function start(playback: StemPlayback, offset: number, rate: number) {
   }
 }
 
-export function AudioStemTracks({ outputs, onCleanDialogue, speed, onSpeedChange, renderSettings }: {
+export function AudioStemTracks({ outputs, speed, onSpeedChange, renderSettings }: {
   outputs: AudioModelOutput[];
-  onCleanDialogue: (path: string) => Promise<void>;
   speed: number;
   onSpeedChange: (speed: number) => void;
   renderSettings: (onChange: (speed: number) => void) => ReactNode;
@@ -239,11 +237,6 @@ export function AudioStemTracks({ outputs, onCleanDialogue, speed, onSpeedChange
                 <div className="audio-stem-actions" onPointerDown={(event) => event.stopPropagation()}>
                   <Switch aria-label={`Enable ${output.label}`} disabled={!stem}
                     checked={!mutedStems.includes(output.path)} onCheckedChange={(on) => stem && toggleStem(stem, on)} />
-                  {output.label === "Dialogue" && (
-                    <SecondaryButton className="audio-clean-dialogue" type="button" onClick={() => void onCleanDialogue(output.path)}>
-                      Clean Dialogue
-                    </SecondaryButton>
-                  )}
                 </div>
               </header>
             </article>

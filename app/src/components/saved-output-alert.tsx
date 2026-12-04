@@ -9,20 +9,27 @@ export function SavedOutputAlert({ path, title = "Export saved", description = "
   title?: string;
   description?: string;
 }) {
-  const [revealFailed, setRevealFailed] = useState(false);
-
   return (
     <SidebarAlert severity="success" title={title} detail={fileName(path)}
-      actions={<Button type="button" onClick={async () => {
+      actions={<ShowInFolder path={path} />}>
+      <p>{description}</p>
+    </SidebarAlert>
+  );
+}
+
+export function ShowInFolder({ path }: { path: string }) {
+  const [revealFailed, setRevealFailed] = useState(false);
+  return (
+    <>
+      <Button type="button" onClick={async () => {
         setRevealFailed(false);
         try {
           await revealItemInDir(path);
         } catch {
           setRevealFailed(true);
         }
-      }}>Show in folder</Button>}>
-      <p>{description}</p>
+      }}>Show in folder</Button>
       {revealFailed && <p role="alert">Could not open the output folder.</p>}
-    </SidebarAlert>
+    </>
   );
 }

@@ -95,18 +95,7 @@ pub(crate) async fn fontsource_catalog(
         if !refresh {
             if let Ok(bytes) = fs::read(&path) {
                 if let Ok(value) = serde_json::from_slice::<Value>(&bytes) {
-                    if value["family"].as_str().is_some_and(safe_family)
-                        && value["weight"]
-                            .as_str()
-                            .and_then(|w| w.parse::<u16>().ok())
-                            .is_some()
-                        && value["encoded"].as_str().is_some_and(|encoded| {
-                            encoded.len() < 16_000_000
-                                && STANDARD
-                                    .decode(encoded)
-                                    .is_ok_and(|bytes| bytes.starts_with(b"wOF2"))
-                        })
-                    {
+                    if value.is_array() {
                         return Ok(value);
                     }
                 }
@@ -160,7 +149,7 @@ fn install_into(directory: PathBuf, id: String) -> Result<LocalFont, String> {
         license,
         "OFL-1.1" | "Apache-2.0" | "MIT" | "Ubuntu-font-1.0"
     ) {
-        return Err(format!("This font's licence ({license}) needs review before distribution. Import it manually if appropriate."));
+        return Err(format!("This font's licence ({license}) needs review before distribution. Xtudio cannot install it automatically."));
     }
     let version = info["npmVersion"].as_str().ok_or("Missing font version")?;
     if !version
@@ -246,18 +235,13 @@ fn install_into(directory: PathBuf, id: String) -> Result<LocalFont, String> {
 pub(crate) async fn import_subtitle_font(
     app: tauri::AppHandle,
     path: String,
-    family: String,
 ) -> Result<LocalFont, String> {
-    tauri::async_runtime::spawn_blocking(move || import_font(&app, path, family))
+    tauri::async_runtime::spawn_blocking(move || import_font(root(&app)?, PathBuf::from(path)))
         .await
         .map_err(|e| e.to_string())?
 }
-fn import_font(app: &tauri::AppHandle, path: String, family: String) -> Result<LocalFont, String> {
+fn import_font(root: PathBuf, path: PathBuf) -> Result<LocalFont, String> {
     let _guard = LOCK.lock().map_err(|e| e.to_string())?;
-    if !safe_family(&family) {
-        return Err("Enter a font family name without punctuation or control characters.".into());
-    }
-    let path = PathBuf::from(path);
     let ext = path
         .extension()
         .and_then(|s| s.to_str())
@@ -266,10 +250,12 @@ fn import_font(app: &tauri::AppHandle, path: String, family: String) -> Result<L
     if !matches!(ext.as_str(), "ttf" | "otf") {
         return Err("Choose a TTF or OTF font.".into());
     }
-    if fs::metadata(&path).map_err(|e| e.to_string())?.len() > 20_000_000 {
+    let mut bytes = Vec::new();
+    fs::File::open(&path).map_err(|e| e.to_string())?
+        .take(20_000_001).read_to_end(&mut bytes).map_err(|e| e.to_string())?;
+    if bytes.len() > 20_000_000 {
         return Err("Font must be smaller than 20 MB.".into());
     }
-    let bytes = fs::read(path).map_err(|e| e.to_string())?;
     if !(bytes.starts_with(&[0, 1, 0, 0])
         || bytes.starts_with(b"OTTO")
         || bytes.starts_with(b"true"))
@@ -278,32 +264,52 @@ fn import_font(app: &tauri::AppHandle, path: String, family: String) -> Result<L
     }
     use sha2::{Digest, Sha256};
     let id = format!("local-{:x}", Sha256::digest(&bytes));
-    let directory = root(&app)?.join(&id);
+    let directory = root.join(&id);
     if directory.exists() {
-        return Err("This font is already imported.".into());
+        let mut font = read_manifest(&root, &id)?;
+        enable_system(&root, &mut font)?;
+        return Ok(font);
     }
-    fs::create_dir_all(&directory).map_err(|e| e.to_string())?;
+    let face = ttf_parser::Face::parse(&bytes, 0).map_err(|_| "Invalid font file.")?;
+    let (family, weight) = (font_family(&face)?, face.weight().to_number());
+    let staging = tempfile::Builder::new().prefix("import-").tempdir_in(&root)
+        .map_err(|e| e.to_string())?;
     let file = format!("font.{ext}");
-    fs::write(directory.join(&file), bytes).map_err(|e| e.to_string())?;
+    fs::write(staging.path().join(&file), bytes).map_err(|e| e.to_string())?;
     let mut font = LocalFont {
         id,
         family,
         license: "User supplied".into(),
         files: vec![FontFile {
             file,
-            weight: 400,
+            weight,
             unicode_range: None,
         }],
         desktop_files: Vec::new(),
         system_installed: false,
     };
     fs::write(
-        directory.join("font.json"),
+        staging.path().join("font.json"),
         serde_json::to_vec(&font).map_err(|e| e.to_string())?,
     )
     .map_err(|e| e.to_string())?;
-    enable_system(directory.parent().ok_or("Missing font storage")?, &mut font)?;
+    fs::rename(staging.path(), &directory).map_err(|e| e.to_string())?;
+    enable_system(&root, &mut font)?;
     Ok(font)
+}
+
+fn font_family(face: &ttf_parser::Face<'_>) -> Result<String, String> {
+    use ttf_parser::name_id::{FAMILY, TYPOGRAPHIC_FAMILY};
+    face.names().into_iter()
+        .filter(|name| matches!(name.name_id, TYPOGRAPHIC_FAMILY | FAMILY))
+        .filter_map(|name| {
+            let family = name.to_string()?.trim().to_owned();
+            let rank = (name.name_id != TYPOGRAPHIC_FAMILY, name.language_id != 0x0409);
+            safe_family(&family).then_some((rank, family))
+        })
+        .min_by_key(|(rank, _)| *rank)
+        .map(|(_, family)| family)
+        .ok_or_else(|| "Could not read the font family from this file.".into())
 }
 #[tauri::command]
 pub(crate) fn read_subtitle_font(
@@ -407,18 +413,23 @@ pub(crate) async fn install_subtitle_font_system(
             return Err("Invalid font identifier".into());
         }
         let root = root(&app)?;
-        let mut font: LocalFont = serde_json::from_slice(
-            &fs::read(root.join(&id).join("font.json")).map_err(|e| e.to_string())?,
-        )
-        .map_err(|e| e.to_string())?;
-        if font.id != id {
-            return Err("Invalid saved font identifier".into());
-        }
+        let mut font = read_manifest(&root, &id)?;
         enable_system(&root, &mut font)?;
         Ok(font)
     })
     .await
     .map_err(|e| e.to_string())?
+}
+
+fn read_manifest(root: &std::path::Path, id: &str) -> Result<LocalFont, String> {
+    let font: LocalFont = serde_json::from_slice(
+        &fs::read(root.join(id).join("font.json")).map_err(|e| e.to_string())?,
+    )
+    .map_err(|e| e.to_string())?;
+    if font.id != id {
+        return Err("Invalid saved font identifier".into());
+    }
+    Ok(font)
 }
 
 #[tauri::command]

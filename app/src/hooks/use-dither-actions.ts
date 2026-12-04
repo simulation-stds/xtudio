@@ -1,3 +1,4 @@
+import type { JobTracker } from "@/hooks/use-running-jobs";
 import { type Dispatch, type RefObject, type SetStateAction } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { aspectRatios, type DitherSettings } from "@/lib/app-options";
@@ -17,6 +18,8 @@ type UseDitherActionsArgs = {
   isAnimatedGif: boolean;
   imageDimensions: ImageDimensions | null;
   imageName: string;
+  imagePath: string;
+  jobs: JobTracker;
   outputName: string;
   isDitherReady: boolean;
   appendLog: (message: string) => void;
@@ -33,6 +36,8 @@ export function useDitherActions({
   isAnimatedGif,
   imageDimensions,
   imageName,
+  imagePath,
+  jobs,
   outputName,
   isDitherReady,
   appendLog,
@@ -82,7 +87,11 @@ export function useDitherActions({
   function downloadDitherPng() {
     if (isAnimatedGif) {
       if (!isDitherReady || ditherGifFrames.length === 0) return;
+      const jobId = jobs.begin({ category: "image", action: "dither", source: imagePath,
+        sourceLabel: imageName, label: "Save dithered GIF" });
+      if (!jobId) return;
       invoke<JobResult>("save_gif_frames_to_downloads", {
+        jobId,
         outputName: imageOutputName(outputName, imageName, "dither", "gif"),
         frames: ditherGifFrames,
       })
@@ -94,13 +103,14 @@ export function useDitherActions({
           const message = `GIF save failed: ${String(error)}`;
           setDitherStatus(message);
           appendLog(message);
-        });
+        }).finally(() => jobs.finish(jobId));
       return;
     }
 
     const canvas = ditherCanvasRef.current;
     if (!canvas || !isDitherReady) return;
     invoke<JobResult>("save_data_url_to_downloads", {
+      tool: "dither",
       outputName: imageOutputName(outputName, imageName, "dither", "png"),
       dataUrl: canvas.toDataURL("image/png"),
     })

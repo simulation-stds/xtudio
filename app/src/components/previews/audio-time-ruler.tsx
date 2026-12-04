@@ -13,6 +13,7 @@ export function AudioTimeRuler({ start, end, hoverTime, currentTime, onSeek, onP
 }) {
   const span = end - start;
   const clampedTime = Math.min(end, Math.max(start, currentTime));
+  const currentPercent = span > 0 ? 100 * (clampedTime - start) / span : 0;
   const hoverPercent = hoverTime === null || span <= 0
     ? null
     : 100 * Math.max(0, Math.min(1, (hoverTime - start) / span));
@@ -37,6 +38,12 @@ export function AudioTimeRuler({ start, end, hoverTime, currentTime, onSeek, onP
       {[0, 1, 2, 3, 4].map((tick) => (
         <span key={tick}>{formatTimecode(start + span * tick / 4)}</span>
       ))}
+      {span > 0 && (
+        <div className="audio-ruler-current" aria-hidden="true"
+          style={{ "--current-position": `${currentPercent}%` } as CSSProperties}>
+          {formatTimecode(clampedTime)}
+        </div>
+      )}
       {hoverPercent !== null && (
         <div className="timeline-hover" style={{ "--hover-position": `${hoverPercent}%` } as CSSProperties}>
           {formatTimecode(hoverTime ?? 0)}

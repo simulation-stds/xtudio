@@ -18,11 +18,10 @@ export function actionTools(category: string, action: string, hasVideo: boolean,
   return [];
 }
 
-export function settingsTools(tab: string, subtab: string): ToolKey[] {
+export function settingsTools(tab: string, subtab: string, isWindows = false): ToolKey[] {
   if (tab === "general") return subtab === "devices" ? ["devices"] : [];
   if (tab === "must") {
-    if (subtab === "environments") return ["git", "conda", "windowsDeveloperMode"];
-    if (subtab === "gpu") return ["devices", "cudnn", "facefusion"];
+    if (subtab === "runtimes") return isWindows ? ["git", "conda", "windowsDeveloperMode"] : ["git", "conda"];
     return ["ffmpeg", "ffprobe", "imagemagick"];
   }
   if (tab === "video") return subtab === "generative" ? ["facefusion", "wan21", "wan22"] : ["realesrgan", "rife"];

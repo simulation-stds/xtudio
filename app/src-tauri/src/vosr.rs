@@ -1,7 +1,7 @@
 //! One shared, isolated VOSR installation per app user, independent of checkout.
 use crate::{
     download_with_progress, emit_progress_detail, extract_archive, output_dir_for,
-    output_image_name, unique_output_path, JobResult, OutputKind,
+    output_image_name, JobResult, OutputKind,
 };
 use base64::{engine::general_purpose, Engine as _};
 use serde::{Deserialize, Serialize};
@@ -289,8 +289,8 @@ fn run_worker(
     stage: &str,
     log: &mut String,
 ) -> Result<(), String> {
-    if CANCEL.load(Ordering::SeqCst) {
-        return Err("VOSR cancelled.".into());
+    if crate::jobs::cancelled(&CANCEL) {
+        return Err(format!("{model} cancelled."));
     }
     command
         .stdin(Stdio::null())
@@ -335,7 +335,7 @@ fn run_worker(
             log.push_str(&line);
             log.push('\n');
         }
-        if CANCEL.load(Ordering::SeqCst) {
+        if crate::jobs::cancelled(&CANCEL) {
             #[cfg(unix)]
             {
                 let _ = Command::new("kill")
@@ -359,7 +359,7 @@ fn run_worker(
                 Some(0.0),
                 Some("Cancelled"),
             );
-            break Err("VOSR cancelled.".to_string());
+            break Err(format!("{model} cancelled."));
         }
         match child.try_wait() {
             Ok(Some(status)) => {
@@ -506,7 +506,7 @@ pub(crate) async fn install_vosr(app: tauri::AppHandle) -> Result<Status, String
             target.to_owned()
         };
         let _guard = lock(&root)?;
-        CANCEL.store(false, Ordering::SeqCst);
+        crate::jobs::reset_legacy(&CANCEL);
         let runtime = runtime(&root);
         fs::create_dir_all(&runtime).map_err(|e| e.to_string())?;
         let _ = fs::remove_file(runtime.join("ready"));
@@ -553,7 +553,7 @@ pub(crate) async fn install_vosr(app: tauri::AppHandle) -> Result<Status, String
                 "https://download.pytorch.org/whl/cu128", XFORMERS]);
         configure(&mut acceleration, &root);
         if let Err(error) = run(&app, &mut acceleration, "Installing optional xFormers", &mut log) {
-            if CANCEL.load(Ordering::SeqCst) { return Err(error); }
+            if crate::jobs::cancelled(&CANCEL) { return Err(error); }
             emit_progress_detail(&app, "VOSR 2.0", "xFormers could not be installed. PyTorch remains available.".into(), None, Some("PyTorch fallback"));
         }
         let mut dependencies = Command::new(&uv);
@@ -645,26 +645,22 @@ fn validate(options: &Options) -> Result<(), String> {
 pub(crate) async fn run_vosr_image_job(
     app: tauri::AppHandle,
     options: Options,
+    job_id: Option<String>,
 ) -> Result<JobResult, String> {
-    tauri::async_runtime::spawn_blocking(move || {
+    crate::jobs::spawn(job_id, move || {
         validate(&options)?;
         let root = root(&app)?;
         let _guard = lock(&root)?;
         if !ready(&root) {
             return Err("Install VOSR 2.0 in Settings → Image → Editing first.".into());
         }
-        CANCEL.store(false, Ordering::SeqCst);
-        let output = output_dir_for(OutputKind::Image)?;
+        crate::jobs::reset_legacy(&CANCEL);
+        let output = output_dir_for(OutputKind::Image, "upscale")?;
         let path = output.join(output_image_name(
             &options.output_name,
             Path::new(&options.input_path),
             "vosr2",
         ));
-        if path.exists() {
-            return Err(
-                "An output with that name already exists. Choose another output name.".into(),
-            );
-        }
         // Stage on the destination filesystem; failed/cancelled jobs never publish an image.
         let staging = tempfile::Builder::new()
             .prefix(".vosr-")
@@ -705,10 +701,10 @@ pub(crate) async fn run_vosr_image_job(
         );
         let mut log = String::new();
         run(&app, &mut command, "Upscaling image", &mut log)?;
-        if CANCEL.load(Ordering::SeqCst) {
+        if crate::jobs::cancelled(&CANCEL) {
             return Err("VOSR cancelled.".into());
         }
-        publish_image(&app, &output, &staged, &path, "VOSR")?;
+        let path = publish_image(&app, &staged, path, "VOSR")?;
         emit_progress_detail(
             &app,
             "VOSR 2.0",
@@ -722,32 +718,19 @@ pub(crate) async fn run_vosr_image_job(
         })
     })
     .await
-    .map_err(|e| e.to_string())?
 }
 
 fn publish_image(
     app: &tauri::AppHandle,
-    output: &Path,
     staged: &Path,
-    path: &Path,
+    path: PathBuf,
     model: &str,
-) -> Result<(), String> {
-    if !staged.is_file() {
-        return Err(format!("{model} did not create an output image."));
+) -> Result<PathBuf, String> {
+    let path = crate::exports::copy(staged, path)?;
+    if let Err(error) = app.asset_protocol_scope().allow_file(&path) {
+        crate::emit_progress(app, model, format!("Saved {}, but could not enable its preview: {error}", path.display()));
     }
-    let mut published = tempfile::NamedTempFile::new_in(output).map_err(|e| e.to_string())?;
-    std::io::copy(
-        &mut fs::File::open(staged).map_err(|e| e.to_string())?,
-        &mut published,
-    )
-    .map_err(|e| e.to_string())?;
-    published
-        .persist_noclobber(path)
-        .map_err(|e| format!("Could not save {model} output: {e}"))?;
-    // Expose only the completed image, including in user-selected output folders.
-    app.asset_protocol_scope().allow_file(path).map_err(|e| {
-        format!("{model} saved {}, but could not enable its preview: {e}", path.display())
-    })
+    Ok(path)
 }
 
 type SkinCrop = [f64; 4];
@@ -779,90 +762,120 @@ pub(crate) struct SkinMask {
     bounds: SkinCrop,
 }
 
-fn skin_mask_python(
-    app: &tauri::AppHandle,
-    root: &Path,
-    log: &mut String,
-) -> Result<PathBuf, String> {
-    #[cfg(target_os = "linux")]
-    let setup = crate::linux_runtimes::profile_data("vosr-skin", &fingerprint())?;
-    #[cfg(not(target_os = "linux"))]
-    let setup = root.join("runtimes/stars-speck-v1");
-    #[cfg(target_os = "linux")]
-    if environment_python(&root.join("runtimes/stars-speck-v1/env")).is_file()
-        && fs::read_to_string(root.join("runtimes/stars-speck-v1/ready"))
-            .is_ok_and(|contents| contents == SKIN_MASK_REQUIREMENTS)
-    {
-        return Ok(environment_python(&root.join("runtimes/stars-speck-v1/env")));
-    }
-    let environment = setup.join("env");
-    let interpreter = environment_python(&environment);
-    let ready = setup.join("ready");
-    if interpreter.is_file()
-        && fs::read_to_string(&ready).is_ok_and(|contents| contents == SKIN_MASK_REQUIREMENTS)
-    {
-        return Ok(interpreter);
+const SKIN_ENHANCE_REQUIREMENTS: &str =
+    "numpy==1.26.4\npillow==12.1.1\nopencv-python-headless==4.10.0.84\ntorch==2.8.0+cpu\n";
+
+#[derive(Clone, Copy)]
+enum SkinRuntime {
+    Detection,
+    Enhancement,
+}
+
+impl SkinRuntime {
+    fn name(self) -> &'static str {
+        match self {
+            Self::Detection => "skin-detection",
+            Self::Enhancement => "skin-enhance",
+        }
     }
 
-    fs::create_dir_all(&setup).map_err(|e| e.to_string())?;
-    let uv = installer(app, root)?;
-    if !interpreter.is_file() {
-        let mut command = Command::new(&uv);
-        configure(&mut command, root);
-        command
-            .args(["venv", "--python"])
-            .arg(python(root))
-            .arg(&environment);
-        run_worker(
-            app,
-            &mut command,
-            "Detect skin",
-            "Creating skin mask environment",
-            log,
-        )?;
+    fn requirements(self) -> &'static str {
+        match self {
+            Self::Detection => SKIN_MASK_REQUIREMENTS,
+            Self::Enhancement => SKIN_ENHANCE_REQUIREMENTS,
+        }
     }
-    let requirements = setup.join("requirements.txt");
-    fs::write(&requirements, SKIN_MASK_REQUIREMENTS).map_err(|e| e.to_string())?;
-    let mut command = Command::new(&uv);
-    configure(&mut command, root);
-    command
-        .args(["pip", "install", "--python"])
-        .arg(&interpreter)
-        .args(["--only-binary", ":all:", "-r"])
-        .arg(requirements);
-    run_worker(
-        app,
-        &mut command,
-        "Detect skin",
-        "Installing the Stars Speck CPU runtime",
-        log,
-    )?;
-    fs::write(ready, SKIN_MASK_REQUIREMENTS).map_err(|e| e.to_string())?;
-    Ok(interpreter)
+
+    fn ready(self, root: &Path) -> bool {
+        environment_python(&root.join("env")).is_file()
+            && fs::read_to_string(root.join("ready"))
+                .is_ok_and(|contents| contents == self.requirements())
+    }
+
+    fn prepare(self, app: &tauri::AppHandle, log: &mut String) -> Result<PathBuf, String> {
+        let local = legacy_root(app)?.with_file_name(self.name()).join("python311-cpu-v1");
+        #[cfg(target_os = "linux")]
+        let managed = crate::linux_runtimes::Runtime::new(
+            self.name(),
+            &format!("python3.11:cpu-v1:{}", self.requirements()),
+        )?;
+        #[cfg(target_os = "linux")]
+        let selected = managed.selected(&local);
+        #[cfg(not(target_os = "linux"))]
+        let selected = local;
+        if self.ready(&selected) {
+            return Ok(selected);
+        }
+
+        #[cfg(target_os = "linux")]
+        let installation = managed.begin()?;
+        #[cfg(target_os = "linux")]
+        let target = installation.path().to_path_buf();
+        #[cfg(not(target_os = "linux"))]
+        let target = selected;
+        let _guard = lock(&target).map_err(|error| error.replace("VOSR", "Skin Enhance"))?;
+        if !self.ready(&target) {
+            let uv = installer(app, &target)?;
+            let environment = target.join("env");
+            let interpreter = environment_python(&environment);
+            if !interpreter.is_file() {
+                let mut command = Command::new(&uv);
+                configure(&mut command, &target);
+                command.args(["venv", "--python", "3.11"]).arg(&environment);
+                run_worker(app, &mut command, "Skin Enhance", "Preparing the local Python environment", log)?;
+            }
+            let requirements = target.join("requirements.txt");
+            fs::write(&requirements, self.requirements()).map_err(|error| error.to_string())?;
+            let mut command = Command::new(&uv);
+            configure(&mut command, &target);
+            command.args(["pip", "install", "--python"]).arg(&interpreter)
+                .args(["--only-binary", ":all:"]);
+            if matches!(self, Self::Enhancement) {
+                command.args(["--extra-index-url", "https://download.pytorch.org/whl/cpu"]);
+            }
+            command.arg("-r").arg(requirements);
+            run_worker(app, &mut command, "Skin Enhance", "Installing local processing dependencies", log)?;
+            let imports = match self {
+                Self::Detection => "import numpy, PIL, onnxruntime",
+                Self::Enhancement => "import numpy, PIL, cv2, torch",
+            };
+            let mut probe = Command::new(&interpreter);
+            configure(&mut probe, &target);
+            probe.arg("-c").arg(imports);
+            run_worker(app, &mut probe, "Skin Enhance", "Checking the local runtime", log)?;
+            crate::jobs::check_cancelled(&CANCEL)?;
+            fs::write(target.join("ready"), self.requirements()).map_err(|error| error.to_string())?;
+        }
+        #[cfg(target_os = "linux")]
+        installation.publish()?;
+        Ok(target)
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn skin_model_folder(runtime: SkinRuntime, _: &Path) -> Result<PathBuf, String> {
+    Ok(crate::linux_runtimes::profile_data(runtime.name(), "pinned-skin-model-v1")?.join("models"))
+}
+
+#[cfg(not(target_os = "linux"))]
+fn skin_model_folder(_: SkinRuntime, root: &Path) -> Result<PathBuf, String> {
+    Ok(root.join("models"))
 }
 
 #[tauri::command]
-pub(crate) async fn detect_vosr_skin_mask(
+pub(crate) async fn detect_skin_mask(
     app: tauri::AppHandle,
     input_path: PathBuf,
     mode: SkinDetectionMode,
     crop: Option<SkinCrop>,
+    job_id: Option<String>,
 ) -> Result<SkinMask, String> {
-    tauri::async_runtime::spawn_blocking(move || {
-        check_vosr_png(&input_path)?;
+    crate::jobs::spawn(job_id, move || {
+        check_skin_source(&input_path)?;
         if crop.is_some_and(|bounds| !valid_skin_crop(bounds)) {
             return Err("Draw a valid skin detection crop.".into());
         }
-        let root = root(&app)?;
-        let _guard = lock(&root)?;
-        let downloader = runtime(&root).join("worker.py");
-        if !python(&root).is_file() || !downloader.is_file() {
-            return Err(
-                "Install VOSR 2.0 in Settings → Image → Editing to set up the image runtime."
-                    .into(),
-            );
-        }
-        CANCEL.store(false, Ordering::SeqCst);
+        crate::jobs::reset_legacy(&CANCEL);
         emit_progress_detail(
             &app,
             "Detect skin",
@@ -871,27 +884,21 @@ pub(crate) async fn detect_vosr_skin_mask(
             Some("Detect skin"),
         );
         let mut log = String::new();
-        let interpreter = skin_mask_python(&app, &root, &mut log)?;
-        #[cfg(target_os = "linux")]
-        let model_dir = {
-            let ready = root.join("models/stars-speck/stars-speck-character-skin-v1-pro-b2-fp32-dynamic.onnx");
-            if ready.is_file() {
-                root.join("models/stars-speck")
-            } else {
-                crate::linux_runtimes::profile_data("vosr-skin", &fingerprint())?.join("models")
-            }
-        };
-        #[cfg(not(target_os = "linux"))]
-        let model_dir = root.join("models/stars-speck");
+        let runtime = SkinRuntime::Detection;
+        let root = runtime.prepare(&app, &mut log)?;
+        let model_dir = skin_model_folder(runtime, &root)?;
+        let _guard = lock(&root).map_err(|error| error.replace("VOSR", "Skin Enhance"))?;
         let staging = tempfile::Builder::new()
             .prefix(".skin-mask-")
             .tempdir()
             .map_err(|e| e.to_string())?;
         let script = staging.path().join("worker.py");
+        let downloader = staging.path().join("download_helpers.py");
+        fs::write(&downloader, RUNNER).map_err(|error| error.to_string())?;
         let mask = staging.path().join("mask.png");
         let bounds_file = staging.path().join("bounds.json");
         fs::write(&script, SKIN_MASK_WORKER).map_err(|e| e.to_string())?;
-        let mut command = Command::new(interpreter);
+        let mut command = Command::new(environment_python(&root.join("env")));
         configure(&mut command, &root);
         command
             .arg(script)
@@ -919,7 +926,7 @@ pub(crate) async fn detect_vosr_skin_mask(
             "Detecting skin on CPU",
             &mut log,
         )?;
-        if CANCEL.load(Ordering::SeqCst) {
+        if crate::jobs::cancelled(&CANCEL) {
             return Err("Skin detection cancelled.".into());
         }
         let bytes =
@@ -942,16 +949,15 @@ pub(crate) async fn detect_vosr_skin_mask(
         })
     })
     .await
-    .map_err(|e| e.to_string())?
 }
 
-fn check_vosr_png(input: &Path) -> Result<(), String> {
-    if !input.is_file()
-        || !input
-            .extension()
-            .is_some_and(|ext| ext.eq_ignore_ascii_case("png"))
-    {
-        return Err("Choose an existing VOSR PNG result.".into());
+fn check_skin_source(input: &Path) -> Result<(), String> {
+    let supported = input.extension().and_then(|ext| ext.to_str()).is_some_and(|ext| {
+        ["png", "jpg", "jpeg", "webp", "bmp", "avif", "apng"]
+            .iter().any(|allowed| ext.eq_ignore_ascii_case(allowed))
+    });
+    if !input.is_file() || !supported {
+        return Err("Choose a still PNG, JPEG, WebP, BMP, or AVIF photo.".into());
     }
     Ok(())
 }
@@ -974,7 +980,7 @@ pub(crate) struct SkinStroke {
 }
 
 #[tauri::command]
-pub(crate) async fn run_vosr_skin_job(
+pub(crate) async fn run_skin_enhance(
     app: tauri::AppHandle,
     input_path: PathBuf,
     device: String,
@@ -982,12 +988,15 @@ pub(crate) async fn run_vosr_skin_job(
     auto_mask: Option<String>,
     mask_bounds: Option<SkinCrop>,
     mask_coverage: Option<u8>,
+    job_id: Option<String>,
+    preview_only: Option<bool>,
+    use_vosr_runtime: Option<bool>,
 ) -> Result<JobResult, String> {
-    tauri::async_runtime::spawn_blocking(move || {
+    crate::jobs::spawn(job_id, move || {
         if !valid_cuda_device(&device) {
             return Err("Choose an NVIDIA GPU or Auto.".into());
         }
-        check_vosr_png(&input_path)?;
+        check_skin_source(&input_path)?;
         let mask_coverage = mask_coverage.unwrap_or(50);
         if !(1..=99).contains(&mask_coverage)
             || mask_bounds.is_some_and(|bounds| !valid_skin_crop(bounds))
@@ -1019,23 +1028,46 @@ pub(crate) async fn run_vosr_skin_job(
         {
             return Err("The skin mask is invalid or too complex.".into());
         }
-        let root = root(&app)?;
-        let _guard = lock(&root)?;
-        let downloader = runtime(&root).join("worker.py");
-        if !python(&root).is_file() || !downloader.is_file() {
-            return Err(
-                "Install VOSR 2.0 in Settings → Image → Editing to set up the image runtime."
-                    .into(),
-            );
-        }
-        CANCEL.store(false, Ordering::SeqCst);
-        let output = output_dir_for(OutputKind::Image)?;
-        let path = unique_output_path(&output, &output_image_name("", &input_path, "skincontrast"));
+        crate::jobs::reset_legacy(&CANCEL);
+        let mut log = String::new();
+        let preview_only = preview_only.unwrap_or(false);
+        emit_progress_detail(
+            &app,
+            "Skin Enhance",
+            "Preparing skin enhancement".into(),
+            Some(5.0),
+            Some("Skin Enhance"),
+        );
+        // Upscale review can reuse its installed Torch environment. The standalone
+        // tool prepares only the CPU runtime and SkinContrast checkpoint.
+        let vosr_root = if use_vosr_runtime.unwrap_or(!preview_only) {
+            root(&app).ok().filter(|root| python(root).is_file() && runtime(root).join("ready").is_file())
+        } else {
+            None
+        };
+        let (root, interpreter, models) = match vosr_root {
+            Some(root) => {
+                let interpreter = python(&root);
+                let models = root.join("models/skincontrast");
+                (root, interpreter, models)
+            }
+            None => {
+                let root = SkinRuntime::Enhancement.prepare(&app, &mut log)?;
+                let interpreter = environment_python(&root.join("env"));
+                let models = skin_model_folder(SkinRuntime::Enhancement, &root)?;
+                (root, interpreter, models)
+            }
+        };
+        let _guard = lock(&root).map_err(|error| error.replace("VOSR", "Skin Enhance"))?;
+        let temporary = PathBuf::from(crate::get_app_settings()?.temp_folder);
+        fs::create_dir_all(&temporary).map_err(|error| error.to_string())?;
         let staging = tempfile::Builder::new()
-            .prefix(".skincontrast-")
-            .tempdir_in(&output)
+            .prefix("skin-enhance-")
+            .tempdir_in(&temporary)
             .map_err(|e| e.to_string())?;
         let script = staging.path().join("worker.py");
+        let downloader = staging.path().join("download_helpers.py");
+        fs::write(&downloader, RUNNER).map_err(|error| error.to_string())?;
         let mask = staging.path().join("strokes.json");
         let staged = staging.path().join("output.png");
         fs::write(&script, SKIN_WORKER).map_err(|e| e.to_string())?;
@@ -1044,18 +1076,18 @@ pub(crate) async fn run_vosr_skin_job(
             serde_json::to_vec(&strokes).map_err(|e| e.to_string())?,
         )
         .map_err(|e| e.to_string())?;
-        let mut command = Command::new(python(&root));
+        let mut command = Command::new(interpreter);
         configure(&mut command, &root);
         command
             .arg(script)
             .arg("--input")
-            .arg(input_path)
+            .arg(&input_path)
             .arg("--output")
             .arg(&staged)
             .arg("--strokes")
             .arg(mask)
             .arg("--weights")
-            .arg(root.join("models/skincontrast"))
+            .arg(models)
             .arg("--downloader")
             .arg(downloader);
         if let Some(bytes) = auto_mask {
@@ -1075,14 +1107,6 @@ pub(crate) async fn run_vosr_skin_job(
         if !device.is_empty() {
             command.env("CUDA_VISIBLE_DEVICES", device);
         }
-        emit_progress_detail(
-            &app,
-            "Skin Enhance",
-            "Preparing skin enhancement".into(),
-            Some(5.0),
-            Some("Skin Enhance"),
-        );
-        let mut log = String::new();
         run_worker(
             &app,
             &mut command,
@@ -1090,10 +1114,22 @@ pub(crate) async fn run_vosr_skin_job(
             "Skin enhancement",
             &mut log,
         )?;
-        if CANCEL.load(Ordering::SeqCst) {
+        if crate::jobs::cancelled(&CANCEL) {
             return Err("Skin enhancement cancelled.".into());
         }
-        publish_image(&app, &output, &staged, &path, "Skin Enhance")?;
+        let path = if preview_only {
+            app.asset_protocol_scope().allow_file(&staged).map_err(|error| error.to_string())?;
+            // Keep only the rendered preview after the command returns.
+            let keep = staging.keep();
+            let kept = keep.join("output.png");
+            for file in ["worker.py", "download_helpers.py", "strokes.json", "detected-mask.png"] {
+                let _ = fs::remove_file(keep.join(file));
+            }
+            kept
+        } else {
+            let output = output_dir_for(OutputKind::Image, "skin-enhance")?;
+            publish_image(&app, &staged, output.join(output_image_name("", &input_path, "skincontrast")), "Skin Enhance")?
+        };
         emit_progress_detail(
             &app,
             "Skin Enhance",
@@ -1107,7 +1143,6 @@ pub(crate) async fn run_vosr_skin_job(
         })
     })
     .await
-    .map_err(|e| e.to_string())?
 }
 
 #[cfg(test)]

@@ -1,5 +1,5 @@
 import type { ReactEventHandler, ReactNode, RefObject } from "react";
-import { Pause, Play, Settings, Volume2, VolumeX } from "lucide-react";
+import { Pause, Play, Settings, Volume2, VolumeX, X } from "lucide-react";
 import { Popover } from "radix-ui";
 import { FieldLabel, SecondaryButton } from "@/components/app-controls";
 
@@ -68,9 +68,9 @@ export function VideoPlayerShell({
         onPause={onPause}
         onEnded={onEnded} />
       {caption}
-      {!videoSrc && (
+      {!videoSrc && (loading || metadata) && (
         <p className="video-preview-empty" role="status">
-          {loading ? "Loading preview…" : metadata ? "Preview unavailable. See Log for details." : "Choose a video to start."}
+          {loading ? "Loading preview…" : "Preview unavailable. See Log for details."}
         </p>
       )}
       <PreviewControls
@@ -97,25 +97,35 @@ export function PreviewControls({
   previewSettings: ReactNode;
 }) {
   return (
-    <div className="video-controls-overlay">
-      <button type="button" disabled={!ready} onClick={onTogglePlayback} aria-label={playing ? "Pause" : "Play"} title={playing ? "Pause" : "Play"}>
-        {playing ? <Pause className="app-icon" /> : <Play className="app-icon" />}
-      </button>
-      <span className="video-timecode">{formatTime(currentTime)} / {formatTime(duration)}</span>
-      <Popover.Root>
-        <Popover.Trigger className="video-control-settings" aria-label="Preview settings" title="Preview settings">
-          <Settings className="app-icon" />
-        </Popover.Trigger>
+    <Popover.Root>
+      <Popover.Anchor asChild>
+        <div className="video-controls-overlay">
+          <button type="button" disabled={!ready} onClick={onTogglePlayback} aria-label={playing ? "Pause" : "Play"} title={playing ? "Pause" : "Play"}>
+            {playing ? <Pause className="app-icon" /> : <Play className="app-icon" />}
+          </button>
+          <span className="video-timecode">{formatTime(currentTime)} / {formatTime(duration)}</span>
+          <button type="button" disabled={!ready} onClick={onToggleMute} aria-label={muted ? "Unmute" : "Mute"} title={muted ? "Unmute" : "Mute"}>
+            {muted ? <VolumeX className="app-icon" /> : <Volume2 className="app-icon" />}
+          </button>
+          {previewSettings && (
+            <Popover.Trigger className="video-control-settings" aria-label="Playback settings" title="Playback settings">
+              <Settings className="app-icon" />
+            </Popover.Trigger>
+          )}
+        </div>
+      </Popover.Anchor>
+      {previewSettings && (
         <Popover.Portal>
-          <Popover.Content className="video-preview-settings" side="top" align="end" sideOffset={8} aria-label="Preview settings">
+          <Popover.Content className="video-preview-settings video-playback-popover" side="top" align="center" sideOffset={8} aria-label="Playback settings">
+            <header className="inspector-popover-heading">
+              <h3>Playback settings</h3>
+              <Popover.Close aria-label="Close playback settings"><X size={16} /></Popover.Close>
+            </header>
             {previewSettings}
           </Popover.Content>
         </Popover.Portal>
-      </Popover.Root>
-      <button type="button" disabled={!ready} onClick={onToggleMute} aria-label={muted ? "Unmute" : "Mute"} title={muted ? "Unmute" : "Mute"}>
-        {muted ? <VolumeX className="app-icon" /> : <Volume2 className="app-icon" />}
-      </button>
-    </div>
+      )}
+    </Popover.Root>
   );
 }
 
@@ -133,16 +143,12 @@ export function PreviewRangeActions({
   const disabled = isLoading || !ready;
   return (
     <>
-      <FieldLabel help="Fit the timeline to the selected range, or restore the full preview.">Range</FieldLabel>
+      {medium === "Audio" && <FieldLabel help="Fit the timeline to the selected range, or restore the full preview.">Range</FieldLabel>}
       <div className="preview-range-actions" role="group" aria-label="Preview range" aria-busy={isLoading}>
-        <SecondaryButton type="button" disabled={disabled || !canFit} onClick={onFit}>
-          {isFitted ? "Fit" : "Fit To Selection"}
+        <SecondaryButton type="button" disabled={disabled || (!canFit && !isFitted)} onClick={canFit ? onFit : onShowFull}>
+          {isFitted && !canFit ? `Show full ${medium.toLowerCase()}` : "Fit to selection"}
         </SecondaryButton>
-        {isFitted && (
-          <SecondaryButton type="button" disabled={disabled} onClick={onShowFull}>
-            Show Full {medium}
-          </SecondaryButton>
-        )}
+        {isFitted && canFit && <SecondaryButton type="button" disabled={disabled} onClick={onShowFull}>Show full {medium.toLowerCase()}</SecondaryButton>}
       </div>
     </>
   );

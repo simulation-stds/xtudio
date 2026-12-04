@@ -71,8 +71,8 @@ def main():
     args = parser.parse_args()
 
     with Image.open(args.input) as opened:
-        if opened.format != "PNG" or getattr(opened, "is_animated", False):
-            raise ValueError("Choose a still VOSR PNG result.")
+        if getattr(opened, "is_animated", False):
+            raise ValueError("Choose a still photo for Skin Enhance.")
         image = ImageOps.exif_transpose(opened)
     box = padded_box(image.size, args.crop)
     bounds = [edge / dimension for edge, dimension in zip(box, image.size * 2)]

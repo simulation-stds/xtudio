@@ -1,3 +1,4 @@
+import { installModelCatalog } from "@/lib/app-options";
 import { FormRow, SelectControl, SwitchRow } from "@/components/app-controls";
 import type { RealEsrganDevice, RifeModel, SelectOption, VideoMetadata } from "@/components/sidebars/video-actions/types";
 import { modelDeviceOptions } from "@/lib/model-devices";
@@ -59,10 +60,16 @@ export function RifeSettings({
 }: RifeSettingsProps) {
   const deviceOptions: SelectOption[] = modelDeviceOptions(devices, preferredModelDevice, true);
 
+  const modelOptions = [
+    ...rifeModels.map(model => ({ value: model.name, label: installModelCatalog.rife.find(entry => entry.name === model.name)?.label ?? model.name })),
+    ...installModelCatalog.rife.filter(entry => !rifeModels.some(model => model.name === entry.name))
+      .map(model => ({ value: model.name, label: `${model.label} · Not installed` })),
+  ];
+
   return (
     <div className="settings-grid">
       <FormRow label="Model">
-        <SelectControl value={selectedRifeModel} onChange={onSetSelectedRifeModel} options={rifeModels.length ? rifeModels.map((item) => ({ value: item.name, label: item.name })) : [{ value: "", label: "No models found", disabled: true }]} />
+        <SelectControl value={selectedRifeModel} onChange={onSetSelectedRifeModel} options={modelOptions} />
       </FormRow>
       <FormRow label="Multiplier">
         <SelectControl value={rifeMultiplier} onChange={onSetRifeMultiplier} options={[{ value: "2", label: "2x FPS" }, { value: "4", label: "4x FPS" }, { value: "8", label: "8x FPS" }]} />

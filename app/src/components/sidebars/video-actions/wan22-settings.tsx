@@ -1,8 +1,7 @@
 import { FormRow, RangeControl, SelectControl, SwitchRow } from "@/components/app-controls";
-import { Button } from "@/components/ui/button";
+import { VideoOrientationControl } from "@/components/generative-controls";
 import { Input } from "@/components/ui/input";
 import type { RealEsrganDevice } from "@/components/sidebars/video-actions/types";
-import { RectangleHorizontal, RectangleVertical } from "lucide-react";
 
 type Wan22SettingsProps = {
   orientation: string;
@@ -61,32 +60,19 @@ export function Wan22Settings({
 
   return (
     <>
-      <FormRow label="Orientation" help="Wan2.2 TI2V-5B supports the 720p horizontal and vertical presets used here.">
-        <div className="dither-mode-switch" role="radiogroup" aria-label="Wan2.2 orientation">
-          <Button type="button" className={orientation === "horizontal" ? "active" : ""} onClick={() => onSetOrientation("horizontal")} aria-pressed={orientation === "horizontal"}>
-            <RectangleHorizontal className="app-icon" />
-            Horizontal
-          </Button>
-          <Button type="button" className={orientation === "vertical" ? "active" : ""} onClick={() => onSetOrientation("vertical")} aria-pressed={orientation === "vertical"}>
-            <RectangleVertical className="app-icon" />
-            Vertical
-          </Button>
-        </div>
-      </FormRow>
+      <VideoOrientationControl value={orientation} onChange={onSetOrientation} help="Wan2.2 TI2V-5B supports the 720p horizontal and vertical presets used here." />
 
-      <p className="settings-note">
-        Output size: {size}
-      </p>
+      <p className="generation-dimensions">{size.replace("*", " × ")} · 24 fps</p>
 
       <div className="settings-grid compact-settings">
         <RangeControl
-          label="Duration"
+          label={`Duration · ${frameNumber} frames`}
           help="Wan2.2 TI2V-5B generates at 24 fps and requires frame counts in a 4n+1 pattern. This slider chooses valid frame counts and shows the approximate time: 25 frames is about 1 second, 241 frames is about 10 seconds."
           value={frameNumber}
           min={25}
           max={241}
           step={4}
-          displayValue={`${durationSeconds.toFixed(1)}s (${frameNumber} frames)`}
+          displayValue={`${durationSeconds.toFixed(1)} s`}
           onChange={onSetFrameCount} />
         <FormRow label="Steps" help="Sampling steps. Higher values can improve quality but are much slower.">
           <Input type="number" min="1" max="80" step="1" value={steps} onChange={(event) => onSetSteps(event.currentTarget.value)} />
@@ -95,7 +81,7 @@ export function Wan22Settings({
           <Input type="number" min="0" max="20" step="0.1" value={guidance} onChange={(event) => onSetGuidance(event.currentTarget.value)} />
         </FormRow>
         <FormRow label="Seed" help="Leave empty for Wan to choose a random seed.">
-          <Input value={seed} onChange={(event) => onSetSeed(event.currentTarget.value)} placeholder="Random" />
+          <Input inputMode="numeric" value={seed} onChange={(event) => onSetSeed(event.currentTarget.value)} placeholder="Random" />
         </FormRow>
       </div>
 

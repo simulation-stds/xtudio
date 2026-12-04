@@ -1,4 +1,4 @@
-.audio-workspace .media-workspace-main {
+.audio-workspace .media-workspace-main:has(> .audio-source-bar) {
   grid-template-rows: 48px minmax(0, 1fr);
 }
 
@@ -16,7 +16,7 @@
   min-width: 220px;
   padding: var(--app-space-1);
   border: 1px solid var(--border);
-  background: var(--app-panel);
+  background: var(--app-preview-overlay);
   box-shadow: 0 8px 18px var(--app-shadow);
 }
 
@@ -157,7 +157,6 @@
   transform: translateX(-50%);
   border: 1px solid var(--app-control-line);
   background: var(--app-preview-overlay);
-  backdrop-filter: blur(4px);
 }
 
 .audio-transport[data-floating="true"] .audio-transport-main { order: -1; }
@@ -214,27 +213,7 @@
   align-items: center;
 }
 
-.audio-settings-note,
-.audio-output-advanced summary { color: var(--muted-foreground); font-size: 12px; }
-.audio-output-advanced summary { padding-block: var(--app-space-2); cursor: pointer; }
-.audio-output-advanced label + label { margin-top: var(--app-space-2); }
-
-.audio-save-to {
-  display: grid;
-  gap: var(--app-space-2);
-}
-
-.audio-save-to button {
-  width: 100%;
-  justify-content: space-between;
-}
-
-.audio-save-to button span {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
+.audio-settings-note { color: var(--muted-foreground); }
 
 .audio-sidebar-actions,
 .audio-output-summary {
@@ -272,3 +251,20 @@
 }
 
 .audio-workspace .audio-stem-tracks .timeline-ruler { background: var(--app-media); }
+.audio-ruler-current {
+  position: absolute;
+  top: 50%;
+  left: clamp(5ch, var(--current-position), 100% - 5ch);
+  z-index: 1;
+  padding-inline: var(--app-space-1);
+  transform: translate(-50%, -50%);
+  color: var(--primary-foreground);
+  background: var(--primary);
+  font-family: var(--app-mono-font);
+  font-size: 12px;
+  pointer-events: none;
+}
+
+.audio-playback-preferences { display: grid; gap: var(--app-space-2); }
+.audio-playback-preferences .switch-row { grid-template-columns: minmax(0, 1fr) auto; }
+.audio-playback-preferences .switch-row [role="switch"] { order: 1; }

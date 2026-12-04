@@ -1,3 +1,5 @@
+import { jobKey, type JobTracker, type RunningJob } from "@/hooks/use-running-jobs";
+import { workspaceTool } from "@/lib/workspace-tools";
 import { buildWaveformPeaks } from "@/lib/audio-waveform";
 import { useCallback, useEffect, useRef, useState, type DragEvent } from "react";
 import { invoke } from "@tauri-apps/api/core";
@@ -13,8 +15,8 @@ type JobResult = {
   log: string;
 };
 
-type AudioJobResult = { action: string } & (
-  | { kind: "saved"; path: string }
+type AudioJobResult = (
+  | { kind: "saved"; path: string; outputs?: AudioModelOutput[] }
   | { kind: "failed"; details: string }
   | { kind: "cancelled" }
 );
@@ -30,12 +32,14 @@ export type AudioMetadata = {
 type UseAudioToolsArgs = {
   appendLog: (message: string) => void;
   resetJobProgress: () => void;
+  jobs: JobTracker;
+  activeJobs: RunningJob[];
 };
 
 const videoExtensions = ["mp4", "mkv", "mov", "webm", "avi", "m4v", "mts", "m2ts"];
 const audioExtensions = ["mp3", "wav", "flac", "m4a", "aac", "ogg", "opus", "webm"];
 
-export function useAudioTools({ appendLog, resetJobProgress }: UseAudioToolsArgs) {
+export function useAudioTools({ appendLog, resetJobProgress, jobs, activeJobs }: UseAudioToolsArgs) {
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const [audioPath, setAudioPath] = useState("");
   const [audioName, setAudioName] = useState("");
@@ -54,6 +58,7 @@ export function useAudioTools({ appendLog, resetJobProgress }: UseAudioToolsArgs
   const [action, setAction] = useState("trim");
   const [saveSelection, setSaveSelection] = useState(false);
   const [exportTrimSelection, setExportTrimSelection] = useState(true);
+  const [playbackSpeed, setPlaybackSpeed] = useState(1);
   const [playSelectionOnly, setPlaySelectionOnly] = useState(false);
   const [loopPlayback, setLoopPlayback] = useState(false);
   const [showSeparateChannels, setShowSeparateChannels] = useState(false);
@@ -65,13 +70,13 @@ export function useAudioTools({ appendLog, resetJobProgress }: UseAudioToolsArgs
   const [channels, setChannels] = useState("source");
   const [outputName, setOutputName] = useState("");
   const [isLoading, setIsLoading] = useState(false);
-  const [isRunning, setIsRunning] = useState(false);
-  const [outputPath, setOutputPath] = useState("");
-  const [modelOutputs, setModelOutputs] = useState<AudioModelOutput[]>([]);
-  const [jobResult, setJobResult] = useState<AudioJobResult | null>(null);
-  const [cancelRequested, setCancelRequested] = useState(false);
-  const runningJob = useRef(false);
-  const runningModel = useRef(false);
+  const [results, setResults] = useState<Record<string, AudioJobResult>>({});
+  const [openedOutputs, setOpenedOutputs] = useState<AudioModelOutput[]>([]);
+  const currentKey = jobKey("audio", action, audioPath);
+  const running = activeJobs.find(job => job.category === "audio" && job.action === action && job.source === audioPath);
+  const isRunning = Boolean(running);
+  const jobResult = isRunning ? null : results[currentKey];
+  const modelOutputs = jobResult?.kind === "saved" ? jobResult.outputs ?? [] : openedOutputs;
 
   const duration = metadata?.duration ?? 0;
   const selectionDuration = trimEnd - trimStart;
@@ -123,9 +128,7 @@ export function useAudioTools({ appendLog, resetJobProgress }: UseAudioToolsArgs
 
     resetJobProgress();
     setIsLoading(true);
-    setOutputPath("");
-    setModelOutputs([]);
-    setJobResult(null);
+    setOpenedOutputs([]);
     setCurrentTime(0);
     setPeaks([]);
     setMetadata(null);
@@ -257,8 +260,7 @@ export function useAudioTools({ appendLog, resetJobProgress }: UseAudioToolsArgs
       setWaveformUrl("");
       setAudioObjectUrl(URL.createObjectURL(file));
       setAudioPath("");
-      setModelOutputs([]);
-      setJobResult(null);
+      setOpenedOutputs([]);
       setAudioName(baseName(file.name));
       setAudioFileName(file.name);
       setOutputName(baseName(file.name));
@@ -361,7 +363,6 @@ export function useAudioTools({ appendLog, resetJobProgress }: UseAudioToolsArgs
   }
 
   async function runAudioJob() {
-    if (runningJob.current) return;
     if (!audioPath || !metadata) {
       appendLog("Choose an audio file before running an audio job.");
       return;
@@ -371,14 +372,13 @@ export function useAudioTools({ appendLog, resetJobProgress }: UseAudioToolsArgs
       return;
     }
 
-    runningJob.current = true;
-    setIsRunning(true);
-    setJobResult(null);
-    setCancelRequested(false);
-    setOutputPath("");
-    setModelOutputs([]);
-    resetJobProgress();
-    appendLog("Running audio action...");
+    const label = action === "convert" ? (exportSelection ? "Convert audio selection" : "Convert full audio")
+      : workspaceTool("audio", action)?.label ?? action;
+    const sourceLabel = audioFileName || fileName(audioPath);
+    const id = jobs.begin({ category: "audio", action, source: audioPath, label, sourceLabel });
+    if (!id) return;
+    const saveStatus = (status: AudioJobResult) => setResults(previous => ({ ...previous, [currentKey]: status }));
+    appendLog(`${label} started: ${sourceLabel}`);
     const options = {
       inputPath: audioPath,
       outputName,
@@ -392,42 +392,35 @@ export function useAudioTools({ appendLog, resetJobProgress }: UseAudioToolsArgs
     };
     try {
       if (isAudioModel(action)) {
-        runningModel.current = true;
         const { outputs, projectPath } = await invoke<{
           outputs: AudioModelOutput[]; projectPath: string;
         }>("run_audio_model", {
           model: action,
           options,
           selection: saveSelection,
+          jobId: id,
         });
-        audioRef.current?.pause();
-        setIsPlaying(false);
-        setModelOutputs(outputs);
-        const path = outputs.find(({ label }) => label !== "Original")?.path;
-        setOutputPath(path ?? "");
-        if (path) setJobResult({ action, kind: "saved", path });
+        const path = outputs.find(({ label }) => label !== "Original")?.path ?? projectPath;
+        saveStatus({ kind: "saved", path, outputs });
         for (const output of outputs) appendLog(`Audio complete: ${output.path}`);
         appendLog(`Audio project saved: ${projectPath}`);
         return;
       }
-      const result = await invoke<JobResult>("run_audio_job", { options });
+      const result = await invoke<JobResult>("run_audio_job", { options, jobId: id });
       appendTailLog(appendLog, result.log);
-      setOutputPath(result.outputPath);
-      setJobResult({ action, kind: "saved", path: result.outputPath });
+      saveStatus({ kind: "saved", path: result.outputPath });
       appendLog(`Audio complete: ${result.outputPath}`);
     } catch (error) {
       const details = String(error).trim();
       if (/\bcancell?ed\b/i.test(details)) {
-        setJobResult({ action, kind: "cancelled" });
-        appendLog("Audio job cancelled.");
+        saveStatus({ kind: "cancelled" });
+        appendLog(`${label} cancelled: ${sourceLabel}`);
       } else {
-        setJobResult({ action, kind: "failed", details });
+        saveStatus({ kind: "failed", details });
         appendLog(`Audio failed: ${details}`);
       }
     } finally {
-      runningJob.current = false;
-      runningModel.current = false;
-      setIsRunning(false);
+      jobs.finish(id);
     }
   }
 
@@ -455,9 +448,7 @@ export function useAudioTools({ appendLog, resetJobProgress }: UseAudioToolsArgs
       setAudioName(project.name);
       setAudioFileName(fileName(path));
       setOutputName(project.name);
-      setOutputPath(project.outputs.find(({ label }) => label !== "Original")?.path ?? "");
-      setModelOutputs(project.outputs);
-      setJobResult(null);
+      setOpenedOutputs(project.outputs);
       resetJobProgress();
       appendLog(`Opened audio project: ${path}`);
     } catch (error) {
@@ -474,19 +465,17 @@ export function useAudioTools({ appendLog, resetJobProgress }: UseAudioToolsArgs
     await loadAudio(path);
   }
 
-  async function cancelAudioJob() {
-    setCancelRequested(true);
-    try {
-      await invoke(runningModel.current ? "cancel_audio_model" : "cancel_audio_job");
-      appendLog("Audio cancel requested.");
-    } catch (error) {
-      setCancelRequested(false);
-      appendLog(`Audio cancel failed: ${String(error).trim()}`);
-    }
+  function cancelAudioJob() {
+    return running ? jobs.cancel(running.id) : Promise.resolve();
   }
 
   function closeAudioResults() {
-    setModelOutputs([]);
+    setOpenedOutputs([]);
+    setResults(previous => {
+      const current = previous[currentKey];
+      if (current?.kind !== "saved" || !current.outputs) return previous;
+      return { ...previous, [currentKey]: { kind: "saved", path: current.path } };
+    });
     if (!audioPath) {
       setAudioName("");
       setAudioFileName("");
@@ -511,6 +500,8 @@ export function useAudioTools({ appendLog, resetJobProgress }: UseAudioToolsArgs
     saveSelection,
     exportSelection,
     playSelectionOnly,
+    playbackSpeed,
+    setPlaybackSpeed,
     shouldPlaySelection,
     loopPlayback,
     showSeparateChannels,
@@ -523,10 +514,9 @@ export function useAudioTools({ appendLog, resetJobProgress }: UseAudioToolsArgs
     outputName,
     isLoading,
     isRunning,
-    outputPath,
     modelOutputs,
-    currentJobResult: jobResult?.action === action ? jobResult : null,
-    cancelRequested,
+    currentJobResult: jobResult,
+    runningJob: running,
     chooseInputAudio,
     chooseInputVideo,
     chooseInputMedia,

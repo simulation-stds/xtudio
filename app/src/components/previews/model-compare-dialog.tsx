@@ -1,6 +1,7 @@
 import { IconButton, SecondaryButton } from "@/components/app-controls";
 import { ModelPicker } from "@/components/generative-controls";
 import { CompareDivider } from "@/components/previews/compare-divider";
+import { SidebarAlert } from "@/components/sidebar-alert";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import type { useModelCompare } from "@/hooks/use-model-compare";
 import { installModelCatalog } from "@/lib/app-options";
@@ -28,6 +29,7 @@ export function ModelCompareDialog({
   formatTime,
   imageSource,
 }: ModelCompareDialogProps) {
+  const cancelled = /\bcancell?ed\b/i.test(modelCompare.compareError);
   return (
     <Dialog open={modelCompare.isCompareOpen} onOpenChange={(open) => modelCompare.setIsCompareOpen(open)}>
       <DialogContent className="compare-modal" showCloseButton={false}>
@@ -51,13 +53,23 @@ export function ModelCompareDialog({
               onChange={modelCompare.setSelectedCompareModel}
               disabled={!modelCompare.modelPreviews.length}
               options={modelCompare.modelPreviews.map(preview => ({ value: preview.model, label: modelLabel(preview) }))} />
+            {modelCompare.activity && <SecondaryButton type="button" disabled={modelCompare.activity.cancelling}
+              onClick={modelCompare.cancel}>{modelCompare.activity.cancelling ? "Cancelling…" : "Cancel comparison"}</SecondaryButton>}
             <IconButton type="button" title="Close compare" onClick={() => modelCompare.setIsCompareOpen(false)}>
               <X className="app-icon" />
             </IconButton>
           </div>
         </header>
 
-        <div
+        {modelCompare.compareError ? (
+          <div className="model-compare-recovery">
+            <SidebarAlert severity={cancelled ? "cancelled" : "failure"}
+              title={cancelled ? "Comparison cancelled" : "Couldn’t generate model previews"}
+              actions={<SecondaryButton type="button" onClick={() => void modelCompare.compareModels()}>Retry</SecondaryButton>}>
+              <p>{modelCompare.compareError}</p>
+            </SidebarAlert>
+          </div>
+        ) : <div
           ref={modelCompare.compareViewRef}
           className={`compare-view model-compare-view ${modelCompare.compareDragMode === "pan" ? "is-panning" : ""}`}
           onPointerDown={modelCompare.startCompareInteraction}
@@ -95,7 +107,7 @@ export function ModelCompareDialog({
           <span className="compare-label compare-label-right">
             {modelCompare.selectedComparePreview ? modelLabel(modelCompare.selectedComparePreview) : "Model"}
           </span>
-        </div>
+        </div>}
       </DialogContent>
     </Dialog>
   );

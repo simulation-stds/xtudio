@@ -1,6 +1,7 @@
+import { SkinEnhanceActions, SkinEnhanceControls, SkinEnhanceStatus } from "@/components/sidebars/skin-enhance-controls";
 import { useEffect, useState } from "react";
 import { VosrControls, VosrJobStatus, VosrReviewActions } from "@/components/sidebars/vosr-controls";
-import { SkinMaskEditor } from "@/components/previews/skin-mask-editor";
+import { useSkinMaskEditor } from "@/components/previews/skin-mask-editor";
 import { fileName, localAssetSrc } from "@/lib/media-utils";
 import { ImagePreview } from "@/components/previews/image-preview";
 import { GenerationSummary, GenerativePromptBox, ModelPicker } from "@/components/generative-controls";
@@ -60,7 +61,9 @@ export function ImageWorkspace({
 }: ImageWorkspaceProps) {
   const [vosrSetupPath, setVosrSetupPath] = useState("");
   const [generationSetupPath, setGenerationSetupPath] = useState("");
+  const [unavailablePreviewPath, setUnavailablePreviewPath] = useState("");
   const [resultInfo, setResultInfo] = useState<{ path: string; dimensions: string } | null>(null);
+  const [lastReviewedSkinPath, setLastReviewedSkinPath] = useState("");
   const eta = estimateImageEta({
     imageAction: imageTools.imageAction,
     dimensions: imageTools.imageDimensions,
@@ -75,9 +78,10 @@ export function ImageWorkspace({
   }, !isGenerating || reviewingGeneration || imageTools.isRunningFlux2 || atReferenceLimit);
   const waitingForModel = flux2Check !== "checked";
   const generationStatus = !isGenerating ? null : imageTools.isRunningFlux2 ? (
-    <SidebarAlert severity="running" title="Generating image" progress={jobProgress || undefined}
-      actions={<SecondaryButton type="button" onClick={() => void imageTools.cancelFlux2()}>Cancel generation</SecondaryButton>}>
-      <p>{jobStep || imageTools.flux2Status}</p>
+    <SidebarAlert severity="running" title="Generating image" progress={imageTools.fluxActivity?.progress || undefined}
+      detail={imageTools.fluxActivity?.sourceLabel}
+      actions={<SecondaryButton type="button" disabled={imageTools.fluxActivity?.cancelling} onClick={() => void imageTools.cancelFlux2()}>Cancel generation</SecondaryButton>}>
+      <p>{imageTools.fluxActivity?.cancelling ? "Cancelling…" : imageTools.fluxActivity?.step || imageTools.flux2Status}</p>
     </SidebarAlert>
   ) : generatedResult ? <SavedOutputAlert key={generatedResult.path} path={generatedResult.path} title="Result ready" />
     : waitingForModel || !flux2Ready ? (
@@ -92,8 +96,34 @@ export function ImageWorkspace({
       </SidebarAlert>
     ) : generated && <SecondaryButton type="button" onClick={() => setGenerationSetupPath("")}>Review result</SecondaryButton>;
   const isVosr = imageTools.imageAction === "vosr";
+  const isSkin = imageTools.imageAction === "skin-enhance";
+  const skinEditing = (isVosr || isSkin) && imageTools.skinMaskEditing && imageTools.skinInputReady;
+  const skinBusy = skinEditing && (imageTools.isEnhancingVosr || imageTools.isDetectingSkin);
   const resultPath = isVosr ? imageTools.vosrOutputPath : "";
-  const reviewingVosr = Boolean(resultPath && (vosrSetupPath !== resultPath || imageTools.skinMaskEditing));
+  const reviewingVosr = Boolean(resultPath && (vosrSetupPath !== resultPath || skinEditing));
+  const comparingVosrSkin = Boolean(reviewingVosr && imageTools.vosrCompareDetail && imageTools.vosrDetailPath);
+  const skinFlow = isSkin || skinEditing || comparingVosrSkin;
+  const savedSkinPath = skinFlow && !skinEditing && imageTools.skinSavedPath !== lastReviewedSkinPath
+    ? imageTools.skinSavedPath : "";
+  const mask = useSkinMaskEditor({
+    active: skinEditing,
+    src: imageTools.skinInputSrc,
+    autoMask: skinEditing ? imageTools.detectedSkinMask : null,
+    mode: imageTools.skinDetectionMode,
+    onModeChange: imageTools.setSkinDetectionMode,
+    crop: imageTools.skinCrop,
+    onCropChange: imageTools.setSkinCrop,
+    coverage: imageTools.skinMaskCoverage,
+    onCoverageChange: imageTools.setSkinMaskCoverage,
+    strokes: imageTools.skinStrokes,
+    onStrokesChange: imageTools.setSkinStrokes,
+    onDetect: imageTools.detectSkinMask,
+    onClear: imageTools.clearSkinMask,
+    onApply: imageTools.enhanceVosrSkin,
+    onClose: () => imageTools.setSkinMaskEditing(false),
+    detecting: imageTools.isDetectingSkin,
+    busy: skinBusy,
+  });
   const visibleResultPath = reviewingVosr ? resultPath : "";
   useEffect(() => {
     if (!resultPath) setVosrSetupPath("");
@@ -109,18 +139,32 @@ export function ImageWorkspace({
   const hasSource = Boolean(imageTools.imageSrc);
   const sourceDetails = reviewingVosr
     ? resultInfo?.path === resultPath ? `${resultInfo.dimensions} · PNG` : "PNG"
+    : savedSkinPath
+    ? [imageTools.imageDimensions && `${imageTools.imageDimensions.width} × ${imageTools.imageDimensions.height}`, "PNG"].filter(Boolean).join(" · ")
     : hasSource
     ? [
       imageTools.imageDimensions && `${imageTools.imageDimensions.width} × ${imageTools.imageDimensions.height}`,
       sourceFormat,
     ].filter(Boolean).join(" · ")
     : "Drop an image here or browse for a file.";
-  const sourceLocked = imageTools.isRunningVosr || imageTools.isEnhancingVosr || imageTools.isDetectingSkin;
+  const sourceLocked = (isVosr || isSkin) && (imageTools.isRunningVosr || imageTools.isEnhancingVosr || imageTools.isDetectingSkin || imageTools.isSavingVosrBlend);
   const { dropTarget, dragging } = useNativeMediaDrop(imageTools.loadDroppedImage, sourceLocked || isGenerating || reviewingVosr);
 
   return (
-    <section className="workspace image-workspace">
+    <section className={`workspace image-workspace${skinFlow ? " skin-workspace" : ""}`}>
       <ImageSidebar
+        skinFlow={skinFlow}
+        skinEditing={skinEditing}
+        skinProcessing={skinBusy && imageTools.isEnhancingVosr}
+        skinStatus={skinFlow && <SkinEnhanceStatus tools={imageTools} showingSaved={Boolean(savedSkinPath)} />}
+        skinControls={skinEditing ? mask.settings : skinFlow && <SkinEnhanceControls tools={imageTools} showingSaved={Boolean(savedSkinPath)} />}
+        skinActions={skinBusy ? (
+          <SecondaryButton className="skin-cancel-job" type="button"
+            disabled={imageTools.vosrActivity?.cancelling} onClick={imageTools.cancelVosr}>Cancel</SecondaryButton>
+        ) : skinEditing ? mask.actions : skinFlow && (
+          <SkinEnhanceActions tools={imageTools} showingSaved={Boolean(savedSkinPath)}
+            onBack={() => setLastReviewedSkinPath(savedSkinPath)} />
+        )}
         vosrControls={<VosrControls tools={imageTools} reviewing={reviewingVosr} devices={vosrDevices} />}
         vosrActions={reviewingVosr ? <VosrReviewActions tools={imageTools} /> : isVosr && (
           <>
@@ -130,14 +174,14 @@ export function ImageWorkspace({
             {resultPath && <SecondaryButton type="button" onClick={() => setVosrSetupPath("")}>Review result</SecondaryButton>}
           </>
         )}
-        hideOutputName={reviewingVosr || reviewingGeneration}
+        fileNameLocked={Boolean(savedSkinPath) || (reviewingVosr && !skinFlow) || reviewingGeneration || sourceLocked || imageTools.isRunningFlux2 || imageTools.isRunningCompressor}
         vosrStatus={isVosr && <VosrJobStatus tools={imageTools} ready={vosrReady} installing={vosrInstalling}
-          setupMessage={vosrMessage} reviewing={reviewingVosr} progress={jobProgress} onOpenSetup={onOpenVosrSetup} />}
+          setupMessage={vosrMessage} reviewing={reviewingVosr} progress={imageTools.vosrActivity?.progress ?? 0} onOpenSetup={onOpenVosrSetup} />}
         imagePath={imageTools.imagePath}
         isAnimatedGif={imageTools.isAnimatedGif}
         imageAction={imageTools.imageAction}
-        imageOutputName={imageTools.imageOutputName}
-        imageMeta={imageTools.imageMeta}
+        imageOutputName={savedSkinPath ? fileName(savedSkinPath) : skinFlow ? imageTools.skinOutputName
+          : visibleResultPath ? fileName(visibleResultPath) : generatedResult ? fileName(generatedResult.path) : imageTools.imageOutputName}
         compressorSettings={imageTools.compressorSettings}
         compressorStatus={imageTools.compressorStatus}
         compressorOutputPath={imageTools.compressorOutputPath}
@@ -152,7 +196,6 @@ export function ImageWorkspace({
         aspectRatios={aspectRatios}
         paletteSettings={imageTools.paletteSettings}
         hasPaletteResult={Boolean(imageTools.paletteResult)}
-        flux2AspectOrientation={imageTools.flux2AspectOrientation}
         flux2AspectRatio={imageTools.flux2AspectRatio}
         flux2Width={imageTools.flux2Width}
         flux2Height={imageTools.flux2Height}
@@ -165,7 +208,7 @@ export function ImageWorkspace({
         generationResult={generatedResult && <GenerationSummary prompt={generatedResult.prompt} references={generatedResult.references} model="FLUX.2" />}
         devices={devices}
         preferredModelDevice={preferredModelDevice}
-        onSetImageOutputName={imageTools.setImageOutputName}
+        onSetImageOutputName={skinFlow ? imageTools.setSkinOutputName : imageTools.setImageOutputName}
         onUpdateCompressorSettings={imageTools.updateCompressorSettings}
         onUpdateDitherSettings={imageTools.updateDitherSettings}
         onUpdateDitherWidth={imageTools.updateDitherWidth}
@@ -177,7 +220,6 @@ export function ImageWorkspace({
         onCopyPaletteCss={imageTools.copyPaletteCss}
         onDownloadPaletteCss={imageTools.downloadPaletteCss}
         onDownloadPaletteSheet={imageTools.downloadPaletteSheet}
-        onSetFlux2AspectOrientation={imageTools.setFlux2AspectOrientation}
         onSetFlux2AspectRatio={imageTools.setFlux2AspectRatio}
         onSetFlux2Width={imageTools.setFlux2Width}
         onSetFlux2Steps={imageTools.setFlux2Steps}
@@ -190,7 +232,12 @@ export function ImageWorkspace({
           <MediaSourceBar name={fileName(generatedResult.path)} path={generatedResult.path} metadata="PNG"
             actions={<SecondaryButton type="button" onClick={() => setGenerationSetupPath(generatedResult.path)}>Back to tool</SecondaryButton>} />
           <div className="generated-image-stage">
-            <img src={localAssetSrc(generatedResult.path)} alt="FLUX.2 generated image" />
+            {unavailablePreviewPath === generatedResult.path ? (
+              <p role="status">Preview unavailable. Use Show in folder to open the saved image.</p>
+            ) : (
+              <img src={localAssetSrc(generatedResult.path)} alt="FLUX.2 generated image"
+                onError={() => setUnavailablePreviewPath(generatedResult.path)} />
+            )}
           </div>
         </div>
       ) : isGenerating ? (
@@ -215,43 +262,29 @@ export function ImageWorkspace({
         </div>
       ) : (
         <div className="media-workspace-main">
-          <MediaSourceBar ref={dropTarget} data-dragging={dragging}
-            aria-label={reviewingVosr ? "Image result" : "Image file drop zone"}
-            name={reviewingVosr ? fileName(resultPath) : imageTools.imageFileName || "No image loaded"}
-            metadata={sourceDetails} path={(reviewingVosr ? resultPath : imageTools.imagePath) || undefined}
+          <MediaSourceBar intake={!hasSource && !reviewingVosr && !imageTools.imagePath ? "image" : undefined} ref={dropTarget} data-dragging={dragging}
+            aria-label={reviewingVosr || savedSkinPath ? "Image result" : "Image file drop zone"}
+            name={savedSkinPath ? fileName(savedSkinPath) : reviewingVosr ? fileName(resultPath) : imageTools.imageFileName || "No image loaded"}
+            metadata={hasSource && imageTools.imageAction === "dither"
+              ? `${sourceDetails}  |  Output ${imageTools.ditherSettings.outputWidth} × ${imageTools.ditherSettings.outputHeight}`
+              : sourceDetails}
+            path={(savedSkinPath || (reviewingVosr ? resultPath : imageTools.imagePath)) || undefined}
             onDragOver={event => event.preventDefault()} onDrop={event => {
               event.preventDefault();
               if (!sourceLocked && !reviewingVosr) void imageTools.handleImageDrop(event);
             }}
-            actions={reviewingVosr ? (
+            actions={skinBusy ? null : reviewingVosr ? (
               <SecondaryButton type="button" disabled={sourceLocked} onClick={() => {
                 imageTools.setSkinMaskEditing(false);
-                setVosrSetupPath(resultPath);
-              }}>Back to tool</SecondaryButton>
+                if (skinFlow) imageTools.setVosrCompareDetail(false);
+                else setVosrSetupPath(resultPath);
+              }}>{skinFlow ? "Back to result" : "Back to tool"}</SecondaryButton>
             ) : <SecondaryButton type="button" disabled={sourceLocked} onClick={() => void imageTools.chooseInputImage()}>
-              {hasSource ? <FolderOpen aria-hidden="true" /> : <Upload aria-hidden="true" />}
-              {hasSource ? "Replace file" : "Browse image"}
+              {hasSource ? <FolderOpen aria-hidden="true" /> : !isSkin && <Upload aria-hidden="true" />}
+              {hasSource ? isSkin ? "Replace image" : "Replace file" : "Choose image"}
             </SecondaryButton>} />
           <div className="preview-stack image-preview-stack">
-            {imageTools.imageAction === "vosr" && imageTools.skinMaskEditing ? (
-              <SkinMaskEditor key={imageTools.vosrOutputPath}
-                src={localAssetSrc(imageTools.vosrOutputPath)}
-                autoMask={imageTools.detectedSkinMask}
-                mode={imageTools.skinDetectionMode}
-                onModeChange={imageTools.setSkinDetectionMode}
-                crop={imageTools.skinCrop}
-                onCropChange={imageTools.setSkinCrop}
-                coverage={imageTools.skinMaskCoverage}
-                onCoverageChange={imageTools.setSkinMaskCoverage}
-                strokes={imageTools.skinStrokes}
-                onDetect={imageTools.detectSkinMask}
-                onClear={imageTools.clearSkinMask}
-                onStrokesChange={imageTools.setSkinStrokes}
-                onApply={imageTools.enhanceVosrSkin}
-                onClose={() => imageTools.setSkinMaskEditing(false)}
-                detecting={imageTools.isDetectingSkin}
-                busy={imageTools.isEnhancingVosr || imageTools.isDetectingSkin} />
-            ) : (
+            {skinEditing ? mask.preview : (
               <ImagePreview
                 imageAction={imageTools.imageAction}
                 imageSrc={imageTools.imageSrc}
@@ -267,9 +300,11 @@ export function ImageWorkspace({
                 onSetDitherViewport={imageTools.setDitherViewport}
                 vosrOutputPath={visibleResultPath}
                 vosrBlendSource={imageTools.vosrBlendSource}
-                vosrDetailPath={reviewingVosr && imageTools.vosrCompareDetail ? imageTools.vosrDetailPath : ""}
+                vosrDetailPath={comparingVosrSkin ? imageTools.vosrDetailPath : ""}
                 vosrStrength={imageTools.vosrStrength}
                 skinStrength={imageTools.skinStrength}
+                skinPhotoResult={isSkin ? imageTools.skinPhotoResult : ""}
+                savedSkinPath={savedSkinPath}
                 paletteResult={imageTools.paletteResult}
                 paletteColorFormat={imageTools.paletteSettings.colorFormat}
                 ditherCanvasRef={imageTools.ditherCanvasRef}

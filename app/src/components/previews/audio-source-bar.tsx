@@ -17,7 +17,7 @@ export function AudioSourceBar({ audio, transcription }: {
   const metadata = audio.metadata;
 
   return (
-    <MediaSourceBar className="audio-source-bar" ref={dropTarget} data-dragging={dragging}
+    <MediaSourceBar intake={!audio.audioSrc && !audio.audioPath && !audio.isLoading && !audio.modelOutputs.length ? "audio" : undefined} className="audio-source-bar" ref={dropTarget} data-dragging={dragging}
       aria-label="Audio or video file drop zone" aria-busy={audio.isLoading}
       name={audio.isLoading ? "Loading media…" : audio.audioFileName || "No audio loaded"} path={audio.audioPath || undefined}
       onDrop={audio.handleDrop} onDragOver={event => event.preventDefault()}

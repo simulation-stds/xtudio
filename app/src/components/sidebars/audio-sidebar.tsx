@@ -3,25 +3,23 @@ import { workspaceTool } from "@/lib/workspace-tools";
 import type { Transcription } from "@/hooks/use-transcription";
 import { useId } from "react";
 import { SubtitleOptions, SubtitleSettingsActions, TranscriptionTools } from "@/components/transcription-tools";
-import { FormRow, PathButton, PrimaryButton, SelectControl } from "@/components/app-controls";
+import { FormRow, PrimaryButton, SelectControl } from "@/components/app-controls";
 import { SidebarAlert } from "@/components/sidebar-alert";
-import { SavedOutputAlert } from "@/components/saved-output-alert";
+import { AudioPlaybackPreferences } from "@/components/audio-playback-preferences";
+import { fileName } from "@/lib/media-utils";
+import { SavedOutputAlert, ShowInFolder } from "@/components/saved-output-alert";
+import { InspectorPopover } from "@/components/inspector-popover";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import type { useAudioTools } from "@/hooks/use-audio-tools";
 import { isAudioModel } from "@/hooks/use-audio-models";
-import { FolderOpen } from "lucide-react";
 
 type AudioSidebarProps = {
   transcription: Transcription;
   audioTools: ReturnType<typeof useAudioTools>;
   modelReady: boolean;
   onOpenAudioSettings: () => void;
-  onOpenOutputFolders: () => void;
+  onSetTrimRange: () => void;
   onOpenFonts: () => void;
-  outputFolder: string;
-  jobProgress: number;
-  jobStep: string;
 };
 
 const formatOptions = [
@@ -52,7 +50,7 @@ const channelOptions = [
   { value: "2", label: "Stereo" },
 ];
 
-export function AudioSidebar({ transcription, audioTools, modelReady, onOpenAudioSettings, onOpenOutputFolders, onOpenFonts, outputFolder, jobProgress, jobStep }: AudioSidebarProps) {
+export function AudioSidebar({ onSetTrimRange, transcription, audioTools, modelReady, onOpenAudioSettings, onOpenFonts }: AudioSidebarProps) {
   const openedProject = audioTools.modelOutputs.length > 0 && !audioTools.audioPath;
   const usesModel = isAudioModel(audioTools.action);
   const isConvert = audioTools.action === "convert";
@@ -60,11 +58,13 @@ export function AudioSidebar({ transcription, audioTools, modelReady, onOpenAudi
   const groupingFormId = useId();
   const lossyFormat = ["mp3", "m4a", "ogg"].includes(audioTools.outputFormat);
   const canExport = !openedProject && audioTools.action !== "transcribe";
+  const resultOutput = audioTools.modelOutputs.find(output => output.label !== "Original");
+  const dialogue = audioTools.modelOutputs.find(output => output.label === "Dialogue");
   const ready = !!audioTools.metadata && !!audioTools.audioPath;
   const setupRequired = ready && usesModel && !modelReady;
   const duration = audioTools.metadata?.duration ?? 0;
   const range = Math.max(0, audioTools.trimEnd - audioTools.trimStart);
-  const disabled = !ready || audioTools.isRunning || audioTools.isLoading || transcription.busy || setupRequired
+  const disabled = !ready || audioTools.isRunning || audioTools.isLoading || setupRequired
     || (audioTools.exportSelection && range <= 0);
   const exportSelection = audioTools.exportSelection && range < duration - 0.001;
   const selectedTool = workspaceTool("audio", audioTools.action);
@@ -74,10 +74,12 @@ export function AudioSidebar({ transcription, audioTools, modelReady, onOpenAudi
   const jobFailed = jobResult?.kind === "failed";
   const jobCancelled = jobResult?.kind === "cancelled";
 
-  const status = audioTools.isRunning ? (
-    <SidebarAlert severity="running" title={actionLabel} progress={jobProgress > 0 ? jobProgress : undefined}
-      actions={<Button type="button" variant="outline" onClick={audioTools.cancelAudioJob} disabled={audioTools.cancelRequested}>Cancel</Button>}>
-      <p>{audioTools.cancelRequested ? "Cancellation requested…" : jobStep === "Idle" ? "Processing audio…" : jobStep}</p>
+  const runningJob = audioTools.runningJob;
+  const status = runningJob ? (
+    <SidebarAlert severity="running" title={runningJob.label} progress={runningJob.progress || undefined}
+      detail={runningJob.sourceLabel}
+      actions={<Button type="button" variant="outline" onClick={audioTools.cancelAudioJob} disabled={runningJob.cancelling}>Cancel</Button>}>
+      <p>{runningJob.cancelling ? "Cancellation requested…" : runningJob.step}</p>
     </SidebarAlert>
   ) : setupRequired ? (
     <SidebarAlert severity="setup" title="Audio model setup required"
@@ -94,10 +96,22 @@ export function AudioSidebar({ transcription, audioTools, modelReady, onOpenAudi
     </SidebarAlert>
   ) : null;
 
+  if (!audioTools.audioSrc && !audioTools.audioPath && !resultOutput && !openedProject && !audioTools.isLoading) {
+    return <WorkspaceInspector title={selectedTool?.label ?? "Audio"} description={selectedTool?.description}
+      fileName={audioTools.outputName} onFileNameChange={audioTools.setOutputName} status={status}>
+      <p className="audio-settings-note">Open a media file or restore a saved project.</p>
+    </WorkspaceInspector>;
+  }
+
   return (
     <WorkspaceInspector title={isConvert ? "Convert" : captionSettings ? "Subtitle settings" : selectedTool?.label ?? "Audio"} description={selectedTool?.description}
-      status={status}
-      actions={captionSettings ? <SubtitleSettingsActions tools={transcription} formId={groupingFormId} onOpenFonts={onOpenFonts} />
+      fileName={resultOutput ? fileName(resultOutput.path) : audioTools.outputName} onFileNameChange={audioTools.setOutputName}
+      fileNameLocked={audioTools.isRunning || Boolean(resultOutput) || (audioTools.action === "transcribe" && transcription.busy)}
+      status={resultOutput ? <SidebarAlert severity="success" title="Result ready" /> : status}
+      actions={resultOutput ? <>
+        {dialogue && <Button variant="outline" type="button" onClick={() => void audioTools.prepareVoiceCleanup(dialogue.path)}>Clean Dialogue</Button>}
+        <ShowInFolder path={resultOutput.path} />
+      </> : captionSettings ? <SubtitleSettingsActions tools={transcription} formId={groupingFormId} onOpenFonts={onOpenFonts} />
         : canExport && !audioTools.isRunning && !setupRequired && !jobFailed && !jobCancelled && (
         <div className="audio-sidebar-actions">
           {ready && (
@@ -109,14 +123,15 @@ export function AudioSidebar({ transcription, audioTools, modelReady, onOpenAudi
               </dl>
             </div>
           )}
+          {audioTools.action === "trim" && ready && <Button variant="outline" type="button" onClick={onSetTrimRange}>Set trim range</Button>}
           <PrimaryButton type="button" disabled={disabled} onClick={audioTools.runAudioJob}>
             {actionLabel}
           </PrimaryButton>
         </div>
       )}>
-      {!openedProject && (
+      {!resultOutput && !openedProject && (
         <>
-          <SubtitleOptions tools={transcription} groupingFormId={captionSettings ? groupingFormId : undefined} />
+          {audioTools.action === "transcribe" && <SubtitleOptions tools={transcription} groupingFormId={captionSettings ? groupingFormId : undefined} />}
           {audioTools.action === "transcribe" && (captionSettings ? (
             <details className="audio-output-disclosure"><summary>Transcription setup</summary><TranscriptionTools tools={transcription} /></details>
           ) : <TranscriptionTools tools={transcription} />)}
@@ -132,22 +147,18 @@ export function AudioSidebar({ transcription, audioTools, modelReady, onOpenAudi
                   </div>
                 </>
               )}
-              <FormRow label="File name"><Input value={audioTools.outputName} onChange={event => audioTools.setOutputName(event.currentTarget.value)} /></FormRow>
-              <div className="audio-save-to">
-                <span>Save to</span>
-                <PathButton type="button" onClick={onOpenOutputFolders} title="Open output folder settings">
-                  <span>{outputFolder || "Default output folder"}</span><FolderOpen aria-hidden="true" />
-                </PathButton>
-              </div>
               {!usesModel && (
-                <details className="audio-output-advanced">
-                  <summary>Sample rate &amp; channels</summary>
+                <InspectorPopover label="Sample rate & channels">
                   <FormRow label="Sample rate"><SelectControl value={audioTools.sampleRate} onChange={audioTools.setSampleRate} options={sampleRateOptions} /></FormRow>
                   <FormRow label="Channels"><SelectControl value={audioTools.channels} onChange={audioTools.setChannels} options={channelOptions} /></FormRow>
-                </details>
+                </InspectorPopover>
               )}
             </section>
           )}
+          {isConvert && <section className="audio-playback-preferences" aria-label="Playback">
+            <h3>Playback</h3>
+            <AudioPlaybackPreferences audio={audioTools} />
+          </section>}
         </>
       )}
     </WorkspaceInspector>

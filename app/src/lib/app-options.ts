@@ -97,12 +97,10 @@ export type ModelSettingsRow = InstallModelCatalogItem & {
   known: boolean;
 };
 
-export const defaultPath = "D:/W2DS/PELAGOS/content/260520_weekContent/oh_my_god.mp4";
 export const appVersion = "0.1.0";
-export const gitDownloadUrl = "https://git-scm.com/download/win";
+export const gitDownloadUrl = "https://git-scm.com/downloads";
 export const cudaDownloadUrl = "https://developer.nvidia.com/cuda-downloads";
 export const cudnnDownloadUrl = "https://developer.nvidia.com/cudnn-downloads";
-export const cudaBinPath = "C:/Program Files/NVIDIA GPU Computing Toolkit/CUDA";
 
 export const actions = [
   { id: "video_effects", label: "Video effects" },

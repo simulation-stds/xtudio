@@ -3,16 +3,12 @@ import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import type { AppSettings } from "@/lib/app-options";
 
 type UseFilePickersArgs = {
-  appSettings: AppSettings;
   setAppSettings: Dispatch<SetStateAction<AppSettings>>;
-  saveSettings: (nextSettings?: AppSettings) => Promise<void>;
   appendLog: (message: string) => void;
 };
 
 export function useFilePickers({
-  appSettings,
   setAppSettings,
-  saveSettings,
   appendLog,
 }: UseFilePickersArgs) {
   const [faceFusionSourcePath, setFaceFusionSourcePath] = useState("");
@@ -71,8 +67,7 @@ export function useFilePickers({
     });
 
     if (typeof selected === "string") {
-      const nextSettings = { ...appSettings, defaultDownloadFolder: selected };
-      setAppSettings(nextSettings);
+      setAppSettings(current => ({ ...current, defaultDownloadFolder: selected }));
     }
   }
 
@@ -83,7 +78,7 @@ export function useFilePickers({
     });
 
     if (typeof selected === "string") {
-      setAppSettings({ ...appSettings, tempFolder: selected });
+      setAppSettings(current => ({ ...current, tempFolder: selected }));
     }
   }
 
@@ -94,9 +89,7 @@ export function useFilePickers({
     });
 
     if (typeof selected === "string") {
-      const nextSettings = { ...appSettings, [field]: selected };
-      setAppSettings(nextSettings);
-      await saveSettings(nextSettings);
+      setAppSettings(current => ({ ...current, [field]: selected }));
     }
   }
 

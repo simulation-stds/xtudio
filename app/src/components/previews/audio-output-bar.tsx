@@ -1,8 +1,9 @@
+import type { Ref } from "react";
 import { Button } from "@/components/ui/button";
 import { TimecodeField } from "@/components/timecode-field";
 import type { useAudioTools } from "@/hooks/use-audio-tools";
 
-export function AudioOutputBar({ audio }: { audio: ReturnType<typeof useAudioTools> }) {
+export function AudioOutputBar({ audio, startInput }: { audio: ReturnType<typeof useAudioTools>; startInput: Ref<HTMLInputElement> }) {
   const duration = audio.metadata?.duration ?? 0;
   const end = audio.trimEnd;
   const selectedDuration = Math.max(0, end - audio.trimStart);
@@ -16,7 +17,7 @@ export function AudioOutputBar({ audio }: { audio: ReturnType<typeof useAudioToo
           <Button type="button" variant="ghost" aria-pressed={audio.exportSelection} onClick={() => audio.setExportSelection(true)}>Selection</Button>
         </div>
       </div>
-      <TimecodeField label="In" className="audio-time-field" value={audio.trimStart} minimum={0} maximum={end}
+      <TimecodeField inputRef={startInput} label="In" className="audio-time-field" value={audio.trimStart} minimum={0} maximum={end}
         disabled={!duration} onChange={audio.updateTrimStart} />
       <TimecodeField label="Out" className="audio-time-field" value={end} minimum={audio.trimStart} maximum={duration}
         disabled={!duration} onChange={audio.updateTrimEnd} />

@@ -34,7 +34,7 @@ export const workspaceTools: Record<ToolCategory, { label: string; icon: typeof 
           { id: "wan22_generate", label: "WAN", description: "Generate video with WAN 2.1 or WAN 2.2." },
         ] },
         { label: "Deliver", icon: FileOutput, tools: [
-          { id: "video_audio", label: "Extract or replace audio", description: "Extract the soundtrack or replace it with another file." },
+          { id: "video_audio", label: "Extract video audio", description: "Save the video soundtrack as a WAV or MP3 file." },
           { id: "social_export", label: "Export for social", description: "Export using a social platform preset." },
         ] },
       ],
@@ -58,6 +58,7 @@ export const workspaceTools: Record<ToolCategory, { label: string; icon: typeof 
       [
         { label: "Enhance", icon: ScanFace, tools: [
           { id: "vosr", label: "Upscale an image", description: "Restore or enlarge a still image with VOSR." },
+          { id: "skin-enhance", label: "Skin Enhance", description: "Enhance skin detail inside a mask at the original image size." },
         ] },
         { label: "Generate", icon: Sparkles, tools: [
           { id: "flux2", label: "Generate an image", description: "Generate an image with FLUX.2 and optional references." },

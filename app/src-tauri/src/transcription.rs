@@ -123,7 +123,7 @@ fn validate(model: &str, device: &str, language: &str) -> Result<(), String> {
     Ok(())
 }
 fn report(app: &tauri::AppHandle, message: &str) {
-    let _ = app.emit("transcription-progress", json!({"message":message}));
+    let _ = app.emit("transcription-progress", json!({"jobId":crate::jobs::current_id(),"message":message}));
 }
 fn gpu_available() -> bool {
     crate::find_tool("nvidia-smi")
@@ -169,7 +169,7 @@ fn run_private(
     command: &mut Command,
     secret: Option<&str>,
 ) -> Result<(), String> {
-    if CANCEL.load(Ordering::SeqCst) {
+    if crate::jobs::cancelled(&CANCEL) {
         return Err("Transcription cancelled.".into());
     }
     command
@@ -211,13 +211,15 @@ fn run_private(
     let out = child.stdout.take().ok_or("Missing worker output")?;
     let err = child.stderr.take().ok_or("Missing worker diagnostics")?;
     let handle = app.clone();
+    let job_id = crate::jobs::current_id();
     let output_secret = secret.map(str::to_owned);
     let error_secret = output_secret.clone();
     let reader = thread::spawn(move || {
         for line in BufReader::new(out).lines().map_while(Result::ok) {
             let line = redact_secret(&line, output_secret.as_deref());
             if let Some(payload) = line.strip_prefix("VMX:") {
-                if let Ok(value) = serde_json::from_str::<Value>(payload) {
+                if let Ok(Value::Object(mut value)) = serde_json::from_str::<Value>(payload) {
+                    value.insert("jobId".into(), json!(job_id));
                     let _ = handle.emit("transcription-progress", value);
                 }
             }
@@ -234,7 +236,7 @@ fn run_private(
         tail.into_iter().collect::<Vec<_>>().join("\n")
     });
     let result = loop {
-        if CANCEL.load(Ordering::SeqCst) {
+        if crate::jobs::cancelled(&CANCEL) {
             #[cfg(unix)]
             {
                 let _ = Command::new("kill")
@@ -272,7 +274,7 @@ fn run_private(
     let _ = reader.join();
     let tail = errors.join().unwrap_or_default();
     result.map_err(|e: String| {
-        if CANCEL.load(Ordering::SeqCst) || tail.is_empty() {
+        if crate::jobs::cancelled(&CANCEL) || tail.is_empty() {
             e
         } else {
             format!("{e}: {tail}")
@@ -296,7 +298,7 @@ fn download(app: &tauri::AppHandle, url: &str, path: &Path) -> Result<(), String
     let mut buffer = [0u8; 65536];
     let mut reader = response.body_mut().as_reader();
     loop {
-        if CANCEL.load(Ordering::SeqCst) {
+        if crate::jobs::cancelled(&CANCEL) {
             return Err("Setup cancelled.".into());
         }
         let n = reader.read(&mut buffer).map_err(|e| e.to_string())?;
@@ -482,7 +484,7 @@ pub(crate) async fn setup_transcription(
 ) -> Result<(), String> {
     tauri::async_runtime::spawn_blocking(move || {
         let _guard = LOCK.try_lock().map_err(|_| "A transcription operation is already running.")?;
-        CANCEL.store(false, Ordering::SeqCst);
+        crate::jobs::reset_legacy(&CANCEL);
         validate(&model, &device, &language)?;
         if language == "auto" { return Err("Select an initial alignment language for setup. Auto detection is available when transcribing.".into()); }
         if device == "cuda" && !gpu_available() { return Err("No NVIDIA GPU detected. Choose CPU or update your GPU driver.".into()); }
@@ -665,8 +667,15 @@ pub(crate) fn import_transcript(path: String) -> Result<Value, String> {
     Ok(value)
 }
 #[tauri::command]
-pub(crate) fn export_transcript(path: String, text: String) -> Result<(), String> {
-    atomic_write(Path::new(&path), text.as_bytes())
+pub(crate) fn export_transcript(path: String, text: String, media: String) -> Result<String, String> {
+    let kind = match media.as_str() {
+        "audio" => crate::OutputKind::Audio,
+        "video" => crate::OutputKind::Video,
+        _ => return Err("Unknown caption source type.".into()),
+    };
+    let folder = crate::output_dir_for(kind, "captions")?;
+    let path = crate::exports::write(folder.join(crate::safe_output_filename(&path, "subtitles.srt")), text.as_bytes())?;
+    Ok(path.to_string_lossy().into_owned())
 }
 #[tauri::command]
 pub(crate) async fn remove_transcription(
@@ -723,12 +732,13 @@ pub(crate) async fn remove_transcription(
 pub(crate) async fn run_transcription(
     app: tauri::AppHandle,
     options: Options,
+    job_id: Option<String>,
 ) -> Result<Value, String> {
-    tauri::async_runtime::spawn_blocking(move || {
+    crate::jobs::spawn(job_id, move || {
         let _guard = LOCK
             .try_lock()
             .map_err(|_| "A transcription operation is already running.")?;
-        CANCEL.store(false, Ordering::SeqCst);
+        crate::jobs::reset_legacy(&CANCEL);
         validate(&options.model, &options.device, &options.language)?;
         if !options.start.is_finite()
             || !options.end.is_finite()
@@ -784,7 +794,6 @@ pub(crate) async fn run_transcription(
         Ok(project)
     })
     .await
-    .map_err(|e| e.to_string())?
 }
 
 #[cfg(test)]
@@ -864,7 +873,7 @@ pub(crate) async fn setup_speaker_detection(
         let _guard = LOCK
             .try_lock()
             .map_err(|_| "A transcription operation is already running.")?;
-        CANCEL.store(false, Ordering::SeqCst);
+        crate::jobs::reset_legacy(&CANCEL);
         device_valid(&device)?;
         let root = root(&app)?;
         if !active_environment(&root, &device)?.join("ready").is_file() {
@@ -883,7 +892,7 @@ pub(crate) async fn setup_speaker_detection(
             &mut worker(&root, &device, "prepare-speakers")?,
             Some(&token),
         )?;
-        if CANCEL.load(Ordering::SeqCst) {
+        if crate::jobs::cancelled(&CANCEL) {
             return Err("Speaker setup cancelled.".into());
         }
         atomic_write(&marker, SPEAKER_MODEL.as_bytes())?;
@@ -942,10 +951,11 @@ pub(crate) async fn detect_transcript_speakers(
     device: String,
     project: Value,
     speaker_count: Option<u32>,
+    job_id: Option<String>,
 ) -> Result<Value, String> {
-    tauri::async_runtime::spawn_blocking(move || {
+    crate::jobs::spawn(job_id, move || {
         let _guard = LOCK.try_lock().map_err(|_| "A transcription operation is already running.")?;
-        CANCEL.store(false, Ordering::SeqCst);
+        crate::jobs::reset_legacy(&CANCEL);
         device_valid(&device)?;
         if speaker_count.is_some_and(|n| n == 0 || n > 50) { return Err("Use automatic counting or enter 1–50 speakers.".into()); }
         let source = validate_project(&project)?.to_owned();
@@ -974,7 +984,7 @@ pub(crate) async fn detect_transcript_speakers(
         if !same_dialogue(&project, &labeled) { return Err("Speaker detection returned unexpected subtitle changes; your original transcript was kept.".into()); }
         save_transcript(app, labeled.clone())?;
         Ok(labeled)
-    }).await.map_err(|e| e.to_string())?
+    }).await
 }
 fn same_dialogue(before: &Value, after: &Value) -> bool {
     if before["source"] != after["source"]

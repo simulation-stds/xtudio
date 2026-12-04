@@ -24,6 +24,8 @@ test("actions request only their dependencies", () => {
   assert.deepEqual(actionTools("image", "vosr", false), ["vosr"]);
   assert.deepEqual(actionTools("image", "compress", false, "avif"), ["imagemagick", "libavif"]);
   assert.deepEqual(settingsTools("video", "editing"), ["realesrgan", "rife"]);
+  assert.deepEqual(settingsTools("must", "runtimes"), ["git", "conda"]);
+  assert.deepEqual(settingsTools("must", "runtimes", true), ["git", "conda", "windowsDeveloperMode"]);
   assert.deepEqual(settingsTools("image", "generative"), ["flux2"]);
   assert.deepEqual(settingsTools("image", "editing"), ["vosr", "oxipng", "libavif", "libwebp", "mozjpeg"]);
 });

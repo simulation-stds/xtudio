@@ -9,7 +9,6 @@ type UseVideoPlaybackArgs = {
   loopPlayback: boolean;
   trimStart: number;
   trimEnd: number;
-  currentTime: number;
   previewStart: number;
   previewEnd: number;
   timelineTimeFromClientX: (clientX: number) => number;
@@ -32,7 +31,6 @@ export function useVideoPlayback({
   loopPlayback,
   trimStart,
   trimEnd,
-  currentTime,
   previewStart,
   previewEnd,
   timelineTimeFromClientX,
@@ -123,11 +121,9 @@ export function useVideoPlayback({
     duration,
     trimStart,
     trimEnd,
-    currentTime,
     previewStart,
     previewEnd,
     timelineTimeFromClientX,
-    seek,
     setTrimStart,
     setTrimEnd,
     setPreviewStart,
@@ -159,7 +155,7 @@ export function useVideoPlayback({
         setCurrentTime(nextTime);
         return;
       }
-      if (shouldPlaySelection && nextTime >= trimEnd - 0.03) {
+      if (!event.currentTarget.paused && shouldPlaySelection && nextTime >= trimEnd - 0.03) {
         if (loopPlayback) {
           event.currentTarget.currentTime = trimStart;
           setCurrentTime(trimStart);

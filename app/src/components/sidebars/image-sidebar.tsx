@@ -1,5 +1,6 @@
 import { WorkspaceInspector } from "@/components/workspace-inspector";
 import { SavedOutputAlert } from "@/components/saved-output-alert";
+import { InspectorPopover } from "@/components/inspector-popover";
 import { workspaceTool } from "@/lib/workspace-tools";
 import type { ReactNode } from "react";
 import { FormRow, PrimaryButton, RangeControl, SecondaryButton, SelectControl, SwitchRow, type SelectOption } from "@/components/app-controls";
@@ -9,7 +10,6 @@ import { PaletteControls } from "@/components/sidebars/palette-controls";
 import type { RealEsrganDevice } from "@/hooks/use-tool-state";
 import type { CompressorSizeSummary } from "@/hooks/use-image-tools";
 import type { DitherSettings, ImageCompressorSettings, PaletteSettings } from "@/lib/app-options";
-import type { GenerativeAspectOrientation } from "@/lib/generative-sizing";
 import { modelDeviceOptions } from "@/lib/model-devices";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
@@ -21,15 +21,20 @@ type AspectRatioOption = {
 };
 
 type ImageSidebarProps = {
+  skinFlow: boolean;
+  skinEditing: boolean;
+  skinProcessing: boolean;
   vosrControls: ReactNode;
   vosrActions: ReactNode;
+  skinStatus: ReactNode;
+  skinControls: ReactNode;
+  skinActions: ReactNode;
   vosrStatus: ReactNode;
-  hideOutputName: boolean;
+  fileNameLocked: boolean;
   imagePath: string;
   isAnimatedGif: boolean;
   imageAction: string;
   imageOutputName: string;
-  imageMeta: string;
   compressorSettings: ImageCompressorSettings;
   compressorStatus: string;
   compressorOutputPath: string;
@@ -44,7 +49,6 @@ type ImageSidebarProps = {
   aspectRatios: AspectRatioOption[];
   paletteSettings: PaletteSettings;
   hasPaletteResult: boolean;
-  flux2AspectOrientation: GenerativeAspectOrientation;
   flux2AspectRatio: string;
   flux2Width: string;
   flux2Height: string;
@@ -69,7 +73,6 @@ type ImageSidebarProps = {
   onCopyPaletteCss: () => void;
   onDownloadPaletteCss: () => void;
   onDownloadPaletteSheet: () => void;
-  onSetFlux2AspectOrientation: (value: GenerativeAspectOrientation) => void;
   onSetFlux2AspectRatio: (value: string) => void;
   onSetFlux2Width: (value: string) => void;
   onSetFlux2Steps: (value: number) => void;
@@ -80,15 +83,20 @@ type ImageSidebarProps = {
 };
 
 export function ImageSidebar({
+  skinFlow,
+  skinEditing,
+  skinProcessing,
   vosrControls,
   vosrActions,
   vosrStatus,
-  hideOutputName,
+  skinStatus,
+  skinControls,
+  skinActions,
+  fileNameLocked,
   imagePath,
   isAnimatedGif,
   imageAction,
   imageOutputName,
-  imageMeta,
   compressorSettings,
   compressorStatus,
   compressorOutputPath,
@@ -103,7 +111,6 @@ export function ImageSidebar({
   aspectRatios,
   paletteSettings,
   hasPaletteResult,
-  flux2AspectOrientation,
   flux2AspectRatio,
   flux2Width,
   flux2Height,
@@ -128,7 +135,6 @@ export function ImageSidebar({
   onCopyPaletteCss,
   onDownloadPaletteCss,
   onDownloadPaletteSheet,
-  onSetFlux2AspectOrientation,
   onSetFlux2AspectRatio,
   onSetFlux2Width,
   onSetFlux2Steps,
@@ -138,11 +144,15 @@ export function ImageSidebar({
   onSetFlux2CpuOffload,
 }: ImageSidebarProps) {
   const selectedTool = workspaceTool("image", imageAction);
+  const maskTitle = skinEditing && !skinProcessing;
   const savedPercent = compressorSizeSummary?.saved.match(/\(([\d.]+)%\)$/)?.[1];
   return (
-    <WorkspaceInspector title={generationResult ? "Generated image" : imageAction === "dither" ? "Dither" : selectedTool?.label ?? "Image"} description={selectedTool?.description}
-      status={imageAction === "vosr" ? vosrStatus : imageAction === "flux2" ? generationStatus : imageAction === "compress" && compressorSavedPath && <SavedOutputAlert key={compressorSavedPath} path={compressorSavedPath} />}
-      actions={imageAction === "vosr" ? vosrActions : ["dither", "palette", "compress"].includes(imageAction) && (
+    <WorkspaceInspector title={maskTitle ? "Skin mask" : skinFlow ? "Skin Enhance" : generationResult ? "Generated image" : imageAction === "dither" ? "Dither" : selectedTool?.label ?? "Image"}
+      description={maskTitle ? "Detect skin, then use the brush or eraser to refine the mask." : skinFlow ? "Enhance skin detail inside a mask at the current image size." : selectedTool?.description}
+      fileName={imageOutputName} onFileNameChange={onSetImageOutputName} fileNameLocked={fileNameLocked}
+      statusAfterFileName={skinFlow}
+      status={skinFlow ? skinStatus : imageAction === "vosr" ? vosrStatus : imageAction === "flux2" ? generationStatus : imageAction === "compress" && compressorSavedPath && <SavedOutputAlert key={compressorSavedPath} path={compressorSavedPath} />}
+      actions={skinFlow ? skinActions : imageAction === "vosr" ? vosrActions : ["dither", "palette", "compress"].includes(imageAction) && (
         <>
           {imageAction === "dither" && (
             <PrimaryButton type="button" disabled={!isDitherReady} onClick={onDownloadDitherPng}>
@@ -165,13 +175,16 @@ export function ImageSidebar({
           {imageAction === "compress" && (
             <div className="image-compression-actions">
               {compressorSizeSummary && (
-                <dl className="image-compression-summary" aria-label="Compression file sizes">
+                <div className="image-compression-summary">
+                  <p>Encoded preview sizes</p>
+                  <dl aria-label="Compression file sizes">
                   <div><dt>Original</dt><dd>{compressorSizeSummary.before}</dd></div>
                   <div><dt>Compressed</dt><dd>{compressorSizeSummary.after}</dd></div>
                   <div><dt>Savings</dt><dd data-savings={savedPercent !== undefined}>
                     {savedPercent === undefined ? compressorSizeSummary.saved : `${Number(savedPercent)}% smaller`}
                   </dd></div>
-                </dl>
+                  </dl>
+                </div>
               )}
               {isRunningCompressor && <p className="image-preview-note" role="status">{compressorStatus}</p>}
               {!isRunningCompressor && compressorStatus.includes("failed:") && <p className="image-preview-note image-preview-error" role="alert">{compressorStatus}</p>}
@@ -186,15 +199,17 @@ export function ImageSidebar({
         </>
       )}>
       {imageAction === "dither" && (
-        <DitherControls
-          ditherSettings={ditherSettings}
-          ditherAspectRatio={ditherAspectRatio}
-          ditherAlgorithms={ditherAlgorithms}
-          ditherAlgorithmHelp={ditherAlgorithmHelp}
-          aspectRatios={aspectRatios}
-          onUpdateDitherSettings={onUpdateDitherSettings}
-          onUpdateDitherWidth={onUpdateDitherWidth}
-          onUpdateDitherAspectRatio={onUpdateDitherAspectRatio} />
+        <>
+          <DitherControls
+            ditherSettings={ditherSettings}
+            ditherAspectRatio={ditherAspectRatio}
+            ditherAlgorithms={ditherAlgorithms}
+            ditherAlgorithmHelp={ditherAlgorithmHelp}
+            aspectRatios={aspectRatios}
+            onUpdateDitherSettings={onUpdateDitherSettings}
+            onUpdateDitherWidth={onUpdateDitherWidth}
+            onUpdateDitherAspectRatio={onUpdateDitherAspectRatio} />
+        </>
       )}
 
       {imageAction === "palette" && (
@@ -210,17 +225,15 @@ export function ImageSidebar({
           onUpdate={onUpdateCompressorSettings} />
       )}
 
-      {imageAction === "vosr" && vosrControls}
+      {imageAction === "vosr" && !skinFlow && vosrControls}
+      {skinFlow && skinControls}
 
       {imageAction === "flux2" && (generationResult || (
-        <details className="image-inspector-disclosure">
-          <summary>Generation settings</summary>
+        <section className="image-generation-settings" aria-label="Generation settings">
           <GenerativeSizeControls
-            orientation={flux2AspectOrientation}
             aspectRatio={flux2AspectRatio}
             width={flux2Width}
             height={flux2Height}
-            onSetOrientation={onSetFlux2AspectOrientation}
             onSetAspectRatio={onSetFlux2AspectRatio}
             onSetWidth={onSetFlux2Width} />
           <RangeControl
@@ -253,16 +266,9 @@ export function ImageSidebar({
           <SwitchRow checked={flux2CpuOffload} onCheckedChange={onSetFlux2CpuOffload} help="Offload model parts to CPU to reduce VRAM pressure. This is slower but more likely to fit.">
             CPU offload
           </SwitchRow>
-        </details>
+        </section>
       ))}
 
-      {!hideOutputName && <details className="image-inspector-disclosure">
-        <summary>Output name</summary>
-        <FormRow label="Name" help="Image outputs are saved in the Image folder inside the general output folder.">
-          <Input value={imageOutputName} onChange={(event) => onSetImageOutputName(event.currentTarget.value)} />
-        </FormRow>
-      </details>}
-      {imageAction === "dither" && imageMeta && <p className="image-preview-note"><code>{imageMeta}</code></p>}
     </WorkspaceInspector>
   );
 }
@@ -320,8 +326,7 @@ function ImageCompressorControls({
           {settings.format === "webp" ? "Lossless WebP" : "Lossless AVIF"}
         </SwitchRow>
       )}
-      <details className="image-inspector-disclosure">
-        <summary>Advanced</summary>
+      <InspectorPopover label="Encoding options">
         <SwitchRow checked={settings.reducePalette} onCheckedChange={(checked) => onUpdate({ reducePalette: checked })} help="Reduce color count before encoding. This can make PNG, GIF, APNG, and lossless WebP much smaller.">
           Reduce palette
         </SwitchRow>
@@ -359,7 +364,7 @@ function ImageCompressorControls({
             Preserve animation
           </SwitchRow>
         )}
-      </details>
+      </InspectorPopover>
     </section>
   );
 }

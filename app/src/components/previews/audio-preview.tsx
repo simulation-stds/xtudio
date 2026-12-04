@@ -5,19 +5,21 @@ import { AudioStemTracks } from "@/components/previews/audio-stem-tracks";
 import { AudioTransport } from "@/components/previews/audio-transport";
 import { AudioOutputBar } from "@/components/previews/audio-output-bar";
 import { drawWaveform } from "@/lib/audio-waveform";
-import { useEffect, useRef, useState, type PointerEvent } from "react";
+import { useEffect, useRef, useState, type Ref, type PointerEvent } from "react";
 import type { useAudioTools } from "@/hooks/use-audio-tools";
 import { getPreviewRangeState } from "@/lib/media-utils";
-import { FormRow, SelectControl, SwitchRow } from "@/components/app-controls";
+import { AudioPlaybackPreferences, AudioPlaybackSpeed } from "@/components/audio-playback-preferences";
+import { SwitchRow } from "@/components/app-controls";
 import { PreviewRangeActions } from "@/components/previews/video-player-shell";
 
 type AudioPreviewProps = {
+  startInput: Ref<HTMLInputElement>;
   transcription: Transcription;
   audioTools: ReturnType<typeof useAudioTools>;
 };
 
-export function AudioPreview({ transcription, audioTools }: AudioPreviewProps) {
-  const [speed, setSpeed] = useState(1);
+export function AudioPreview({ transcription, audioTools, startInput }: AudioPreviewProps) {
+  const { playbackSpeed: speed, setPlaybackSpeed: setSpeed } = audioTools;
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const timelineRef = useRef<HTMLDivElement | null>(null);
   const playerRef = useRef<HTMLDivElement | null>(null);
@@ -133,7 +135,7 @@ export function AudioPreview({ transcription, audioTools }: AudioPreviewProps) {
   return (
     <section className="preview">
       {audioTools.modelOutputs.length ? (
-        <AudioStemTracks outputs={audioTools.modelOutputs} onCleanDialogue={audioTools.prepareVoiceCleanup}
+        <AudioStemTracks outputs={audioTools.modelOutputs}
           key={audioTools.modelOutputs[0].path} speed={speed} onSpeedChange={setSpeed}
           renderSettings={(onChange) => <AudioPlaybackSpeed value={speed} onChange={onChange} />} />
       ) : audioTools.audioSrc ? (
@@ -181,10 +183,10 @@ export function AudioPreview({ transcription, audioTools }: AudioPreviewProps) {
                 selection={audioTools.playSelectionOnly} onToggleSelection={rangeMarked ? () => audioTools.setPlaySelectionOnly(!audioTools.playSelectionOnly) : undefined}
                 onFullScreen={document.fullscreenEnabled ? toggleFullScreen : undefined}
                 floating={audioTools.action === "convert"}
-                settings={<AudioPreviewSettings audioTools={audioTools} speed={speed} onSpeedChange={setSpeed} />} />
+                settings={<AudioPreviewSettings audioTools={audioTools} />} />
             </div>
             <SubtitleTimeline tools={transcription} visibleStart={visibleStart} visibleEnd={visibleEnd} />
-            {audioTools.action !== "transcribe" && <AudioOutputBar audio={audioTools} />}
+            {audioTools.action !== "transcribe" && <AudioOutputBar startInput={startInput} audio={audioTools} />}
             <audio
               ref={audioTools.audioRef}
               src={audioTools.audioSrc}
@@ -208,45 +210,19 @@ export function AudioPreview({ transcription, audioTools }: AudioPreviewProps) {
   );
 }
 
-function AudioPlaybackSpeed({ value, onChange }: { value: number; onChange: (value: number) => void }) {
-  return (
-    <FormRow label="Playback speed">
-      <SelectControl value={String(value)} onChange={(next) => onChange(Number(next))}
-        options={[0.5, 0.75, 1, 1.25, 1.5, 2].map((rate) => ({ value: String(rate), label: `${rate}×` }))} />
-    </FormRow>
-  );
-}
-
-function AudioPreviewSettings({ audioTools, speed, onSpeedChange }: Pick<AudioPreviewProps, "audioTools"> & {
-  speed: number;
-  onSpeedChange: (speed: number) => void;
-}) {
+function AudioPreviewSettings({ audioTools }: Pick<AudioPreviewProps, "audioTools">) {
   const duration = audioTools.metadata?.duration ?? 0;
   const { isPreviewFitted, canFitSelection } = getPreviewRangeState(
     duration, audioTools.visibleStart, audioTools.visibleEnd, audioTools.trimStart, audioTools.trimEnd,
   );
   return (
     <>
-      <AudioPlaybackSpeed value={speed} onChange={onSpeedChange} />
+      {audioTools.action !== "convert" && <AudioPlaybackPreferences audio={audioTools} />}
       <PreviewRangeActions
         medium="Audio" isFitted={isPreviewFitted} canFit={canFitSelection}
         isLoading={audioTools.isLoading} ready={Boolean(audioTools.metadata)}
         onFit={() => audioTools.setPreviewRange(audioTools.trimStart, audioTools.trimEnd)}
         onShowFull={() => audioTools.setPreviewRange(0, duration)} />
-      <SwitchRow
-        checked={audioTools.playSelectionOnly}
-        onCheckedChange={audioTools.setPlaySelectionOnly}
-        help="Start playback within the selection and stop at the trim end."
-      >
-        Play selection only
-      </SwitchRow>
-      <SwitchRow
-        checked={audioTools.loopPlayback}
-        onCheckedChange={audioTools.setLoopPlayback}
-        help="When enabled, playback restarts automatically when the preview reaches the end of the selected range or full file."
-      >
-        Play on loop
-      </SwitchRow>
       <SwitchRow
         checked={audioTools.showSeparateChannels}
         onCheckedChange={audioTools.setShowSeparateChannels}

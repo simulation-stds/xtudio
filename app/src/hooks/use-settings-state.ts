@@ -1,6 +1,6 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 
-type MustHaveTab = "tools" | "environments" | "gpu";
+type MustHaveTab = "tools" | "runtimes";
 type GeneralTab = "folders" | "devices" | "interface";
 
 export function useSettingsState() {
@@ -9,12 +9,13 @@ export function useSettingsState() {
   const [mustHaveTab, setMustHaveTab] = useState<MustHaveTab>("tools");
   const [generalTab, setGeneralTab] = useState<GeneralTab>("interface");
   const [expandedTool, setExpandedTool] = useState("");
+  const [requestedTool, setRequestedTool] = useState<{ family: string; title: string } | null>(null);
 
-  useEffect(() => {
-    if (isSettingsOpen) {
-      setExpandedTool("");
-    }
-  }, [isSettingsOpen, settingsTab]);
+  function openToolSettings(tab: string, family: string, title: string) {
+    setSettingsTab(tab);
+    setIsSettingsOpen(true);
+    setRequestedTool({ family, title });
+  }
 
   function selectMustHaveTab(tab: MustHaveTab) {
     setMustHaveTab(tab);
@@ -35,6 +36,9 @@ export function useSettingsState() {
     setSettingsTab,
     setExpandedTool,
     selectGeneralTab,
+    requestedTool,
+    setRequestedTool,
+    openToolSettings,
     selectMustHaveTab,
   };
 }

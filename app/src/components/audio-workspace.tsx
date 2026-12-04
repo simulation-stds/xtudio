@@ -1,3 +1,4 @@
+import { useRef } from "react";
 import type { Transcription } from "@/hooks/use-transcription";
 import { SubtitleEditor } from "@/components/transcription-tools";
 import { LogPanel } from "@/components/log-panel";
@@ -13,9 +14,7 @@ export function AudioWorkspace({
   audioTools,
   modelReady,
   onOpenAudioSettings,
-  onOpenOutputFolders,
   onOpenFonts,
-  outputFolder,
   log,
   onRetryToolChecks,
   jobProgress,
@@ -25,14 +24,13 @@ export function AudioWorkspace({
   audioTools: ReturnType<typeof useAudioTools>;
   modelReady: boolean;
   onOpenAudioSettings: () => void;
-  onOpenOutputFolders: () => void;
   onOpenFonts: () => void;
-  outputFolder: string;
   log: string[];
   onRetryToolChecks?: () => void;
   jobProgress: number;
   jobStep: string;
 }) {
+  const rangeStart = useRef<HTMLInputElement>(null);
   const eta = isAudioModel(audioTools.action) ? undefined : estimateAudioEta({
     action: audioTools.action,
     metadata: audioTools.metadata,
@@ -44,13 +42,17 @@ export function AudioWorkspace({
 
   return (
     <section className="workspace audio-workspace" data-captions-open={captionsOpen || undefined}>
-      <AudioSidebar transcription={transcription} audioTools={audioTools} modelReady={modelReady}
-        onOpenAudioSettings={onOpenAudioSettings} onOpenOutputFolders={onOpenOutputFolders} onOpenFonts={onOpenFonts} outputFolder={outputFolder}
-        jobProgress={jobProgress} jobStep={jobStep} />
+      <AudioSidebar onSetTrimRange={() => {
+        audioTools.setExportSelection(true);
+        rangeStart.current?.focus();
+        rangeStart.current?.select();
+      }} transcription={transcription} audioTools={audioTools} modelReady={modelReady}
+        onOpenAudioSettings={onOpenAudioSettings} onOpenFonts={onOpenFonts}
+        />
       <div className="media-workspace-main">
         <AudioSourceBar audio={audioTools} transcription={transcription} />
         <div className="preview-stack audio-preview-stack">
-          <AudioPreview transcription={transcription} audioTools={audioTools} />
+          <AudioPreview startInput={rangeStart} transcription={transcription} audioTools={audioTools} />
         </div>
       </div>
       {captionsOpen && <SubtitleEditor tools={transcription} key={transcription.source} />}

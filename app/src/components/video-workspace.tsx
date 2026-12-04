@@ -10,6 +10,7 @@ import { SavedOutputAlert } from "@/components/saved-output-alert";
 import { PreviewRangeActions } from "@/components/previews/video-player-shell";
 import { VideoPreview } from "@/components/previews/video-preview";
 import { VideoResultCompare } from "@/components/previews/video-result-compare";
+import { MediaSourceBar } from "@/components/previews/media-source-bar";
 import { VideoSourceBar } from "@/components/previews/video-source-bar";
 import { VideoSidebar } from "@/components/sidebars/video-sidebar";
 import type { useDerivedUiState } from "@/hooks/use-derived-ui-state";
@@ -79,6 +80,7 @@ export function VideoWorkspace({
   appendLog,
 }: VideoWorkspaceProps) {
   const [editRange, setEditRange] = useState(false);
+  const [showRunningSetup, setShowRunningSetup] = useState(false);
   const [generationSetupPath, setGenerationSetupPath] = useState("");
   const [comparingUpscale, setComparingUpscale] = useState(false);
   const isTrim = videoForm.action === "trim_mp4";
@@ -97,15 +99,15 @@ export function VideoWorkspace({
   const isWan22 = videoForm.action === "wan22_generate";
   const isGenerating = isWan22 || videoForm.action === "wan21_generate";
   const generated = videoJobs.generatedVideo;
-  const currentGeneration = generated?.action === videoForm.action && generated.path === videoMedia.inputPath ? generated : null;
-  const reviewingGeneration = Boolean(currentGeneration && currentGeneration.path !== generationSetupPath && !videoForm.isRunning);
+  const currentGeneration = videoMedia.metadata && generated?.action === videoForm.action && generated.path === videoMedia.inputPath ? generated : null;
+  const reviewingGeneration = Boolean(currentGeneration && currentGeneration.path !== generationSetupPath && !videoJobs.isRunning);
   const referencePath = filePickers.wan22ReferencePath;
   const wanReference = referencePath ? [{ id: referencePath, path: referencePath, name: fileName(referencePath), src: localAssetSrc(referencePath) }] : [];
   const modelCheck = toolState.checks[isWan22 ? "wan22" : "wan21"];
   const wanStatus = isWan22 ? toolState.wan22Status : toolState.wan21Status;
   const modelReady = modelCheck === "checked" && Boolean(wanStatus?.runtimeReady && wanStatus.modelReady);
   const modelLabel = isWan22 ? "WAN 2.2" : "WAN 2.1";
-  const canReplaceReference = isWan22 && !videoForm.isRunning && !reviewingGeneration;
+  const canReplaceReference = isWan22 && !videoJobs.isRunning && !reviewingGeneration;
   function dropReference(paths: string[]) {
     const path = paths.find(candidate => /\.(png|jpe?g|webp|bmp)$/i.test(candidate));
     if (path) filePickers.setWan22Reference(path);
@@ -114,9 +116,9 @@ export function VideoWorkspace({
   const composer = isGenerating && !reviewingGeneration && (
     <GenerativePromptBox prompt={isWan22 ? videoForm.wan22Prompt : videoForm.wan21Prompt}
       placeholder="Describe the video you want to generate…" submitTitle="Generate video"
-      isRunning={videoForm.isRunning} disabled={!modelReady || transcription.busy}
+      isRunning={videoJobs.isRunning} disabled={!modelReady}
       onPromptChange={isWan22 ? videoForm.setWan22Prompt : videoForm.setWan21Prompt}
-      onSubmit={videoJobs.runJob} onCancel={isWan22 ? videoJobs.cancelWan22 : videoJobs.cancelWan21}
+      onSubmit={() => { setShowRunningSetup(false); void videoJobs.runJob(); }} onCancel={videoJobs.cancel}
       attachments={isWan22 ? {
         references: wanReference,
         onChoose: filePickers.chooseWan22Reference,
@@ -127,7 +129,7 @@ export function VideoWorkspace({
         chooseLabel: wanReference.length ? "Replace reference image" : "Add reference image",
         help: "WAN 2.2 supports one optional reference image.",
       } : undefined}
-      modelPicker={<ModelPicker value={videoForm.action} options={wanModels} disabled={videoForm.isRunning} onChange={next => {
+      modelPicker={<ModelPicker value={videoForm.action} options={wanModels} onChange={next => {
         if (next === "wan22_generate" && !videoForm.wan22Prompt) videoForm.setWan22Prompt(videoForm.wan21Prompt);
         if (next === "wan21_generate" && !videoForm.wan21Prompt) videoForm.setWan21Prompt(videoForm.wan22Prompt);
         videoForm.setAction(next);
@@ -135,18 +137,22 @@ export function VideoWorkspace({
   );
   const generationStatus = !isGenerating ? null : reviewingGeneration && currentGeneration ? (
     <SavedOutputAlert key={currentGeneration.path} path={currentGeneration.path} title="Result ready" />
-  ) : !modelReady && !videoForm.isRunning ? (
+  ) : !modelReady && !videoJobs.isRunning ? (
     <SidebarAlert severity={modelCheck === "checked" ? "setup" : "ready"}
       title={modelCheck === "failed" ? `Could not check ${modelLabel}` : modelCheck === "checked" ? `${modelLabel} setup required` : `Checking ${modelLabel}`}
       actions={modelCheck === "failed" ? <SecondaryButton type="button" onClick={onRetryToolChecks}>Retry check</SecondaryButton>
         : modelCheck === "checked" && <PrimaryButton type="button" onClick={onOpenWanSetup}>Set up model</PrimaryButton>}>
       {modelCheck === "checked" && wanStatus?.message && <p>{wanStatus.message}</p>}
     </SidebarAlert>
-  ) : currentGeneration && !videoForm.isRunning && videoJobs.currentJob?.kind === "saved" ? (
-    <SecondaryButton type="button" onClick={() => setGenerationSetupPath("")}>Review result</SecondaryButton>
+  ) : generated && !videoJobs.isRunning && videoJobs.currentJob?.kind === "saved" ? (
+    <SecondaryButton type="button" onClick={() => {
+      setGenerationSetupPath("");
+      if (videoMedia.inputPath !== generated.path) void videoMedia.loadVideo(generated.path);
+    }}>Review result</SecondaryButton>
   ) : null;
-  const hasVideoPreview = !isGenerating || Boolean(videoMedia.inputPath);
-  const captionsOpen = Boolean(transcription.displayProject && transcription.duration > 0 && transcription.tab === "subtitles" && !isGenerating && !reviewingUpscale);
+  const hasVideoPreview = !isGenerating || Boolean(videoMedia.metadata);
+  const isCaptionTool = videoForm.action === "transcribe";
+  const captionsOpen = isCaptionTool && Boolean(transcription.displayProject && transcription.duration > 0 && transcription.tab === "subtitles");
   const fitRange = () => void videoMedia.loadPreviewRange(videoInteraction.trimStart, videoInteraction.trimEnd);
   const showFullRange = () => void videoMedia.loadPreviewRange(0, videoMetrics.duration);
   const eta = estimateVideoEta({
@@ -182,10 +188,6 @@ export function VideoWorkspace({
         modelCompare={modelCompare}
         derivedState={derivedState}
         preferredModelDevice={preferredModelDevice}
-        rangeFitted={videoTimeline.isPreviewFitted}
-        canFitRange={videoTimeline.canFitSelection}
-        onFitRange={fitRange}
-        onFullRange={showFullRange}
         onTrimStart={videoPlayback.setStart}
         onTrimEnd={videoPlayback.setEnd}
         onOpenUpscaleSetup={onOpenUpscaleSetup}
@@ -198,7 +200,12 @@ export function VideoWorkspace({
         upscaleReviewActions={upscaleReviewActions}
         jobProgress={jobProgress}
         jobStep={jobStep} />
-      {hasVideoPreview ? <div className="media-workspace-main">
+      {isGenerating && videoJobs.currentJob?.kind === "running" && !showRunningSetup ? (
+        <div className="media-workspace-main">
+          <MediaSourceBar name={modelLabel} metadata="Local generation"
+            actions={<SecondaryButton type="button" onClick={() => setShowRunningSetup(true)}>Back to tool</SecondaryButton>} />
+        </div>
+      ) : hasVideoPreview ? <div className="media-workspace-main">
         <VideoSourceBar media={videoMedia}
           onBackToTool={reviewingGeneration && currentGeneration ? () => setGenerationSetupPath(currentGeneration.path)
             : reviewingUpscale && upscaleResult ? async () => {
@@ -206,15 +213,16 @@ export function VideoWorkspace({
               await videoMedia.loadVideo(upscaleResult.inputPath);
               videoInteraction.setTrimStart(upscaleResult.sourceStart);
               videoInteraction.setTrimEnd(upscaleResult.sourceEnd);
-            } : captionsOpen && videoForm.action === "transcribe" ? () => transcription.setTab("log") : undefined}
-          canOpenProject={Boolean(videoMedia.metadata) && !transcription.busy && !transcription.blocked && !transcription.isGroupingPreview && videoForm.action === "transcribe"}
+            } : captionsOpen ? () => transcription.setTab("log") : undefined}
+          canOpenProject={isCaptionTool && Boolean(videoMedia.metadata) && !transcription.busy && !transcription.blocked && !transcription.isGroupingPreview}
           onOpenProject={() => void transcription.importProject()} />
         <div className="preview-stack video-preview-stack">
           <VideoPreview
             caption={reviewingUpscale && upscaleResult ? comparingUpscale && videoMedia.previewSrc && (
               <VideoResultCompare key={upscaleResult.outputPath} sourcePath={upscaleResult.inputPath} sourceStart={upscaleResult.sourceStart}
                 resultRef={videoInteraction.videoRef} resultSrc={videoMedia.previewSrc} />
-            ) : <><SubtitleCaption tools={transcription} /><VideoEffectsComparison tools={transcription} videoRef={videoInteraction.videoRef} /></>}
+            ) : isCaptionTool ? <SubtitleCaption tools={transcription} />
+              : videoForm.action === "video_effects" && <VideoEffectsComparison tools={transcription} videoRef={videoInteraction.videoRef} />}
             videoRef={videoInteraction.videoRef}
             timelineRef={videoInteraction.timelineRef}
             thumbnailGridRef={videoInteraction.thumbnailGridRef}
@@ -249,13 +257,13 @@ export function VideoWorkspace({
             onEnded={() => videoInteraction.setIsVideoPlaying(false)}
             onTogglePlayback={videoPlayback.togglePlayback}
             onToggleMute={videoPlayback.toggleMute}
-            previewSettings={
+            previewSettings={(
               <>
                 <PreviewRangeActions
                   medium="Video" isFitted={videoTimeline.isPreviewFitted} canFit={videoTimeline.canFitSelection}
                   isLoading={videoMedia.isLoading} ready={Boolean(videoMedia.metadata)}
                   onFit={fitRange} onShowFull={showFullRange} />
-                {!isTrim && !reviewingUpscale && (
+                {!reviewingUpscale && !isTrim && (
                   <SwitchRow checked={editRange} onCheckedChange={setEditRange}>
                     Show trim handles
                   </SwitchRow>
@@ -272,10 +280,10 @@ export function VideoWorkspace({
                   onCheckedChange={videoInteraction.setLoopPlayback}
                   help="When enabled, playback restarts automatically when the preview reaches the end of the selected range or full video."
                 >
-                  Play on loop
+                  Loop playback
                 </SwitchRow>
               </>
-            }
+            )}
             onUpdateTimelineHover={videoPlayback.updateTimelineHover}
             onClearTimelineHover={() => videoInteraction.setTimelineHoverTime(null)}
             onScrubTimeline={videoPlayback.scrubTimeline}
@@ -285,7 +293,7 @@ export function VideoWorkspace({
             onStopTrimDrag={videoPlayback.stopTrimDrag}
             formatTime={formatTimecode}
             imageSource={imageSource} />
-          {!isGenerating && !reviewingUpscale && (
+          {isCaptionTool && (
             <SubtitleTimeline tools={transcription} visibleStart={videoTimeline.visibleStart} visibleEnd={videoTimeline.visibleEnd} />
           )}
           {composer}

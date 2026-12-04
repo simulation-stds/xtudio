@@ -14,6 +14,13 @@ export type UpdateAvailability = {
   libavif: boolean;
   libwebp: boolean;
   mozjpeg: boolean;
+  checks: ToolUpdateCheck[];
+};
+
+export type ToolUpdateCheck = {
+  tool: "facefusion" | "supir";
+  status: "unavailable" | "current" | "available" | "failed";
+  message?: string;
 };
 
 export function createEmptyUpdateAvailability(): UpdateAvailability {
@@ -33,5 +40,6 @@ export function createEmptyUpdateAvailability(): UpdateAvailability {
     libavif: false,
     libwebp: false,
     mozjpeg: false,
+    checks: [],
   };
 }

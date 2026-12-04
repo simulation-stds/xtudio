@@ -1,7 +1,8 @@
+import type { JobTracker, RunningJob } from "@/hooks/use-running-jobs";
 import { useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { useModelCompareInteraction } from "@/hooks/use-model-compare-interaction";
-import { formatTime } from "@/lib/media-utils";
+import { fileName, formatTime } from "@/lib/media-utils";
 import { resolveModelDevice } from "@/lib/model-devices";
 
 type ModelPreview = {
@@ -26,6 +27,8 @@ type UseModelCompareArgs = {
   tileSize: string;
   threads: string;
   appendLog: (message: string) => void;
+  jobs: JobTracker;
+  activeJobs: RunningJob[];
 };
 
 export function useModelCompare({
@@ -37,9 +40,12 @@ export function useModelCompare({
   tileSize,
   threads,
   appendLog,
+  jobs,
+  activeJobs,
 }: UseModelCompareArgs) {
   const [isCompareOpen, setIsCompareOpen] = useState(false);
   const [isComparingModels, setIsComparingModels] = useState(false);
+  const [compareError, setCompareError] = useState("");
   const [modelPreviews, setModelPreviews] = useState<ModelPreview[]>([]);
   const [compareOriginal, setCompareOriginal] = useState("");
   const [compareInputPath, setCompareInputPath] = useState("");
@@ -77,7 +83,11 @@ export function useModelCompare({
       return;
     }
 
+    const id = jobs.begin({ category: "video", action: "compare-models", source: inputPath,
+      sourceLabel: fileName(inputPath), label: "Compare upscale models" });
+    if (!id) return;
     setIsComparingModels(true);
+    setCompareError("");
     setModelPreviews([]);
     setCompareOriginal("");
     setCompareInputPath(inputPath.trim());
@@ -87,6 +97,7 @@ export function useModelCompare({
     appendLog(`Testing Real-ESRGAN models at ${formatTime(currentTime)}...`);
     try {
       const result = await invoke<ModelCompareResult>("compare_realesrgan_models", {
+        jobId: id,
         path: inputPath.trim(),
         currentTime,
         device: resolveModelDevice(selectedDevice, preferredModelDevice),
@@ -99,8 +110,11 @@ export function useModelCompare({
       setSelectedCompareModel(result.previews[0]?.model || "");
       appendLog(`Generated ${result.previews.length} model previews.`);
     } catch (error) {
-      appendLog(`Model test failed: ${String(error).trim()}`);
+      const message = String(error).trim();
+      setCompareError(message);
+      appendLog(`Model test failed: ${message}`);
     } finally {
+      jobs.finish(id);
       setIsComparingModels(false);
     }
   }
@@ -113,10 +127,14 @@ export function useModelCompare({
     setIsCompareOpen(true);
   }
 
+  const activity = activeJobs.find(job => job.category === "video" && job.action === "compare-models");
   return {
+    activity,
+    cancel: () => activity ? jobs.cancel(activity.id) : Promise.resolve(),
     compareViewRef,
     isCompareOpen,
     isComparingModels,
+    compareError,
     modelPreviews,
     compareOriginal,
     compareFrameTime,

@@ -1,43 +1,31 @@
-import { useState } from "react";
 import { SavedOutputAlert } from "@/components/saved-output-alert";
 import { SidebarAlert } from "@/components/sidebar-alert";
 import { Button } from "@/components/ui/button";
 import type { useVideoJobs } from "@/hooks/use-video-jobs";
 
-export function VideoJobAlert({ job, action, step, progress, onCancel, onRetry, retryDisabled, successTitle }: {
+export function VideoJobAlert({ job, step, progress, onCancel, onRetry, retryDisabled, successTitle, cancelLabel = "Cancel" }: {
   job: NonNullable<ReturnType<typeof useVideoJobs>["currentJob"]>;
-  action: string;
   step: string;
   progress: number;
   onCancel?: () => Promise<void>;
   onRetry: () => void;
   retryDisabled: boolean;
   successTitle?: string;
+  cancelLabel?: string;
 }) {
-  const [actionError, setActionError] = useState("");
-  const [cancelRequested, setCancelRequested] = useState(false);
-
   if (job.kind === "saved") {
     return <SavedOutputAlert path={job.outputPath} title={successTitle} />;
   }
 
   if (job.kind === "running") {
     return (
-      <SidebarAlert severity="running" title={action}
-        detail={progress > 0 ? `${Math.round(progress)}%` : undefined}
+      <SidebarAlert severity="running" title={job.label}
+        detail={job.sourceLabel}
         progress={progress > 0 ? progress : undefined}
-        actions={onCancel && <Button variant="outline" type="button" disabled={cancelRequested} onClick={async () => {
-          setActionError("");
-          setCancelRequested(true);
-          try {
-            await onCancel();
-          } catch {
-            setCancelRequested(false);
-            setActionError("Could not cancel this job. Try again.");
-          }
-        }}>Cancel</Button>}>
-        <p>{cancelRequested ? "Cancellation requested…" : step === "Idle" ? "Starting…" : step}</p>
-        {actionError && <p role="alert">{actionError}</p>}
+        actions={onCancel && <Button variant="outline" type="button" disabled={job.cancelling} onClick={onCancel}>
+          {cancelLabel}
+        </Button>}>
+        <p>{job.cancelling ? "Cancellation requested…" : step}</p>
       </SidebarAlert>
     );
   }

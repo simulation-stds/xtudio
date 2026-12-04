@@ -1,3 +1,5 @@
+mod jobs;
+mod exports;
 mod realesrgan;
 mod adaptive_palette;
 mod video_effects;
@@ -35,6 +37,8 @@ use std::{
 use tauri::{Emitter, Manager};
 
 static CANCEL_UPSCALE: AtomicBool = AtomicBool::new(false);
+static WAN22_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+static WAN21_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 const FACEFUSION_ENV_NAME: &str = "videotools-facefusion";
 #[cfg(not(target_os = "linux"))]
 const SUPIR_ENV_NAME: &str = "videotools-supir";
@@ -665,6 +669,25 @@ struct UpdateAvailability {
     libavif: bool,
     libwebp: bool,
     mozjpeg: bool,
+    checks: Vec<ToolUpdateCheck>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ToolUpdateCheck {
+    tool: &'static str,
+    status: ToolUpdateStatus,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    message: Option<String>,
+}
+
+#[derive(Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+enum ToolUpdateStatus {
+    Unavailable,
+    Current,
+    Available,
+    Failed,
 }
 
 #[derive(Serialize, Deserialize, Clone)]
@@ -935,6 +958,7 @@ struct ToolStorage {
 #[derive(Serialize, Clone)]
 #[serde(rename_all = "camelCase")]
 struct ProgressEvent {
+    job_id: Option<String>,
     stage: String,
     message: String,
     progress: Option<f64>,
@@ -1232,27 +1256,21 @@ fn detect_tools() -> ToolStatus {
 async fn check_tool_updates() -> Result<UpdateAvailability, String> {
     tauri::async_runtime::spawn_blocking(check_tool_updates_blocking)
         .await
-        .map_err(|err| format!("Update check task failed: {err}"))
+        .map_err(|err| format!("Update check task failed: {err}"))?
 }
 
-fn check_tool_updates_blocking() -> UpdateAvailability {
+fn check_tool_updates_blocking() -> Result<UpdateAvailability, String> {
     let git = find_tool("git");
-    let facefusion = git
-        .as_deref()
-        .map(|git| git_repo_has_update(git, &facefusion_repo_dir()))
-        .unwrap_or(false);
-    let supir = git
-        .as_deref()
-        .map(|git| git_repo_has_update(git, &supir_repo_dir()))
-        .unwrap_or(false);
+    let facefusion = check_repo_update("facefusion", git.as_deref(), &facefusion_repo_dir());
+    let supir = check_repo_update("supir", git.as_deref(), &supir_repo_dir());
 
-    UpdateAvailability {
+    Ok(UpdateAvailability {
         ffmpeg: false,
         miniforge: false,
         realesrgan: false,
         rife: false,
-        facefusion,
-        supir,
+        facefusion: facefusion.status == ToolUpdateStatus::Available,
+        supir: supir.status == ToolUpdateStatus::Available,
         supir_xformers: false,
         flux2: false,
         wan21: false,
@@ -1262,50 +1280,88 @@ fn check_tool_updates_blocking() -> UpdateAvailability {
         libavif: false,
         libwebp: false,
         mozjpeg: false,
-    }
+        checks: vec![facefusion, supir],
+    })
 }
 
-fn git_repo_has_update(git: &str, repo_dir: &Path) -> bool {
+fn check_repo_update(tool: &'static str, git: Option<&str>, repo: &Path) -> ToolUpdateCheck {
+    let (status, message) = if !repo.join(".git").exists() {
+        (ToolUpdateStatus::Unavailable, None)
+    } else {
+        match git.ok_or_else(|| "Git is required to check this tool.".to_string())
+            .and_then(|git| git_repo_has_update(git, repo))
+        {
+            Ok(true) => (ToolUpdateStatus::Available, None),
+            Ok(false) => (ToolUpdateStatus::Current, None),
+            Err(error) => (ToolUpdateStatus::Failed, Some(error)),
+        }
+    };
+    ToolUpdateCheck { tool, status, message }
+}
+
+fn git_repo_has_update(git: &str, repo_dir: &Path) -> Result<bool, String> {
     if !repo_dir.join(".git").exists() {
-        return false;
+        return Ok(false);
     }
 
-    let fetch_ok = Command::new(git)
+    let fetch = Command::new(git)
         .args(["-C"])
         .arg(repo_dir)
         .args(["fetch", "--quiet"])
-        .status()
-        .map(|status| status.success())
-        .unwrap_or(false);
+        .env("GIT_TERMINAL_PROMPT", "0")
+        .output()
+        .map_err(|error| error.to_string())?;
 
-    if !fetch_ok {
-        return false;
+    if !fetch.status.success() {
+        let stderr = String::from_utf8_lossy(&fetch.stderr);
+        return Err(format!("Git could not fetch the latest version. {}", stderr.trim()));
     }
 
-    let Some(local_head) = git_rev_parse(git, repo_dir, "HEAD") else {
-        return false;
-    };
-    let Some(upstream_head) = git_rev_parse(git, repo_dir, "@{u}") else {
-        return false;
-    };
-
-    local_head != upstream_head
-}
-
-fn git_rev_parse(git: &str, repo_dir: &Path, rev: &str) -> Option<String> {
     let output = Command::new(git)
         .args(["-C"])
         .arg(repo_dir)
-        .args(["rev-parse", rev])
+        .args(["rev-list", "--count", "HEAD..@{u}"])
         .output()
-        .ok()?;
-
+        .map_err(|error| error.to_string())?;
     if !output.status.success() {
-        return None;
+        return Err("Could not compare the installed version with its upstream branch.".into());
     }
+    String::from_utf8_lossy(&output.stdout)
+        .trim()
+        .parse::<u64>()
+        .map(|count| count > 0)
+        .map_err(|_| "Could not read the upstream update count.".into())
+}
 
-    let value = String::from_utf8_lossy(&output.stdout).trim().to_string();
-    (!value.is_empty()).then_some(value)
+#[cfg(test)]
+mod tool_update_tests {
+    use super::*;
+
+    #[test]
+    fn update_check_distinguishes_unavailable_current_available_and_failed() {
+        let Some(git) = find_tool("git") else { return };
+        let temp = tempfile::tempdir().unwrap();
+        let upstream = temp.path().join("upstream");
+        let installed = temp.path().join("installed");
+        let git_in = |directory: &Path, args: &[&str]| {
+            let result = Command::new(&git)
+                .current_dir(directory)
+                .args(["-c", "user.name=Update Test", "-c", "user.email=update@example.invalid", "-c", "commit.gpgsign=false"])
+                .args(args).output().unwrap();
+            assert!(result.status.success(), "{}", String::from_utf8_lossy(&result.stderr));
+        };
+        let status = |path: &Path| check_repo_update("facefusion", Some(&git), path).status;
+        assert!(status(&installed) == ToolUpdateStatus::Unavailable);
+        git_in(temp.path(), &["init", "-b", "main", "upstream"]);
+        git_in(&upstream, &["commit", "--allow-empty", "-m", "Initial"]);
+        git_in(temp.path(), &["clone", "upstream", "installed"]);
+        git_in(&installed, &["commit", "--allow-empty", "-m", "Local change"]);
+        assert!(status(&installed) == ToolUpdateStatus::Current);
+        git_in(&upstream, &["commit", "--allow-empty", "-m", "New version"]);
+        assert!(status(&installed) == ToolUpdateStatus::Available);
+        std::fs::rename(upstream, temp.path().join("offline")).unwrap();
+        assert!(status(&installed) == ToolUpdateStatus::Failed);
+    }
 }
 
 #[tauri::command]
@@ -1504,6 +1560,7 @@ async fn sample_contact_sheet(
     end: f64,
     count: u32,
     tile_width: u32,
+    job_id: Option<String>,
 ) -> Result<Vec<Thumbnail>, String> {
     if !(1..=48).contains(&count)
         || !start.is_finite()
@@ -1516,7 +1573,7 @@ async fn sample_contact_sheet(
     if !matches!(tile_width, 320 | 480 | 640) {
         return Err("Select a contact sheet tile width of 320, 480, or 640 pixels.".into());
     }
-    tauri::async_runtime::spawn_blocking(move || {
+    jobs::spawn(job_id, move || {
         let input = PathBuf::from(path);
         if !input.is_file() {
             return Err("Input video does not exist.".into());
@@ -1530,6 +1587,7 @@ async fn sample_contact_sheet(
             "scale={tile_width}:{tile_height}:flags=lanczos:force_original_aspect_ratio=decrease,setsar=1"
         );
         for index in 0..count {
+            jobs::check_cancelled(&CANCEL_UPSCALE)?;
             let mut time = start + (f64::from(index) + 0.5) * interval;
             let output = scratch.path().join(format!("frame-{index}.jpg"));
             match create_thumbnail(&ffmpeg, &input, &output, time, &filter, "2") {
@@ -1568,7 +1626,6 @@ async fn sample_contact_sheet(
         Ok(frames)
     })
     .await
-    .map_err(|err| format!("Contact sheet task failed: {err}"))?
 }
 
 #[tauri::command]
@@ -1636,7 +1693,7 @@ fn list_rife_models() -> Result<Vec<RifeModel>, String> {
             if name == "jobs" || models.iter().any(|item: &RifeModel| item.name == name) {
                 continue;
             }
-            if path.join("flownet.param").exists() && path.join("flownet.bin").exists() {
+            if rife_model_ready(&path) {
                 let size_bytes = dir_size(&path);
                 models.push(RifeModel {
                     name: name.to_string(),
@@ -1861,21 +1918,20 @@ impl OutputKind {
     }
 }
 
-fn output_dir_for(kind: OutputKind) -> Result<PathBuf, String> {
+fn output_dir_for(kind: OutputKind, tool: &str) -> Result<PathBuf, String> {
     let settings = get_app_settings()?;
     let output_dir = workspace_root()
         .join(settings.default_download_folder)
-        .join(kind.folder_name());
+        .join(kind.folder_name())
+        .join(tool);
     fs::create_dir_all(&output_dir).map_err(|err| err.to_string())?;
     Ok(output_dir)
 }
 
-fn ffmpeg_output_kind(action: &str, audio_format: Option<&str>) -> OutputKind {
+fn ffmpeg_output_kind(action: &str) -> OutputKind {
     match action {
         "extract_frame" => OutputKind::Image,
-        "video_audio" if audio_format == Some("wav") || audio_format == Some("mp3") => {
-            OutputKind::Audio
-        }
+        "video_audio" => OutputKind::Audio,
         _ => OutputKind::Video,
     }
 }
@@ -1950,9 +2006,8 @@ fn save_text_to_downloads(
         Some(5.0),
         Some("Saving output"),
     );
-    let folder = output_dir_for(OutputKind::Image)?;
-    let output_path = folder.join(safe_output_filename(&output_name, "download.txt"));
-    fs::write(&output_path, text).map_err(|err| err.to_string())?;
+    let folder = output_dir_for(OutputKind::Image, "extract-palette")?;
+    let output_path = exports::write(folder.join(safe_output_filename(&output_name, "download.txt")), text.as_bytes())?;
     emit_progress_detail(
         &app,
         "Image Export",
@@ -1966,12 +2021,28 @@ fn save_text_to_downloads(
     })
 }
 
+#[derive(Deserialize)]
+#[serde(rename_all = "kebab-case")]
+enum ImageExportTool { Dither, ExtractPalette, ContactSheet, Upscale, SkinEnhance }
+
+impl ImageExportTool {
+    fn folder(&self) -> &'static str {
+        match self {
+            Self::Dither => "dither",
+            Self::ExtractPalette => "extract-palette",
+            Self::ContactSheet => "contact-sheet",
+            Self::Upscale => "upscale",
+            Self::SkinEnhance => "skin-enhance",
+        }
+    }
+}
+
 #[tauri::command]
 fn save_data_url_to_downloads(
     app: tauri::AppHandle,
     output_name: String,
     data_url: String,
-    preserve_existing: Option<bool>,
+    tool: ImageExportTool,
 ) -> Result<JobResult, String> {
     emit_progress_detail(
         &app,
@@ -1986,19 +2057,14 @@ fn save_data_url_to_downloads(
     let bytes = general_purpose::STANDARD
         .decode(encoded)
         .map_err(|err| format!("Data URL decode failed: {err}"))?;
-    let folder = output_dir_for(OutputKind::Image)?;
+    let folder = output_dir_for(OutputKind::Image, tool.folder())?;
     let file_name = safe_output_filename(&output_name, "download.bin");
-    let output_path = if preserve_existing.unwrap_or(false) {
-        let path = unique_output_path(&folder, &file_name);
-        let mut staged = tempfile::NamedTempFile::new_in(&folder).map_err(|err| err.to_string())?;
-        staged.write_all(&bytes).map_err(|err| err.to_string())?;
-        staged.persist_noclobber(&path).map_err(|err| err.to_string())?;
-        path
-    } else {
-        let path = folder.join(file_name);
-        fs::write(&path, bytes).map_err(|err| err.to_string())?;
-        path
-    };
+    let output_path = exports::write(folder.join(file_name), &bytes)?;
+    if matches!(tool, ImageExportTool::SkinEnhance) {
+        if let Err(error) = app.asset_protocol_scope().allow_file(&output_path) {
+            eprintln!("Could not open the saved Skin Enhance preview: {error}");
+        }
+    }
     emit_progress_detail(
         &app,
         "Image Export",
@@ -2110,16 +2176,27 @@ fn extract_gif_frames(app: tauri::AppHandle, input_path: String) -> Result<GifFr
 }
 
 #[tauri::command]
-fn save_gif_frames_to_downloads(
+async fn save_gif_frames_to_downloads(
+    app: tauri::AppHandle,
+    output_name: String,
+    frames: Vec<GifFrameInput>,
+    job_id: Option<String>,
+) -> Result<JobResult, String> {
+    jobs::spawn(job_id, move || save_gif_frames_blocking(app, output_name, frames)).await
+}
+
+fn save_gif_frames_blocking(
     app: tauri::AppHandle,
     output_name: String,
     frames: Vec<GifFrameInput>,
 ) -> Result<JobResult, String> {
+    jobs::reset_legacy(&CANCEL_UPSCALE);
     if frames.is_empty() {
         return Err("No GIF frames were provided.".into());
     }
     let ffmpeg = find_tool("ffmpeg").ok_or("FFmpeg was not found.")?;
-    let output_path = output_dir_for(OutputKind::Image)?.join(output_gif_name(&output_name));
+    let output = exports::ExportFile::new(output_dir_for(OutputKind::Image, "dither")?.join(output_gif_name(&output_name)))?;
+    let output_path = output.path();
     let temp_dir = workspace_root()
         .join("temp")
         .join(format!("dither_gif_{}", timestamp_id()));
@@ -2138,6 +2215,7 @@ fn save_gif_frames_to_downloads(
     );
 
     for (index, frame) in frames.iter().enumerate() {
+        jobs::check_cancelled(&CANCEL_UPSCALE)?;
         let frame_path = temp_dir.join(format!("frame_{:08}.png", index + 1));
         write_data_url_to_path(&frame.data_url, &frame_path)?;
         concat.push_str(&format!("file '{}'\n", concat_file_path(&frame_path)));
@@ -2198,6 +2276,8 @@ fn save_gif_frames_to_downloads(
     )?;
 
     fs::remove_dir_all(&temp_dir).ok();
+    jobs::check_cancelled(&CANCEL_UPSCALE)?;
+    let output_path = output.finish()?;
     emit_progress_detail(
         &app,
         "GIF export",
@@ -2215,17 +2295,16 @@ fn save_gif_frames_to_downloads(
 async fn run_image_compress_job(
     app: tauri::AppHandle,
     options: ImageCompressOptions,
+    job_id: Option<String>,
 ) -> Result<ImageCompressResult, String> {
-    tauri::async_runtime::spawn_blocking(move || run_image_compress_job_blocking(app, options))
-        .await
-        .map_err(|err| format!("Image compressor task failed: {err}"))?
+    jobs::spawn(job_id, move || run_image_compress_job_blocking(app, options)).await
 }
 
 fn run_image_compress_job_blocking(
     app: tauri::AppHandle,
     options: ImageCompressOptions,
 ) -> Result<ImageCompressResult, String> {
-    CANCEL_UPSCALE.store(false, Ordering::SeqCst);
+    jobs::reset_legacy(&CANCEL_UPSCALE);
     let input_path = PathBuf::from(&options.input_path);
     if !input_path.exists() {
         return Err("Input image does not exist.".into());
@@ -2233,15 +2312,12 @@ fn run_image_compress_job_blocking(
 
     let format = normalized_image_compress_format(&options.format);
     let quality = options.quality.clamp(1, 100);
-    let temp_dir = PathBuf::from(get_app_settings()?.temp_folder)
-        .join(format!("image_compress_{}", timestamp_id()));
-    fs::create_dir_all(&temp_dir).map_err(|err| err.to_string())?;
-    let output_path = if options.preview_only {
-        temp_dir.join(image_compress_output_name("compress_preview", format))
-    } else {
-        output_dir_for(OutputKind::Image)?
-            .join(image_compress_output_name(&options.output_name, format))
-    };
+    let temp_root = PathBuf::from(get_app_settings()?.temp_folder);
+    fs::create_dir_all(&temp_root).map_err(|err| err.to_string())?;
+    let scratch = tempfile::Builder::new().prefix("image_compress_")
+        .tempdir_in(temp_root).map_err(|err| err.to_string())?;
+    let temp_dir = scratch.path().to_path_buf();
+    let output_path = temp_dir.join(image_compress_output_name("compress_preview", format));
     let mut log = String::new();
     let animated_input = is_gif_path(&input_path);
     let preserve_animation = options.preserve_animation && animated_input;
@@ -2342,10 +2418,15 @@ fn run_image_compress_job_blocking(
         _ => Err("Unsupported image compressor format.".into()),
     };
 
+    jobs::check_cancelled(&CANCEL_UPSCALE)?;
     result?;
-    if !options.preview_only {
-        fs::remove_dir_all(&temp_dir).ok();
-    }
+    let output_path = if options.preview_only {
+        output_path
+    } else {
+        let destination = output_dir_for(OutputKind::Image, "compress")?
+            .join(image_compress_output_name(&options.output_name, format));
+        exports::copy(&output_path, destination)?
+    };
 
     let input_size = file_size(&input_path);
     let output_size = file_size(&output_path);
@@ -2357,9 +2438,12 @@ fn run_image_compress_job_blocking(
         "Output is larger than source".to_string()
     };
 
-    app.asset_protocol_scope()
-        .allow_file(&output_path)
-        .map_err(|err| format!("Compressed image preview could not be opened: {err}"))?;
+    if options.preview_only {
+        app.asset_protocol_scope()
+            .allow_file(&output_path)
+            .map_err(|err| format!("Compressed image preview could not be opened: {err}"))?;
+        let _ = scratch.keep();
+    }
     emit_progress_detail(
         &app,
         "Image Compressor",
@@ -2398,7 +2482,7 @@ fn save_image_compress_preview(
         return Err("Compressor preview does not exist. Generate a preview first.".into());
     }
     let format = normalized_image_compress_format(&options.format);
-    let output_path = output_dir_for(OutputKind::Image)?
+    let destination = output_dir_for(OutputKind::Image, "compress")?
         .join(image_compress_output_name(&options.output_name, format));
     emit_progress_detail(
         &app,
@@ -2407,8 +2491,7 @@ fn save_image_compress_preview(
         Some(20.0),
         Some("Saving output"),
     );
-    fs::copy(&preview_path, &output_path)
-        .map_err(|err| format!("Failed to save compressor preview: {err}"))?;
+    let output_path = exports::copy(&preview_path, destination)?;
     emit_progress_detail(
         &app,
         "Image Compressor",
@@ -2427,7 +2510,16 @@ fn save_image_compress_preview(
 }
 
 #[tauri::command]
-fn run_ffmpeg_job(app: tauri::AppHandle, options: JobOptions) -> Result<JobResult, String> {
+async fn run_ffmpeg_job(
+    app: tauri::AppHandle,
+    options: JobOptions,
+    job_id: Option<String>,
+) -> Result<JobResult, String> {
+    jobs::spawn(job_id, move || run_ffmpeg_job_blocking(app, options)).await
+}
+
+fn run_ffmpeg_job_blocking(app: tauri::AppHandle, options: JobOptions) -> Result<JobResult, String> {
+    jobs::reset_legacy(&CANCEL_UPSCALE);
     let ffmpeg = find_tool("ffmpeg").ok_or("FFmpeg was not found.")?;
     let input_path = PathBuf::from(options.input_path);
     if !input_path.exists() {
@@ -2439,11 +2531,16 @@ fn run_ffmpeg_job(app: tauri::AppHandle, options: JobOptions) -> Result<JobResul
         &options.action,
         options.audio_format.as_deref(),
     );
-    let output_path = output_dir_for(ffmpeg_output_kind(
-        &options.action,
-        options.audio_format.as_deref(),
-    ))?
-    .join(output_name);
+    let output = exports::ExportFile::new(output_dir_for(
+        ffmpeg_output_kind(&options.action),
+        match options.action.as_str() {
+            "trim_mp4" => "trim",
+            "extract_frame" => "extract-frame",
+            "video_audio" => "extract-video-audio",
+            _ => return Err("Unknown action.".into()),
+        },
+    )?.join(output_name))?;
+    let output_path = output.path();
     let progress_step = ffmpeg_progress_step(&options.action, options.audio_format.as_deref());
 
     let mut command = Command::new(ffmpeg);
@@ -2513,6 +2610,8 @@ fn run_ffmpeg_job(app: tauri::AppHandle, options: JobOptions) -> Result<JobResul
         JobProgressRange::new(10.0, 95.0, progress_step),
     )?;
 
+    jobs::check_cancelled(&CANCEL_UPSCALE)?;
+    let output_path = output.finish()?;
     emit_progress_detail(
         &app,
         "FFmpeg",
@@ -2531,25 +2630,25 @@ fn run_ffmpeg_job(app: tauri::AppHandle, options: JobOptions) -> Result<JobResul
 async fn run_social_export_job(
     app: tauri::AppHandle,
     options: SocialExportOptions,
+    job_id: Option<String>,
 ) -> Result<JobResult, String> {
-    tauri::async_runtime::spawn_blocking(move || run_social_export_job_blocking(app, options))
-        .await
-        .map_err(|err| format!("Social export task failed: {err}"))?
+    jobs::spawn(job_id, move || run_social_export_job_blocking(app, options)).await
 }
 
 fn run_social_export_job_blocking(
     app: tauri::AppHandle,
     options: SocialExportOptions,
 ) -> Result<JobResult, String> {
-    CANCEL_UPSCALE.store(false, Ordering::SeqCst);
+    jobs::reset_legacy(&CANCEL_UPSCALE);
     let ffmpeg = find_tool("ffmpeg").ok_or("FFmpeg was not found.")?;
     let input_path = PathBuf::from(&options.input_path);
     if !input_path.exists() {
         return Err("Input video does not exist.".into());
     }
 
-    let output_path = output_dir_for(social_output_kind(&options.format))?
-        .join(social_output_name(&options.output_name, &options.format));
+    let output = exports::ExportFile::new(output_dir_for(social_output_kind(&options.format), "social-export")?
+        .join(social_output_name(&options.output_name, &options.format)))?;
+    let output_path = output.path();
     let mut full_log = String::new();
 
     emit_progress_detail(
@@ -2663,6 +2762,8 @@ fn run_social_export_job_blocking(
         )?;
     }
 
+    jobs::check_cancelled(&CANCEL_UPSCALE)?;
+    let output_path = output.finish()?;
     emit_progress_detail(
         &app,
         "Social Export",
@@ -2680,17 +2781,16 @@ fn run_social_export_job_blocking(
 async fn run_audio_job(
     app: tauri::AppHandle,
     options: AudioJobOptions,
+    job_id: Option<String>,
 ) -> Result<JobResult, String> {
-    tauri::async_runtime::spawn_blocking(move || run_audio_job_blocking(app, options))
-        .await
-        .map_err(|err| format!("Audio task failed: {err}"))?
+    jobs::spawn(job_id, move || run_audio_job_blocking(app, options)).await
 }
 
 fn run_audio_job_blocking(
     app: tauri::AppHandle,
     options: AudioJobOptions,
 ) -> Result<JobResult, String> {
-    CANCEL_UPSCALE.store(false, Ordering::SeqCst);
+    jobs::reset_legacy(&CANCEL_UPSCALE);
     let ffmpeg = find_tool("ffmpeg").ok_or("FFmpeg was not found.")?;
     let input_path = PathBuf::from(&options.input_path);
     if !input_path.exists() {
@@ -2699,7 +2799,8 @@ fn run_audio_job_blocking(
 
     let format = normalized_audio_format(&options.output_format);
     let output_name = audio_output_name(&options.output_name, &input_path, format);
-    let output_path = output_dir_for(OutputKind::Audio)?.join(output_name);
+    let output = exports::ExportFile::new(output_dir_for(OutputKind::Audio, if options.action == "trim" { "trim" } else { "convert" })?.join(output_name))?;
+    let output_path = output.path();
 
     emit_progress_detail(
         &app,
@@ -2729,6 +2830,8 @@ fn run_audio_job_blocking(
         JobProgressRange::new(10.0, 95.0, "Processing audio"),
     )?;
 
+    jobs::check_cancelled(&CANCEL_UPSCALE)?;
+    let output_path = output.finish()?;
     emit_progress_detail(
         &app,
         "Audio",
@@ -3062,6 +3165,7 @@ async fn delete_wan22(app: tauri::AppHandle) -> Result<JobResult, String> {
 }
 
 fn install_or_update_wan21_blocking(app: tauri::AppHandle) -> Result<JobResult, String> {
+    let _guard = WAN21_LOCK.try_lock().map_err(|_| "WAN 2.1 is already in use.")?;
     let conda = find_tool("conda")
         .ok_or("Conda was not found in PATH. Install Miniforge before installing Wan2.1.")?;
     let git =
@@ -3331,7 +3435,7 @@ fn run_wan21_model_download_attempt(
 }
 
 fn delete_wan21_blocking(app: tauri::AppHandle) -> Result<JobResult, String> {
-    CANCEL_UPSCALE.store(true, Ordering::SeqCst);
+    let _guard = WAN21_LOCK.try_lock().map_err(|_| "WAN 2.1 is already in use.")?;
     let tool_dir = wan21_tool_dir();
     let workspace = workspace_root();
     if !tool_dir.starts_with(&workspace) {
@@ -3378,6 +3482,7 @@ fn delete_wan21_blocking(app: tauri::AppHandle) -> Result<JobResult, String> {
 }
 
 fn install_or_update_wan22_blocking(app: tauri::AppHandle) -> Result<JobResult, String> {
+    let _guard = WAN22_LOCK.try_lock().map_err(|_| "WAN 2.2 is already in use.")?;
     let conda = find_tool("conda")
         .ok_or("Conda was not found in PATH. Install Miniforge before installing Wan2.2.")?;
     let git =
@@ -3564,7 +3669,7 @@ fn install_or_update_wan22_blocking(app: tauri::AppHandle) -> Result<JobResult, 
 }
 
 fn delete_wan22_blocking(app: tauri::AppHandle) -> Result<JobResult, String> {
-    CANCEL_UPSCALE.store(true, Ordering::SeqCst);
+    let _guard = WAN22_LOCK.try_lock().map_err(|_| "WAN 2.2 is already in use.")?;
     let tool_dir = wan22_tool_dir();
     let workspace = workspace_root();
     if !tool_dir.starts_with(&workspace) {
@@ -3935,21 +4040,74 @@ fn update_rife_blocking(
     app: tauri::AppHandle,
     selected_models: Option<Vec<String>>,
 ) -> Result<JobResult, String> {
-    install_github_release_tool(
-        &app,
-        "Update RIFE",
-        "nihui/rife-ncnn-vulkan",
-        "rife-ncnn-vulkan",
-        "rife-ncnn-vulkan.exe",
-        &["rife-ncnn-vulkan", "windows"],
-    )?;
-    if let Some(models) = selected_models.as_ref().filter(|items| !items.is_empty()) {
-        prune_rife_models(models)?;
+    static INSTALL: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let _guard = INSTALL.try_lock().map_err(|_| "A RIFE setup is already in progress.")?;
+    let selected = selected_models
+        .filter(|models| models.len() == 1)
+        .and_then(|mut models| models.pop())
+        .ok_or("Select one RIFE model to install.")?;
+    if !["rife-v4.6", "rife-v4.0", "rife-v3.1", "rife-anime"].contains(&selected.as_str()) {
+        return Err("Unknown RIFE model.".into());
     }
-    let tool_path = find_tool("rife-ncnn-vulkan").unwrap_or_default();
+    let executable = find_tool("rife-ncnn-vulkan");
+    if executable.as_deref().is_some_and(|path| rife_model_path(path, &selected).is_ok()) {
+        return Ok(JobResult {
+            output_path: executable.unwrap_or_default(),
+            log: "Selected RIFE model and runtime were already available.".into(),
+        });
+    }
+
+    let managed = workspace_root().join("tools/rife-ncnn-vulkan");
+    let runtime_dir = match executable {
+        Some(path) => executable_parent(path)?,
+        None => managed,
+    };
+    fs::create_dir_all(&runtime_dir).map_err(|error| error.to_string())?;
+    let cached = workspace_root().join("temp/tool_downloads");
+    fs::create_dir_all(&cached).map_err(|error| error.to_string())?;
+    let asset = latest_github_asset("nihui/rife-ncnn-vulkan", &["rife-ncnn-vulkan", "windows"])?;
+    let archive = cached.join(safe_output_filename(&asset.name, "rife-package.zip"));
+    if !archive.is_file() {
+        let download = tempfile::NamedTempFile::new_in(&cached).map_err(|error| error.to_string())?;
+        download_with_progress(&app, "RIFE setup", &asset.url, download.path())?;
+        zip::ZipArchive::new(download.reopen().map_err(|error| error.to_string())?)
+            .map_err(|error| format!("Invalid RIFE package: {error}"))?;
+        download.persist(&archive).map_err(|error| error.to_string())?;
+    }
+    let staging = tempfile::tempdir_in(&runtime_dir).map_err(|error| error.to_string())?;
+    unzip_archive(&archive, staging.path())?;
+    let binary = find_file_by_name(staging.path(), "rife-ncnn-vulkan.exe")
+        .ok_or("The RIFE package has no executable.")?;
+    let package = executable_parent(&binary)?;
+    let weights = rife_model_path(binary.to_string_lossy().as_ref(), &selected)
+        .map_err(|_| format!("The RIFE package does not include {selected}."))?;
+    let models = runtime_dir.join("models");
+    fs::create_dir_all(&models).map_err(|error| error.to_string())?;
+    let model_path = models.join(&selected);
+    let target_binary = runtime_dir.join("rife-ncnn-vulkan.exe");
+    if !target_binary.is_file() && find_tool("rife-ncnn-vulkan").is_none() {
+        for entry in fs::read_dir(&package).map_err(|error| error.to_string())? {
+            let entry = entry.map_err(|error| error.to_string())?;
+            if entry.path().extension().is_some_and(|ext| ext.eq_ignore_ascii_case("dll")) {
+                fs::copy(entry.path(), runtime_dir.join(entry.file_name())).map_err(|error| error.to_string())?;
+            }
+        }
+        fs::copy(binary, &target_binary).map_err(|error| error.to_string())?;
+    }
+    let incomplete = staging.path().join("previous-model");
+    if model_path.exists() {
+        fs::rename(&model_path, &incomplete).map_err(|error| error.to_string())?;
+    }
+    if let Err(error) = fs::rename(weights, &model_path) {
+        if incomplete.exists() {
+            fs::rename(&incomplete, &model_path)
+                .map_err(|restore| format!("Could not restore the previous RIFE model: {restore}"))?;
+        }
+        return Err(error.to_string());
+    }
     Ok(JobResult {
-        output_path: tool_path,
-        log: "RIFE update finished.".to_string(),
+        output_path: model_path.display().to_string(),
+        log: format!("Installed {selected}."),
     })
 }
 
@@ -4344,12 +4502,12 @@ async fn compare_realesrgan_models(
     device: Option<String>,
     tile_size: String,
     threads: String,
+    job_id: Option<String>,
 ) -> Result<ModelCompareResult, String> {
-    tauri::async_runtime::spawn_blocking(move || {
+    jobs::spawn(job_id, move || {
         compare_realesrgan_models_blocking(app, path, current_time, device, tile_size, threads)
     })
     .await
-    .map_err(|err| format!("Model compare task failed: {err}"))?
 }
 
 fn compare_realesrgan_models_blocking(
@@ -4361,6 +4519,8 @@ fn compare_realesrgan_models_blocking(
     threads: String,
 ) -> Result<ModelCompareResult, String> {
     let _guard = realesrgan::lock()?;
+    jobs::reset_legacy(&CANCEL_UPSCALE);
+    jobs::check_cancelled(&CANCEL_UPSCALE)?;
     let ffmpeg = find_tool("ffmpeg").ok_or("FFmpeg was not found.")?;
     let realesrgan = find_tool("realesrgan-ncnn-vulkan").ok_or("Real-ESRGAN was not found.")?;
     let input_path = PathBuf::from(path);
@@ -4406,7 +4566,7 @@ fn compare_realesrgan_models_blocking(
             .arg(&model_output)
             .arg("-n")
             .arg(realesrgan::model_argument(&model.name))
-            .arg("-m").arg(realesrgan::root()?.join("models"))
+            .arg("-m").arg("models")
             .arg("-s")
             .arg(&model.scale)
             .arg("-t")
@@ -4419,20 +4579,12 @@ fn compare_realesrgan_models_blocking(
             command.arg("-g").arg(device);
         }
 
-        let output = command
-            .current_dir(executable_parent(&realesrgan)?)
-            .output()
-            .map_err(|err| format!("Failed to run Real-ESRGAN at {}: {err}", realesrgan))?;
-        if !output.status.success() {
-            emit_progress(
-                &app,
-                "Model Compare",
-                format!(
-                    "{} failed: {}",
-                    model.name,
-                    String::from_utf8_lossy(&output.stderr).trim()
-                ),
-            );
+        let mut log = String::new();
+        if let Err(error) = run_stage(
+            &app, "Model Compare", &mut command, Some(executable_parent(&realesrgan)?), None, &mut log,
+        ) {
+            jobs::check_cancelled(&CANCEL_UPSCALE)?;
+            emit_progress(&app, "Model Compare", format!("{} failed: {error}", model.name));
             continue;
         }
 
@@ -4476,17 +4628,20 @@ fn update_realesrgan_blocking(
     app: tauri::AppHandle,
     selected_models: Option<Vec<String>>,
 ) -> Result<JobResult, String> {
-    realesrgan::install(&app, selected_models.as_deref().unwrap_or_default())
+    let selected = selected_models.as_deref().unwrap_or_default();
+    if selected.len() > 1 {
+        return Err("Select one Real-ESRGAN model to install.".into());
+    }
+    realesrgan::install(&app, selected)
 }
 
 #[tauri::command]
 async fn run_upscale_job(
     app: tauri::AppHandle,
     options: UpscaleOptions,
+    job_id: Option<String>,
 ) -> Result<JobResult, String> {
-    tauri::async_runtime::spawn_blocking(move || run_upscale_job_blocking(app, options))
-        .await
-        .map_err(|err| format!("Upscale task failed: {err}"))?
+    jobs::spawn(job_id, move || run_upscale_job_blocking(app, options)).await
 }
 
 fn run_upscale_job_blocking(
@@ -4496,7 +4651,7 @@ fn run_upscale_job_blocking(
     let _guard = realesrgan::lock()?;
     realesrgan::validate_model(&options.model)?;
     if !options.fps.is_finite() || options.fps <= 0.0 || !options.trim_start.is_finite() || !options.trim_end.is_finite() || options.trim_start < 0.0 || options.trim_end <= options.trim_start { return Err("Invalid video timing or selection".into()); }
-    CANCEL_UPSCALE.store(false, Ordering::SeqCst);
+    jobs::reset_legacy(&CANCEL_UPSCALE);
     let ffmpeg = find_tool("ffmpeg").ok_or("FFmpeg was not found.")?;
     let realesrgan = find_tool("realesrgan-ncnn-vulkan").ok_or("Real-ESRGAN was not found.")?;
     let input_path = PathBuf::from(&options.input_path);
@@ -4509,11 +4664,8 @@ fn run_upscale_job_blocking(
         output_name.push_str(".mp4");
     }
     let output_name = safe_output_filename(&output_name, "upscaled.mp4");
-    let output_path = output_dir_for(OutputKind::Video)?.join(output_name);
-    if output_path.exists() && fs::canonicalize(&output_path).ok() == fs::canonicalize(&input_path).ok() {
-        return Err("Choose an output name different from the source video".into());
-    }
-    let staged_output = tempfile::Builder::new().suffix(".mp4").tempfile_in(output_path.parent().ok_or("Invalid output directory")?).map_err(|e|e.to_string())?;
+    let output = exports::ExportFile::new(output_dir_for(OutputKind::Video, "upscale")?.join(output_name))?;
+
     let temp = tempfile::tempdir().map_err(|e|e.to_string())?;
     let temp_dir = temp.path();
     let frames_dir = temp_dir.join("frames");
@@ -4564,7 +4716,7 @@ fn run_upscale_job_blocking(
         .arg(&upscaled_dir)
         .arg("-n")
         .arg(realesrgan::model_argument(&options.model))
-        .arg("-m").arg(realesrgan::root()?.join("models"))
+        .arg("-m").arg("models")
         .arg("-s")
         .arg(&scale)
         .arg("-t")
@@ -4611,7 +4763,7 @@ fn run_upscale_job_blocking(
         .arg("-preset")
         .arg(default_if_empty(&options.encoder_preset, "medium"))
         .args(["-vf", "pad=ceil(iw/2)*2:ceil(ih/2)*2", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "192k", "-shortest", "-movflags", "+faststart"])
-        .arg(staged_output.path());
+        .arg(output.path());
     run_stage_progress(
         &app,
         "Reassemble video",
@@ -4622,11 +4774,11 @@ fn run_upscale_job_blocking(
         JobProgressRange::new(88.0, 98.0, "Reassembling video"),
     )?;
 
-    if CANCEL_UPSCALE.load(Ordering::SeqCst) { return Err("Upscaling cancelled".into()); }
-    staged_output.persist(&output_path).map_err(|e|e.to_string())?;
-    app.asset_protocol_scope()
-        .allow_file(&output_path)
-        .map_err(|err| format!("Upscaled video was saved but could not be previewed: {err}"))?;
+    if jobs::cancelled(&CANCEL_UPSCALE) { return Err("Upscaling cancelled".into()); }
+    let output_path = output.finish()?;
+    if let Err(error) = app.asset_protocol_scope().allow_file(&output_path) {
+        full_log.push_str(&format!("Upscaled video was saved but could not be previewed: {error}\n"));
+    }
     emit_progress_detail(
         &app,
         "Done",
@@ -4644,10 +4796,9 @@ fn run_upscale_job_blocking(
 async fn run_supir_image_job(
     app: tauri::AppHandle,
     options: SupirImageOptions,
+    job_id: Option<String>,
 ) -> Result<JobResult, String> {
-    tauri::async_runtime::spawn_blocking(move || run_supir_image_job_blocking(app, options))
-        .await
-        .map_err(|err| format!("SUPIR image task failed: {err}"))?
+    jobs::spawn(job_id, move || run_supir_image_job_blocking(app, options)).await
 }
 
 #[cfg(target_os = "linux")]
@@ -4658,7 +4809,7 @@ fn run_supir_image_job_blocking(
     app: tauri::AppHandle,
     options: SupirImageOptions,
 ) -> Result<JobResult, String> {
-    CANCEL_UPSCALE.store(false, Ordering::SeqCst);
+    jobs::reset_legacy(&CANCEL_UPSCALE);
     let conda = find_tool("conda").ok_or("Conda was not found in PATH.")?;
     if !supir_repo_ready() {
         return Err("SUPIR is not installed. Install it from Image settings first.".into());
@@ -4689,9 +4840,8 @@ fn run_supir_image_job_blocking(
     }
     write_supir_runtime_files()?;
 
-    let output_folder = output_dir_for(OutputKind::Image)?;
+    let output_folder = output_dir_for(OutputKind::Image, "supir")?;
     let output_name = output_image_name(&options.output_name, &input_path, "supir");
-    let output_path = output_folder.join(output_name);
 
     let temp_dir = PathBuf::from(get_app_settings()?.temp_folder)
         .join("jobs")
@@ -4784,7 +4934,8 @@ fn run_supir_image_job_blocking(
         Some(98.0),
         Some("Saving output"),
     );
-    fs::copy(&result_path, &output_path).map_err(|err| err.to_string())?;
+    jobs::check_cancelled(&CANCEL_UPSCALE)?;
+    let output_path = exports::copy(&result_path, output_folder.join(output_name))?;
     fs::remove_dir_all(&temp_dir).ok();
     emit_progress_detail(
         &app,
@@ -4803,17 +4954,16 @@ fn run_supir_image_job_blocking(
 async fn run_flux2_image_job(
     app: tauri::AppHandle,
     options: Flux2ImageOptions,
+    job_id: Option<String>,
 ) -> Result<JobResult, String> {
-    tauri::async_runtime::spawn_blocking(move || run_flux2_image_job_blocking(app, options))
-        .await
-        .map_err(|err| format!("Flux.2 image task failed: {err}"))?
+    jobs::spawn(job_id, move || run_flux2_image_job_blocking(app, options)).await
 }
 
 fn run_flux2_image_job_blocking(
     app: tauri::AppHandle,
     options: Flux2ImageOptions,
 ) -> Result<JobResult, String> {
-    CANCEL_UPSCALE.store(false, Ordering::SeqCst);
+    jobs::reset_legacy(&CANCEL_UPSCALE);
     let conda = find_tool("conda").ok_or("Conda was not found in PATH.")?;
     if !conda_named_env_ready(&conda, FLUX2_ENV_NAME) {
         return Err(
@@ -4832,9 +4982,8 @@ fn run_flux2_image_job_blocking(
     let steps = options.steps.clamp(1, 50);
     let guidance = options.guidance.clamp(0.0, 20.0);
 
-    let output_folder = output_dir_for(OutputKind::Image)?;
+    let output_folder = output_dir_for(OutputKind::Image, "generate")?;
     let output_name = output_image_name(&options.output_name, Path::new("flux2.png"), "flux2");
-    let output_path = unique_output_path(&output_folder, &output_name);
     let temp_dir = PathBuf::from(get_app_settings()?.temp_folder)
         .join("jobs")
         .join(format!("flux2_{}", timestamp_id()));
@@ -4911,11 +5060,12 @@ fn run_flux2_image_job_blocking(
         Some(98.0),
         Some("Saving output"),
     );
-    fs::copy(&temp_output, &output_path).map_err(|err| err.to_string())?;
+    jobs::check_cancelled(&CANCEL_UPSCALE)?;
+    let output_path = exports::copy(&temp_output, output_folder.join(output_name))?;
     fs::remove_dir_all(&temp_dir).ok();
-    app.asset_protocol_scope()
-        .allow_file(&output_path)
-        .map_err(|err| format!("Generated image was saved but could not be previewed: {err}"))?;
+    if let Err(error) = app.asset_protocol_scope().allow_file(&output_path) {
+        full_log.push_str(&format!("Generated image was saved but could not be previewed: {error}\n"));
+    }
     emit_progress_detail(
         &app,
         "Flux.2",
@@ -4933,17 +5083,17 @@ fn run_flux2_image_job_blocking(
 async fn run_wan21_video_job(
     app: tauri::AppHandle,
     options: Wan21VideoOptions,
+    job_id: Option<String>,
 ) -> Result<JobResult, String> {
-    tauri::async_runtime::spawn_blocking(move || run_wan21_video_job_blocking(app, options))
-        .await
-        .map_err(|err| format!("Wan2.1 video task failed: {err}"))?
+    jobs::spawn(job_id, move || run_wan21_video_job_blocking(app, options)).await
 }
 
 fn run_wan21_video_job_blocking(
     app: tauri::AppHandle,
     options: Wan21VideoOptions,
 ) -> Result<JobResult, String> {
-    CANCEL_UPSCALE.store(false, Ordering::SeqCst);
+    let _guard = WAN21_LOCK.try_lock().map_err(|_| "WAN 2.1 is already in use.")?;
+    jobs::reset_legacy(&CANCEL_UPSCALE);
     let conda = find_tool("conda").ok_or("Conda was not found in PATH.")?;
     if !conda_named_env_ready(&conda, WAN21_ENV_NAME) {
         return Err(
@@ -4980,9 +5130,8 @@ fn run_wan21_video_job_blocking(
     let steps = options.steps.clamp(1, 50);
     let guidance = options.guidance.clamp(0.0, 20.0);
 
-    let output_folder = output_dir_for(OutputKind::Video)?;
+    let output_folder = output_dir_for(OutputKind::Video, "wan")?;
     let output_name = output_video_name(&options.output_name, "wan21_generate.mp4");
-    let output_path = unique_output_path(&output_folder, &output_name);
     let temp_dir = PathBuf::from(get_app_settings()?.temp_folder)
         .join("jobs")
         .join(format!("wan21_{}", timestamp_id()));
@@ -5061,7 +5210,8 @@ fn run_wan21_video_job_blocking(
         Some(98.0),
         Some("Saving output"),
     );
-    fs::copy(&temp_output, &output_path).map_err(|err| err.to_string())?;
+    jobs::check_cancelled(&CANCEL_UPSCALE)?;
+    let output_path = exports::copy(&temp_output, output_folder.join(output_name))?;
     fs::remove_dir_all(&temp_dir).ok();
     emit_progress_detail(
         &app,
@@ -5080,17 +5230,17 @@ fn run_wan21_video_job_blocking(
 async fn run_wan22_video_job(
     app: tauri::AppHandle,
     options: Wan22VideoOptions,
+    job_id: Option<String>,
 ) -> Result<JobResult, String> {
-    tauri::async_runtime::spawn_blocking(move || run_wan22_video_job_blocking(app, options))
-        .await
-        .map_err(|err| format!("Wan2.2 video task failed: {err}"))?
+    jobs::spawn(job_id, move || run_wan22_video_job_blocking(app, options)).await
 }
 
 fn run_wan22_video_job_blocking(
     app: tauri::AppHandle,
     options: Wan22VideoOptions,
 ) -> Result<JobResult, String> {
-    CANCEL_UPSCALE.store(false, Ordering::SeqCst);
+    let _guard = WAN22_LOCK.try_lock().map_err(|_| "WAN 2.2 is already in use.")?;
+    jobs::reset_legacy(&CANCEL_UPSCALE);
     let conda = find_tool("conda").ok_or("Conda was not found in PATH.")?;
     if !conda_named_env_ready(&conda, WAN22_ENV_NAME) {
         return Err(
@@ -5128,9 +5278,8 @@ fn run_wan22_video_job_blocking(
     let guidance = options.guidance.clamp(0.0, 20.0);
     let image_path = validate_wan22_image_path(options.image_path.as_deref())?;
 
-    let output_folder = output_dir_for(OutputKind::Video)?;
+    let output_folder = output_dir_for(OutputKind::Video, "wan")?;
     let output_name = output_video_name(&options.output_name, "wan22_generate.mp4");
-    let output_path = unique_output_path(&output_folder, &output_name);
     let temp_dir = PathBuf::from(get_app_settings()?.temp_folder)
         .join("jobs")
         .join(format!("wan22_{}", timestamp_id()));
@@ -5215,7 +5364,8 @@ fn run_wan22_video_job_blocking(
         Some(98.0),
         Some("Saving output"),
     );
-    fs::copy(&temp_output, &output_path).map_err(|err| err.to_string())?;
+    jobs::check_cancelled(&CANCEL_UPSCALE)?;
+    let output_path = exports::copy(&temp_output, output_folder.join(output_name))?;
     fs::remove_dir_all(&temp_dir).ok();
     emit_progress_detail(
         &app,
@@ -5231,14 +5381,15 @@ fn run_wan22_video_job_blocking(
 }
 
 #[tauri::command]
-async fn run_rife_job(app: tauri::AppHandle, options: RifeOptions) -> Result<JobResult, String> {
-    tauri::async_runtime::spawn_blocking(move || run_rife_job_blocking(app, options))
-        .await
-        .map_err(|err| format!("RIFE task failed: {err}"))?
+async fn run_rife_job(
+    app: tauri::AppHandle, options: RifeOptions,
+    job_id: Option<String>,
+) -> Result<JobResult, String> {
+    jobs::spawn(job_id, move || run_rife_job_blocking(app, options)).await
 }
 
 fn run_rife_job_blocking(app: tauri::AppHandle, options: RifeOptions) -> Result<JobResult, String> {
-    CANCEL_UPSCALE.store(false, Ordering::SeqCst);
+    jobs::reset_legacy(&CANCEL_UPSCALE);
     let ffmpeg = find_tool("ffmpeg").ok_or("FFmpeg was not found.")?;
     let rife = find_tool("rife-ncnn-vulkan").ok_or("RIFE was not found.")?;
     let input_path = PathBuf::from(&options.input_path);
@@ -5251,7 +5402,8 @@ fn run_rife_job_blocking(app: tauri::AppHandle, options: RifeOptions) -> Result<
         output_name.push_str(".mp4");
     }
     let output_name = safe_output_filename(&output_name, "rife.mp4");
-    let output_path = output_dir_for(OutputKind::Video)?.join(output_name);
+    let output = exports::ExportFile::new(output_dir_for(OutputKind::Video, "interpolate")?.join(output_name))?;
+    let output_path = output.path();
     let temp_dir = workspace_root()
         .join("temp")
         .join("jobs")
@@ -5383,6 +5535,8 @@ fn run_rife_job_blocking(app: tauri::AppHandle, options: RifeOptions) -> Result<
         JobProgressRange::new(90.0, 98.0, "Reassembling video"),
     )?;
 
+    jobs::check_cancelled(&CANCEL_UPSCALE)?;
+    let output_path = output.finish()?;
     if output_path.exists() {
         fs::remove_dir_all(&temp_dir).ok();
     }
@@ -5403,17 +5557,16 @@ fn run_rife_job_blocking(app: tauri::AppHandle, options: RifeOptions) -> Result<
 async fn run_facefusion_job(
     app: tauri::AppHandle,
     options: FaceFusionOptions,
+    job_id: Option<String>,
 ) -> Result<JobResult, String> {
-    tauri::async_runtime::spawn_blocking(move || run_facefusion_job_blocking(app, options))
-        .await
-        .map_err(|err| format!("FaceFusion task failed: {err}"))?
+    jobs::spawn(job_id, move || run_facefusion_job_blocking(app, options)).await
 }
 
 fn run_facefusion_job_blocking(
     app: tauri::AppHandle,
     options: FaceFusionOptions,
 ) -> Result<JobResult, String> {
-    CANCEL_UPSCALE.store(false, Ordering::SeqCst);
+    jobs::reset_legacy(&CANCEL_UPSCALE);
     let ffmpeg = find_tool("ffmpeg").ok_or("FFmpeg was not found.")?;
     let conda = find_tool("conda").ok_or("Conda was not found in PATH.")?;
     let settings = get_app_settings()?;
@@ -5442,10 +5595,8 @@ fn run_facefusion_job_blocking(
         output_name.push_str(".mp4");
     }
     let output_name = safe_output_filename(&output_name, "facefusion.mp4");
-    let output_path = output_dir_for(OutputKind::Video)?.join(output_name);
-    if output_path.exists() {
-        fs::remove_file(&output_path).map_err(|err| err.to_string())?;
-    }
+    let output = exports::ExportFile::new(output_dir_for(OutputKind::Video, "facefusion")?.join(output_name))?;
+    let output_path = output.path();
 
     let temp_dir = workspace_root()
         .join("temp")
@@ -5551,6 +5702,8 @@ fn run_facefusion_job_blocking(
         ),
     )?;
 
+    jobs::check_cancelled(&CANCEL_UPSCALE)?;
+    let output_path = output.finish()?;
     if output_path.exists() {
         fs::remove_dir_all(&temp_dir).ok();
     }
@@ -5590,6 +5743,7 @@ fn emit_progress_detail(
     let _ = app.emit(
         "upscale-progress",
         ProgressEvent {
+            job_id: jobs::current_id(),
             stage: stage.to_string(),
             message,
             progress: progress.map(|value| value.clamp(0.0, 100.0)),
@@ -5705,6 +5859,7 @@ fn run_stage_with_heartbeat_options(
     heartbeat: StageHeartbeatOptions,
     progress_range: Option<JobProgressRange>,
 ) -> Result<(), String> {
+    jobs::check_cancelled(&CANCEL_UPSCALE)?;
     shared_runtime::configure(&workspace_root(), command)?;
     if let Some(dir) = current_dir {
         command.current_dir(dir);
@@ -5722,6 +5877,7 @@ fn run_stage_with_heartbeat_options(
         emit_progress(app, stage, "Started".to_string());
     }
     command.stdout(Stdio::piped()).stderr(Stdio::piped());
+    jobs::isolate_process(command);
     let mut child = command
         .spawn()
         .map_err(|err| format!("{stage} failed to start: {err}"))?;
@@ -5756,9 +5912,8 @@ fn run_stage_with_heartbeat_options(
             }
         }
 
-        if CANCEL_UPSCALE.load(Ordering::SeqCst) {
-            let _ = child.kill();
-            let _ = child.wait();
+        if jobs::cancelled(&CANCEL_UPSCALE) {
+            jobs::stop_process(&mut child);
             emit_progress_detail(
                 app,
                 stage,
@@ -5989,74 +6144,6 @@ fn gpu_heartbeat_status() -> Option<String> {
         None
     } else {
         Some(parts.join("; "))
-    }
-}
-
-fn install_github_release_tool(
-    app: &tauri::AppHandle,
-    stage: &str,
-    repo: &str,
-    managed_name: &str,
-    executable_name: &str,
-    asset_terms: &[&str],
-) -> Result<(), String> {
-    let root = workspace_root();
-    let tools_dir = root.join("tools");
-    let temp_dir = root.join("temp").join("tool_downloads");
-    fs::create_dir_all(&tools_dir).map_err(|err| err.to_string())?;
-    fs::create_dir_all(&temp_dir).map_err(|err| err.to_string())?;
-
-    emit_progress(app, stage, format!("Checking {repo} releases..."));
-    let asset = latest_github_asset(repo, asset_terms)?;
-    let zip_path = temp_dir.join(&asset.name);
-
-    emit_progress(app, stage, format!("Downloading {}...", asset.name));
-    download_with_progress(app, stage, &asset.url, &zip_path)?;
-
-    let extract_dir =
-        root.join("temp")
-            .join(format!("tool_extract_{}_{}", managed_name, timestamp_id()));
-    if extract_dir.exists() {
-        fs::remove_dir_all(&extract_dir).map_err(|err| err.to_string())?;
-    }
-    fs::create_dir_all(&extract_dir).map_err(|err| err.to_string())?;
-
-    emit_progress(app, stage, "Extracting package...".to_string());
-    unzip_archive(&zip_path, &extract_dir)?;
-    let executable = find_file_by_name(&extract_dir, executable_name)
-        .ok_or_else(|| format!("Downloaded package did not contain {executable_name}."))?;
-    let package_dir = executable_parent(&executable)?;
-    let staged_dir =
-        root.join("temp")
-            .join(format!("tool_stage_{}_{}", managed_name, timestamp_id()));
-    if staged_dir.exists() {
-        fs::remove_dir_all(&staged_dir).map_err(|err| err.to_string())?;
-    }
-    copy_dir_all(&package_dir, &staged_dir)?;
-
-    let managed_dir = tools_dir.join(managed_name);
-    let backup_dir =
-        root.join("temp")
-            .join(format!("tool_backup_{}_{}", managed_name, timestamp_id()));
-    if managed_dir.exists() {
-        fs::rename(&managed_dir, &backup_dir).map_err(|err| err.to_string())?;
-    }
-
-    match fs::rename(&staged_dir, &managed_dir) {
-        Ok(()) => {
-            if backup_dir.exists() {
-                fs::remove_dir_all(&backup_dir).ok();
-            }
-            fs::remove_dir_all(&extract_dir).ok();
-            emit_progress(app, stage, format!("Installed {}.", asset.name));
-            Ok(())
-        }
-        Err(error) => {
-            if backup_dir.exists() && !managed_dir.exists() {
-                let _ = fs::rename(&backup_dir, &managed_dir);
-            }
-            Err(format!("Failed to activate {managed_name}: {error}"))
-        }
     }
 }
 
@@ -8631,6 +8718,40 @@ fn find_tool(name: &str) -> Option<String> {
         .map(|path| path.to_string_lossy().to_string())
 }
 
+#[tauri::command]
+fn check_runtime_libraries(cuda_folder: String, cudnn_folder: String) -> Result<[bool; 2], String> {
+    fn has_library(folder: &str, filename: &str) -> Result<bool, String> {
+        let path = Path::new(folder);
+        let entries = fs::read_dir(path)
+            .map_err(|err| format!("Could not read {}: {err}", path.display()))?;
+        for entry in entries {
+            let entry = entry.map_err(|err| err.to_string())?;
+            let name = entry.file_name();
+            let name = name.to_string_lossy();
+            let matches = if cfg!(windows) {
+                name.eq_ignore_ascii_case(filename)
+            } else {
+                name == filename || name.strip_prefix(filename).is_some_and(|suffix| {
+                    suffix.strip_prefix('.').is_some_and(|version| {
+                        version.split('.').all(|part| !part.is_empty() && part.bytes().all(|b| b.is_ascii_digit()))
+                    })
+                })
+            };
+            if matches && entry.path().is_file() {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+
+    let (cuda, cudnn) = if cfg!(windows) {
+        ("cublasLt64_12.dll", "cudnn64_9.dll")
+    } else {
+        ("libcublasLt.so.12", "libcudnn.so.9")
+    };
+    Ok([has_library(&cuda_folder, cuda)?, has_library(&cudnn_folder, cudnn)?])
+}
+
 fn find_cudnn_runtime() -> Option<String> {
     find_tool("cudnn64_9.dll")
         .or_else(|| find_cudnn_dll().map(|path| path.to_string_lossy().to_string()))
@@ -8794,16 +8915,6 @@ fn delete_rife_model(model: &str) -> Result<(), String> {
     Ok(())
 }
 
-
-fn prune_rife_models(keep: &[String]) -> Result<(), String> {
-    let keep: Vec<&str> = keep.iter().map(String::as_str).collect();
-    for model in list_rife_models()? {
-        if !keep.contains(&model.name.as_str()) {
-            delete_rife_model(&model.name)?;
-        }
-    }
-    Ok(())
-}
 
 fn realesrgan_model_description(name: &str) -> String {
     match name {
@@ -9200,14 +9311,20 @@ fn copy_dir_all(source: &Path, destination: &Path) -> Result<(), String> {
     Ok(())
 }
 
+fn rife_model_ready(path: &Path) -> bool {
+    ["flownet.param", "flownet.bin"].iter().all(|name| {
+        fs::metadata(path.join(name)).is_ok_and(|metadata| metadata.is_file() && metadata.len() > 0)
+    })
+}
+
 fn rife_model_path(executable: &str, model: &str) -> Result<PathBuf, String> {
     let tool_dir = executable_parent(executable)?;
     let direct = tool_dir.join(model);
-    if direct.exists() {
+    if rife_model_ready(&direct) {
         return Ok(direct);
     }
     let nested = tool_dir.join("models").join(model);
-    if nested.exists() {
+    if rife_model_ready(&nested) {
         return Ok(nested);
     }
     Err(format!("RIFE model not found: {model}"))
@@ -9326,41 +9443,6 @@ fn output_video_name(name: &str, fallback: &str) -> String {
             .unwrap_or(&cleaned);
         format!("{stem}.mp4")
     }
-}
-
-fn unique_output_path(folder: &Path, file_name: &str) -> PathBuf {
-    let base_path = folder.join(file_name);
-    if !base_path.exists() {
-        return base_path;
-    }
-
-    let path = Path::new(file_name);
-    let stem = path
-        .file_stem()
-        .and_then(|value| value.to_str())
-        .filter(|value| !value.trim().is_empty())
-        .unwrap_or("output");
-    let extension = path
-        .extension()
-        .and_then(|value| value.to_str())
-        .filter(|value| !value.trim().is_empty());
-
-    for index in 2..10_000 {
-        let candidate_name = match extension {
-            Some(extension) => format!("{stem}_{index}.{extension}"),
-            None => format!("{stem}_{index}"),
-        };
-        let candidate_path = folder.join(candidate_name);
-        if !candidate_path.exists() {
-            return candidate_path;
-        }
-    }
-
-    let fallback = match extension {
-        Some(extension) => format!("{stem}_{}.{}", timestamp_id(), extension),
-        None => format!("{}_{}", stem, timestamp_id()),
-    };
-    folder.join(fallback)
 }
 
 fn normalized_audio_format(format: &str) -> &'static str {
@@ -9534,6 +9616,7 @@ pub fn run() {
             delete_tool_model,
             default_output_dir,
             get_default_folders,
+            check_runtime_libraries,
             get_app_settings,
             save_app_settings,
             flush_temp_folder,
@@ -9586,13 +9669,14 @@ pub fn run() {
             run_facefusion_job,
             vosr::install_vosr,
             vosr::run_vosr_image_job,
-            vosr::run_vosr_skin_job,
-            vosr::detect_vosr_skin_mask,
+            vosr::run_skin_enhance,
+            vosr::detect_skin_mask,
             vosr::cancel_vosr,
             run_supir_image_job,
             run_flux2_image_job,
             run_wan21_video_job,
             run_wan22_video_job,
+            jobs::cancel_job,
             cancel_upscale_job,
             cancel_audio_job,
             cancel_facefusion_job,

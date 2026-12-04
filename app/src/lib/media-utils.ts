@@ -47,6 +47,8 @@ export function outputExtension(action: string, audioFormat: string) {
 }
 
 export function outputSuffix(action: string, audioFormat: string) {
+  if (action === "video_effects") return "effects";
+  if (action === "transcribe") return "subtitles";
   if (action === "extract_frame") return "frame";
   if (action === "contact_sheet") return "contact_sheet";
   if (action === "video_audio") return audioFormat;

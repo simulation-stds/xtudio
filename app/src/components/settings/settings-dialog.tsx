@@ -1,36 +1,36 @@
+import { AboutSettings } from "./about-settings";
+import { CatalogNavigation, CatalogRow } from "./catalog-tool-row";
 import { VosrSettings } from "@/components/settings/vosr-settings";
 import { SubtitleFontSettings } from "@/components/settings/subtitle-font-settings";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Button } from "@/components/ui/button";
+import { SidebarAlert } from "@/components/sidebar-alert";
 import type { Transcription } from "@/hooks/use-transcription";
 import { TranscriptionTools } from "@/components/transcription-tools";
 import { AudioModelSettings } from "@/components/settings/audio-model-settings";
 import type { useAudioModels } from "@/hooks/use-audio-models";
 import { GeneralSettings } from "@/components/settings/general-settings";
-import { MustHaveSettings } from "@/components/settings/must-have-settings";
+import { MustHaveSettings, type RuntimeTab } from "@/components/settings/must-have-settings";
 import { SettingsSidebar, type SettingsSection } from "@/components/settings/settings-sidebar";
 import { ImageModelSettings, VideoSettings } from "@/components/settings/video-settings";
 import type { useAppSettings } from "@/hooks/use-app-settings";
 import type { useDerivedUiState } from "@/hooks/use-derived-ui-state";
 import type { useFilePickers } from "@/hooks/use-file-pickers";
-import type { useModelInstall } from "@/hooks/use-model-install";
 import type { useSettingsState } from "@/hooks/use-settings-state";
 import type { useToolManagement } from "@/hooks/use-tool-management";
 import type { useToolState } from "@/hooks/use-tool-state";
 import type { useVideoForm } from "@/hooks/use-video-form";
 import {
-  appVersion,
   basicModelByTool,
   cudaDownloadUrl,
   cudnnDownloadUrl,
   gitDownloadUrl,
-  installModelCatalog,
 } from "@/lib/app-options";
-import { createEmptyUpdateAvailability, type UpdateAvailability } from "@/lib/update-availability";
+import { createEmptyUpdateAvailability, type ToolUpdateCheck, type UpdateAvailability } from "@/lib/update-availability";
 
 import { ToolCheckContext } from "@/components/settings/tool-check-context";
 import { settingsTools } from "@/lib/tool-loading";
@@ -42,10 +42,17 @@ type SettingsDialogProps = {
   appSettingsState: ReturnType<typeof useAppSettings>;
   filePickers: ReturnType<typeof useFilePickers>;
   toolManagement: ReturnType<typeof useToolManagement>;
-  modelInstall: ReturnType<typeof useModelInstall>;
   derivedState: ReturnType<typeof useDerivedUiState>;
   toolState: ReturnType<typeof useToolState>;
   videoForm: ReturnType<typeof useVideoForm>;
+};
+
+const updateToolNames = { facefusion: "FaceFusion", supir: "SUPIR" };
+const updateCheckLabels: Record<ToolUpdateCheck["status"], string> = {
+  unavailable: "No checkable installation",
+  current: "Up to date",
+  available: "Update available",
+  failed: "Check failed",
 };
 
 export function SettingsDialog({
@@ -55,20 +62,57 @@ export function SettingsDialog({
   appSettingsState,
   filePickers,
   toolManagement,
-  modelInstall,
   derivedState,
   toolState,
   videoForm,
 }: SettingsDialogProps) {
   const { tools, models, rifeModels, faceFusionStatus, flux2Status, wan21Status, wan22Status } = toolState;
   const [updateAvailability, setUpdateAvailability] = useState(createEmptyUpdateAvailability);
-  const [updateStatus, setUpdateStatus] = useState<"idle" | "checking" | "available" | "current" | "failed">("idle");
+  const [updateStatus, setUpdateStatus] = useState<"idle" | "checking" | "finished" | "failed">("idle");
+  const [runtimeTab, setRuntimeTab] = useState<RuntimeTab>("environments");
+  const [runtimeOrigin, setRuntimeOrigin] = useState<{tab: string; tool: string} | null>(null);
+  const [packageId, setPackageId] = useState("");
+  const [packageOutlet, setPackageOutlet] = useState<HTMLDivElement | null>(null);
+  const optionsButton = useRef<HTMLElement | null>(null);
+  function openPackage(id: string, storageKey?: string) {
+    if (storageKey) void toolState.ensureStorage(storageKey);
+    if (!packageId) optionsButton.current = document.activeElement as HTMLElement;
+    setPackageId(id);
+  }
+  const { requestedTool, setRequestedTool, setExpandedTool } = settingsState;
+  useEffect(() => {
+    if (!requestedTool) return;
+    optionsButton.current = document.activeElement as HTMLElement;
+    setExpandedTool(requestedTool.family);
+    setPackageId(requestedTool.title);
+    setRequestedTool(null);
+  }, [requestedTool, setRequestedTool, setExpandedTool]);
+
+  useEffect(() => {
+    if (packageId) packageOutlet?.querySelector<HTMLElement>("h2")?.focus();
+  }, [packageId, packageOutlet]);
+
+  function openRuntime(tab: RuntimeTab, resource = "") {
+    setRuntimeOrigin({ tab: settingsState.settingsTab, tool: packageId });
+    setRuntimeTab(tab);
+    settingsState.setSettingsTab("must");
+    settingsState.selectMustHaveTab("runtimes");
+    setPackageId(resource);
+  }
+
+  function backToCatalog() {
+    setPackageId("");
+    requestAnimationFrame(() => optionsButton.current?.focus());
+  }
+  const [confirmDiscard, setConfirmDiscard] = useState(false);
+  const [faceFusionUpdated, setFaceFusionUpdated] = useState(false);
   const { ensureTool, ensureStorage } = toolState;
   const subtab = settingsState.settingsTab === "general" ? settingsState.generalTab : settingsState.settingsTab === "must" ? settingsState.mustHaveTab : "";
   const requested = useMemo(() => {
     const tab = settingsState.settingsTab;
-    if (tab === "video" || tab === "image") return [...settingsTools(tab, "editing"), ...settingsTools(tab, "generative")];
-    return settingsTools(tab, subtab);
+    if (tab === "image") return [...settingsTools(tab, "editing"), ...settingsTools(tab, "generative"), "conda" as const];
+    if (tab === "video") return [...settingsTools(tab, "editing"), ...settingsTools(tab, "generative")];
+    return settingsTools(tab, subtab, /Windows/i.test(navigator.userAgent));
   }, [settingsState.settingsTab, subtab]);
   useEffect(() => {
     if (!settingsState.isSettingsOpen) return;
@@ -85,6 +129,10 @@ export function SettingsDialog({
   }, [settingsState.isSettingsOpen, settingsState.expandedTool, ensureStorage]);
 
   const failedTools = requested.filter(tool => toolState.checks[tool] === "failed");
+  const updateChecks = updateAvailability.checks;
+  const updateCheckFailed = updateChecks.some(check => check.status === "failed");
+  const hasToolUpdates = updateChecks.some(check => check.status === "available");
+  const checkedTool = updateChecks.some(check => check.status === "available" || check.status === "current");
   const section: SettingsSection = settingsState.settingsTab === "general" ? settingsState.generalTab
     : settingsState.settingsTab === "fonts" ? "fonts"
     : settingsState.settingsTab === "about" ? "about"
@@ -92,9 +140,12 @@ export function SettingsDialog({
     : "catalog";
 
   function selectSection(next: SettingsSection) {
+    setRuntimeOrigin(null);
+    setRuntimeTab("environments");
+    setPackageId("");
     if (next === "catalog" || next === "runtimes") {
       settingsState.setSettingsTab("must");
-      settingsState.selectMustHaveTab(next === "runtimes" ? "environments" : "tools");
+      settingsState.selectMustHaveTab(next === "runtimes" ? "runtimes" : "tools");
     } else if (next === "fonts" || next === "about") {
       settingsState.setSettingsTab(next);
     } else {
@@ -105,25 +156,59 @@ export function SettingsDialog({
 
   const checkUpdates = useCallback(async () => {
     setUpdateStatus("checking");
+    setFaceFusionUpdated(false);
     try {
-      if (requested.length) await toolState.refreshToolState(requested);
       const updates = await invoke<UpdateAvailability>("check_tool_updates");
-      setUpdateAvailability(updates);
-      setUpdateStatus(Object.values(updates).some(Boolean) ? "available" : "current");
+      setUpdateAvailability({ ...updates, checks: updates.checks ?? [] });
+      setUpdateStatus("finished");
     } catch {
       setUpdateStatus("failed");
     }
-  }, [toolState, requested]);
+  }, []);
+
+  async function updateFaceFusion() {
+    const updated = await toolManagement.updateFaceFusion();
+    if (updated && updateAvailability.facefusion) {
+      setUpdateAvailability(current => ({
+        ...current,
+        facefusion: false,
+        checks: current.checks.map(check => check.tool === "facefusion" ? { tool: "facefusion", status: "current" } : check),
+      }));
+      setFaceFusionUpdated(true);
+    }
+  }
+
+  function changeDialogOpen(open: boolean) {
+    if (!open && appSettingsState.isSaving) return;
+    if (!open && appSettingsState.hasUnsavedSettings) {
+      setConfirmDiscard(current => !current);
+      return;
+    }
+    setConfirmDiscard(false);
+    setRuntimeOrigin(null);
+    setExpandedTool("");
+    setPackageId("");
+    settingsState.setIsSettingsOpen(open);
+  }
 
   return (
-    <Dialog open={settingsState.isSettingsOpen} onOpenChange={settingsState.setIsSettingsOpen}>
-      <DialogContent className="settings-modal" overlayClassName="settings-backdrop" showCloseButton>
+    <Dialog open={settingsState.isSettingsOpen} onOpenChange={changeDialogOpen}>
+      <DialogContent className={confirmDiscard ? "settings-modal settings-confirm-discard" : "settings-modal"}
+        overlayClassName="settings-backdrop">
         <DialogHeader className="settings-modal-header">
           <DialogTitle>Settings</DialogTitle>
           <DialogDescription className="sr-only">Preferences, folders, devices, and tool setup</DialogDescription>
         </DialogHeader>
 
-        <Tabs value={settingsState.settingsTab} onValueChange={value => {
+        {confirmDiscard && (
+          <section className="settings-discard-body" aria-labelledby="settings-discard-title">
+            <h2 id="settings-discard-title">Discard unsaved changes?</h2>
+            <p>Your workspace will reopen with the last saved preferences.</p>
+          </section>
+        )}
+        <Tabs hidden={confirmDiscard} value={settingsState.settingsTab} onValueChange={value => {
+          setPackageId("");
+          setExpandedTool("");
           if (value === "must") settingsState.selectMustHaveTab("tools");
           settingsState.setSettingsTab(value);
         }} className="settings-layout">
@@ -131,12 +216,20 @@ export function SettingsDialog({
 
           <ScrollArea className="settings-content-scroll">
             <ToolCheckContext.Provider value={{ checks: toolState.checks, retry: tool => { void toolState.refreshToolState([tool]); } }}>
-            <div className="settings-content">
+            <CatalogNavigation.Provider value={(section === "catalog" || section === "runtimes") ? { selected: packageId, open: openPackage, outlet: packageOutlet, openRuntime } : null}>
+            <div className="settings-content" data-catalog={section === "catalog"} data-package-open={Boolean(packageId)}>
+              <div ref={setPackageOutlet} className="catalog-package-outlet" hidden={!packageId} />
+              {appSettingsState.saveError && (
+                <SidebarAlert severity="failure" title="Couldn’t save settings">
+                  <p>{appSettingsState.saveError}</p>
+                </SidebarAlert>
+              )}
               {section === "catalog" && (
                 <>
                   <header className="settings-catalog-heading">
                     <h2>Tool catalog</h2>
-                    <Button type="button" variant="outline" onClick={() => void checkUpdates()} disabled={updateStatus === "checking"}>
+                    <Button type="button" variant="outline" onClick={() => void checkUpdates()}
+                      disabled={updateStatus === "checking" || toolManagement.isUpdatingFaceFusion}>
                       {updateStatus === "checking" ? "Checking…" : "Check updates"}
                     </Button>
                   </header>
@@ -146,16 +239,33 @@ export function SettingsDialog({
                     <TabsTrigger value="image">Image</TabsTrigger>
                     <TabsTrigger value="audio">Audio</TabsTrigger>
                   </TabsList>
-                  {updateStatus !== "idle" && updateStatus !== "checking" && (
-                    <p className="settings-note" role="status">
-                      {updateStatus === "available" ? "Updates are available."
-                        : updateStatus === "current" ? "No updates found." : "Could not check for updates. Try again."}
-                    </p>
+                  {updateStatus === "checking" && <SidebarAlert severity="running" title="Checking FaceFusion and SUPIR for updates…" />}
+                  {updateStatus === "failed" && <SidebarAlert severity="failure" title="Couldn’t check for updates"
+                    actions={<Button variant="outline" onClick={() => void checkUpdates()}>Retry</Button>} />}
+                  {updateStatus === "finished" && (
+                    <SidebarAlert severity={updateCheckFailed ? "failure" : checkedTool && !hasToolUpdates ? "success" : "ready"}
+                      title={updateCheckFailed ? "Some update checks failed" : hasToolUpdates ? "Tool updates available"
+                        : faceFusionUpdated ? "FaceFusion is up to date" : checkedTool ? "Checked tools are up to date" : "No checkable installations"}
+                      actions={updateCheckFailed && <Button variant="outline" type="button" onClick={() => void checkUpdates()}>Retry</Button>}>
+                      <dl className="settings-update-checks">
+                        {updateChecks.map(check => <div key={check.tool}>
+                          <dt>{updateToolNames[check.tool]}</dt>
+                          <dd>{updateCheckLabels[check.status]}{check.message && <small>{check.message}</small>}</dd>
+                        </div>)}
+                      </dl>
+                      <p>Other tools use pinned versions or are updated outside Xtudio.</p>
+                    </SidebarAlert>
                   )}
                 </>
               )}
-              {failedTools.length > 0 && (
-                <button type="button" onClick={() => void toolState.refreshToolState(failedTools)}>Retry checks</button>
+              {section === "runtimes" && failedTools.length > 0 && (
+                <SidebarAlert severity="failure" title={failedTools.includes("git") ? "Couldn’t check Git" : "Couldn’t check the runtime environment"}
+                  actions={<Button variant="outline" type="button" onClick={() => void toolState.refreshToolState(failedTools)}>Retry checks</Button>}>
+                  <p>Retry the checks to refresh the list. See Log for details.</p>
+                </SidebarAlert>
+              )}
+              {section === "catalog" && failedTools.includes("devices") && (
+                <div className="catalog-device-warning" role="status"><span>Couldn’t check video acceleration devices.</span><Button variant="outline" type="button" onClick={() => void toolState.refreshToolState(["devices"])}>Retry check</Button></div>
               )}
               <TabsContent value="general" className="settings-tab-content">
 
@@ -163,7 +273,11 @@ export function SettingsDialog({
                   defaultDownloadFolder={appSettingsState.appSettings.defaultDownloadFolder}
                   tempFolder={appSettingsState.appSettings.tempFolder}
                   savedTempFolder={appSettingsState.savedAppSettings.tempFolder}
+                  tempClear={appSettingsState.tempClear}
+                  isSaving={appSettingsState.isSaving}
                   detectedDeviceRows={derivedState.detectedDeviceRows}
+                  deviceCheck={toolState.checks.devices}
+                  onRetryDevices={() => void toolState.refreshToolState(["devices"])}
                   tab={settingsState.generalTab}
                   preferredModelDevice={appSettingsState.appSettings.preferredModelDevice}
                   playNotifications={appSettingsState.appSettings.playNotifications}
@@ -182,7 +296,7 @@ export function SettingsDialog({
 
                 <MustHaveSettings
                   tools={tools}
-                  tab={settingsState.mustHaveTab}
+                  tab={settingsState.mustHaveTab} runtimeTab={runtimeTab} onRuntimeTab={setRuntimeTab}
                   expandedTool={settingsState.expandedTool}
                   isUpdatingFfmpeg={toolManagement.isUpdatingFfmpeg}
                   isUpdatingImageMagick={toolManagement.isUpdatingImageMagick}
@@ -191,20 +305,12 @@ export function SettingsDialog({
                   hasImageMagickUpdate={updateAvailability.imagemagick}
                   hasMiniforgeUpdate={updateAvailability.miniforge}
                   faceFusionStatus={faceFusionStatus}
-                  cudaStatusClass={derivedState.cudaStatusClass as "installed" | "update" | "missing"}
-                  cudaStatusLabel={derivedState.cudaStatusLabel}
-                  hasUsableCuda={derivedState.hasUsableCuda}
-                  hasCudaWarning={derivedState.hasCudaWarning}
-                  cudaFolderLabel={derivedState.cudaFolderLabel}
-                  cudnnStatusClass={derivedState.cudnnStatusClass as "installed" | "update" | "missing"}
-                  cudnnStatusLabel={derivedState.cudnnStatusLabel}
-                  hasCudnn={derivedState.hasCudnn}
-                  cudnnFolderLabel={derivedState.cudnnFolderLabel}
+                  cudaFolderLabel={appSettingsState.appSettings.cudaBinFolder || ""}
+                  cudnnFolderLabel={appSettingsState.appSettings.cudnnBinFolder || ""}
                   gitDownloadUrl={gitDownloadUrl}
                   cudaDownloadUrl={cudaDownloadUrl}
                   cudnnDownloadUrl={cudnnDownloadUrl}
                   storageFor={derivedState.storageFor}
-                  onSelectTab={settingsState.selectMustHaveTab}
                   onSetExpandedTool={settingsState.setExpandedTool}
                   onUpdateFfmpeg={toolManagement.updateFfmpeg}
                   onUpdateImageMagick={toolManagement.updateImageMagick}
@@ -222,8 +328,6 @@ export function SettingsDialog({
                   expandedTool={settingsState.expandedTool}
                   realEsrganModelRows={derivedState.realEsrganModelRows}
                   rifeModelRows={derivedState.rifeModelRows}
-                  realEsrganSummary={derivedState.modelCountLabel(models.length, installModelCatalog.realesrgan.length)}
-                  rifeSummary={derivedState.modelCountLabel(rifeModels.length, installModelCatalog.rife.length)}
                   basicRealEsrganModel={basicModelByTool.realesrgan}
                   basicRifeModel={basicModelByTool.rife}
                   hasRealEsrganModels={models.length > 0}
@@ -231,6 +335,7 @@ export function SettingsDialog({
                   isUpdatingEsrgan={toolManagement.isUpdatingEsrgan}
                   isUpdatingRife={toolManagement.isUpdatingRife}
                   isUpdatingFaceFusion={toolManagement.isUpdatingFaceFusion}
+                  faceFusionUpdateError={toolManagement.faceFusionUpdateError}
                   isUpdatingWan21={toolManagement.isUpdatingWan21}
                   isUpdatingWan22={toolManagement.isUpdatingWan22}
                   hasRealEsrganUpdate={updateAvailability.realesrgan}
@@ -241,7 +346,6 @@ export function SettingsDialog({
                   faceFusionStatus={faceFusionStatus}
                   wan21Status={wan21Status}
                   wan22Status={wan22Status}
-                  availableFaceFusionProviders={derivedState.availableFaceFusionProviders}
                   faceFusionRuntime={videoForm.faceFusionRuntime}
                   storageFor={derivedState.storageFor}
                   onSetExpandedTool={settingsState.setExpandedTool}
@@ -249,8 +353,8 @@ export function SettingsDialog({
                   onDeleteAllModels={toolManagement.deleteAllModels}
                   onUpdateRealEsrgan={toolManagement.updateRealEsrgan}
                   onUpdateRife={toolManagement.updateRife}
-                  onOpenModelInstall={modelInstall.openModelInstall}
-                  onUpdateFaceFusion={toolManagement.updateFaceFusion}
+                  modelSetupErrors={toolManagement.modelSetupErrors}
+                  onUpdateFaceFusion={updateFaceFusion}
                   onUpdateWan21={toolManagement.updateWan21}
                   onDeleteWan21={toolManagement.deleteWan21}
                   onUpdateWan22={toolManagement.updateWan22}
@@ -267,7 +371,6 @@ export function SettingsDialog({
                     onInstall={toolManagement.installVosr}
                     onCancel={() => { void invoke("cancel_vosr").catch(() => {}); }} />}
                   tools={tools}
-                  expandedTool={settingsState.expandedTool}
                   flux2Status={flux2Status}
                   isUpdatingFlux2={toolManagement.isUpdatingFlux2}
                   hasFlux2Update={updateAvailability.flux2}
@@ -279,7 +382,6 @@ export function SettingsDialog({
                     mozjpeg: updateAvailability.mozjpeg,
                   }}
                   storageFor={derivedState.storageFor}
-                  onSetExpandedTool={settingsState.setExpandedTool}
                   onUpdateFlux2={toolManagement.updateFlux2}
                   onUpdateImageCodecTool={toolManagement.updateImageCodecTool}
                   onDeleteImageCodecTool={toolManagement.deleteImageCodecTool} />
@@ -288,29 +390,50 @@ export function SettingsDialog({
 
               <TabsContent value="fonts" className="settings-tab-content"><SubtitleFontSettings tools={transcription} /></TabsContent>
               <TabsContent value="about" className="settings-tab-content">
-                <section className="settings-general-page">
-                  <h2>About</h2>
-                  <h3>Xtudio <code>{appVersion}</code></h3>
-                  <p>Local media tools for video, images, and audio.</p>
-                  <h3>Credits</h3>
-                  <p>Built with Tauri, React, shadcn, and Lucide. Media processing uses FFmpeg, ImageMagick, and the models listed in Tool catalog.</p>
-                </section>
+                <AboutSettings />
               </TabsContent>
               <TabsContent value="audio" className="settings-tab-content">
 
                 <AudioModelSettings audioModels={audioModels} />
-                <TranscriptionTools tools={transcription} installationOnly />
+                <CatalogRow title="WhisperX" description="Transcription and word alignment" fact="Speaker labels · Optional pyannote model" installed={Boolean(transcription.status?.installed)}
+                  status={transcription.busy ? transcription.step : transcription.status?.installed ? "Installed" : transcription.status ? "Not installed" : transcription.error ? "Check failed" : "Checking…"}>
+                  <TranscriptionTools tools={transcription} installationOnly />
+                </CatalogRow>
 
               </TabsContent>
             </div>
+            </CatalogNavigation.Provider>
             </ToolCheckContext.Provider>
           </ScrollArea>
         </Tabs>
         <footer className="settings-modal-footer">
-          {appSettingsState.hasUnsavedSettings && (
-            <Button type="button" onClick={() => void appSettingsState.saveSettings()}>Save changes</Button>
+          {confirmDiscard ? (
+            <>
+              <Button autoFocus type="button" variant="outline" onClick={() => setConfirmDiscard(false)}>Keep editing</Button>
+              <Button className="danger-action" variant="outline" type="button" onClick={() => {
+                appSettingsState.discardSettings();
+                setConfirmDiscard(false);
+                setPackageId("");
+                settingsState.setIsSettingsOpen(false);
+              }}>Discard changes</Button>
+            </>
+          ) : (
+            <>
+              {runtimeOrigin && <Button className="settings-return" type="button" variant="outline" onClick={() => {
+                settingsState.setSettingsTab(runtimeOrigin.tab);
+                setPackageId(runtimeOrigin.tool);
+                setRuntimeOrigin(null);
+              }}>Back to {runtimeOrigin.tool}</Button>}
+              {packageId && !runtimeOrigin && <Button className="settings-return" type="button" variant="outline" onClick={backToCatalog}>{section === "runtimes" ? "Back to runtimes" : `Back to ${settingsState.settingsTab === "must" ? "Core" : settingsState.settingsTab[0].toUpperCase() + settingsState.settingsTab.slice(1)} catalog`}</Button>}
+              <DialogClose asChild><Button disabled={appSettingsState.isSaving} type="button" variant="outline">Back to workspace</Button></DialogClose>
+              {appSettingsState.hasUnsavedSettings && (
+                <Button type="button" disabled={appSettingsState.isSaving || appSettingsState.tempClear.state === "running"}
+                  onClick={() => void appSettingsState.saveSettings()}>
+                  {appSettingsState.isSaving ? "Saving…" : appSettingsState.saveError ? "Retry save" : "Save changes"}
+                </Button>
+              )}
+            </>
           )}
-          <DialogClose asChild><Button type="button" variant="outline">Back to workspace</Button></DialogClose>
         </footer>
       </DialogContent>
     </Dialog>

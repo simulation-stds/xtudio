@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type CSSProperties, type Dispatch, type PointerEvent, type RefObject, type SetStateAction, type WheelEvent } from "react";
-import { SecondaryButton } from "@/components/app-controls";
+import { RangeControl } from "@/components/app-controls";
 import { Button } from "@/components/ui/button";
 import { ImageComparePreview } from "@/components/previews/image-compare-preview";
 import { PaletteSection } from "@/components/palette-section";
@@ -8,7 +8,6 @@ import type { DitherViewport } from "@/lib/dither";
 import type { AnimatedImageFrame } from "@/hooks/use-image-render-effects";
 import { localAssetSrc } from "@/lib/media-utils";
 import type { ColorFormat } from "@/lib/palette";
-import { ZoomIn, ZoomOut } from "lucide-react";
 
 type ImagePreviewProps = {
   imageAction: string;
@@ -28,6 +27,8 @@ type ImagePreviewProps = {
   vosrDetailPath: string;
   vosrStrength: number;
   skinStrength: number;
+  skinPhotoResult: string;
+  savedSkinPath: string;
   paletteResult: PaletteResult | null;
   paletteColorFormat: ColorFormat;
   ditherCanvasRef: RefObject<HTMLCanvasElement | null>;
@@ -54,6 +55,8 @@ export function ImagePreview({
   vosrDetailPath,
   vosrStrength,
   skinStrength,
+  skinPhotoResult,
+  savedSkinPath,
   paletteResult,
   paletteColorFormat,
   ditherCanvasRef,
@@ -63,7 +66,8 @@ export function ImagePreview({
 }: ImagePreviewProps) {
   const detailSrc = localAssetSrc(vosrDetailPath);
   const restoreSrc = localAssetSrc(vosrOutputPath);
-  const restoreBeforeSrc = detailSrc ? restoreSrc : vosrBlendSource;
+  const skinBaseSrc = detailSrc ? restoreSrc : imageSrc;
+  const skinResultSrc = detailSrc || localAssetSrc(skinPhotoResult);
   const compressorSrc = localAssetSrc(compressorOutputPath);
   const [ditherDataUrl, setDitherDataUrl] = useState("");
   const [ditherOriginalDataUrl, setDitherOriginalDataUrl] = useState("");
@@ -78,7 +82,6 @@ export function ImagePreview({
   const currentDitherGifFrame = ditherGifFrames[gifFrameIndex % Math.max(1, ditherGifFrames.length)];
   const currentSourceGifFrame = gifFrames[gifFrameIndex % Math.max(1, gifFrames.length)];
   const compressorInputSrc = gifFrames[0]?.dataUrl || imageSrc;
-  const vosrResultSrc = detailSrc || restoreSrc;
   const canCompareDither = isDitherReady && (isAnimatedDither
     ? Boolean(currentSourceGifFrame && currentDitherGifFrame)
     : Boolean(ditherOriginalDataUrl && ditherDataUrl));
@@ -295,16 +298,12 @@ export function ImagePreview({
               onPointerUp={stopDitherPan}
               onPointerCancel={stopDitherPan} />
             {isOriginalSizeDither && !ditherComparePreview && isDitherReady && (
-              <div className="image-preview-controls" role="group" aria-label="Preview controls">
-                <SecondaryButton type="button" title="Zoom out" onClick={() => updateDitherZoom(ditherViewport.zoom - 0.25)}>
-                  <ZoomOut className="app-icon" />
-                </SecondaryButton>
-                <SecondaryButton type="button" title="Reset zoom" onClick={resetDitherViewport}>
-                  {Math.round(ditherViewport.zoom * 100)}%
-                </SecondaryButton>
-                <SecondaryButton type="button" title="Zoom in" onClick={() => updateDitherZoom(ditherViewport.zoom + 0.25)}>
-                  <ZoomIn className="app-icon" />
-                </SecondaryButton>
+              <div className="image-preview-controls image-comparison-controls" role="group" aria-label="Preview controls">
+                <RangeControl label="Image zoom" min={25} max={1000} step={1} value={Math.round(ditherViewport.zoom * 100)}
+                  displayValue={`${Math.round(ditherViewport.zoom * 100)}%`} onChange={value => {
+                    if (Number(value) === 100) resetDitherViewport();
+                    else updateDitherZoom(Number(value) / 100);
+                  }} />
                 <Button type="button" variant="ghost" disabled={!canCompareDither} onClick={onToggleDitherCompare}>Compare original</Button>
               </div>
             )}
@@ -322,7 +321,7 @@ export function ImagePreview({
         <>
           <canvas ref={paletteCanvasRef} className="source-canvas" />
           <canvas ref={paletteSourceCanvasRef} className="source-canvas" />
-          <div className="dither-preview-shell">
+          <div className="dither-preview-shell image-stage-fit">
             {imageSrc ? <img className="ai-preview-image" src={imageSrc} alt="Source image preview" />
               : <p className="image-preview-note">Choose an image to extract colors.</p>}
           </div>
@@ -335,10 +334,10 @@ export function ImagePreview({
                 <div className="palette-section">
                   <div className="gradient-list">
                     {paletteResult.gradients.map((gradient) => (
-                      <div className="gradient-card" key={gradient.name}>
-                        <span style={{ background: `linear-gradient(135deg, ${gradient.colors[0].hex}, ${gradient.colors[1].hex})` }} />
-                        <span className="gradient-name">{gradient.name}</span>
-                      </div>
+                      <figure className="gradient-card" key={gradient.name}>
+                        <figcaption className="gradient-name">{gradient.name}</figcaption>
+                        <span aria-hidden="true" style={{ background: `linear-gradient(135deg, ${gradient.colors[0].hex}, ${gradient.colors[1].hex})` }} />
+                      </figure>
                     ))}
                   </div>
                 </div>
@@ -365,25 +364,44 @@ export function ImagePreview({
         </div>
       )}
 
-      {imageAction === "vosr" && (
+      {(imageAction === "skin-enhance" || detailSrc) && skinBaseSrc && (
+        <div className="dither-preview-shell image-stage-fit">
+          {savedSkinPath ? (
+            <img className="ai-preview-image" src={localAssetSrc(savedSkinPath)} alt="Saved enhanced image" />
+          ) : skinResultSrc ? (
+            <div className="supir-preview-wrap">
+              <ImageComparePreview
+                key={skinResultSrc}
+                beforeSrc={skinBaseSrc}
+                afterSrc={skinResultSrc}
+                beforeLabel={detailSrc ? "VOSR result" : "Original"}
+                afterLabel="Enhanced skin"
+                afterOpacity={skinStrength / 100}
+                crossfade
+                stageLabels />
+            </div>
+          ) : <img className="ai-preview-image" src={imageSrc} alt="Original photo" />}
+        </div>
+      )}
+
+      {imageAction === "vosr" && !detailSrc && (
         <>
-          <div className="dither-preview-shell">
-            {restoreBeforeSrc && restoreSrc && vosrSingleImage !== vosrResultSrc ? (
+          <div className="dither-preview-shell image-stage-fit">
+            {vosrBlendSource && restoreSrc && vosrSingleImage !== restoreSrc ? (
               <div className="supir-preview-wrap">
                 <ImageComparePreview
-                  beforeSrc={restoreBeforeSrc}
-                  afterSrc={detailSrc || restoreSrc}
-                  beforeLabel={detailSrc ? "VOSR 2.0" : "Original"}
-                  afterLabel={detailSrc ? `${skinStrength}% skin detail` : `${vosrStrength}% VOSR`}
-                  afterOpacity={(detailSrc ? skinStrength : vosrStrength) / 100}
-                  crossfade={Boolean(detailSrc)}
-                  onExitCompare={() => setVosrSingleImage(vosrResultSrc)}
+                  beforeSrc={vosrBlendSource}
+                  afterSrc={restoreSrc}
+                  beforeLabel="Original"
+                  afterLabel={`${vosrStrength}% VOSR`}
+                  afterOpacity={vosrStrength / 100}
+                  onExitCompare={() => setVosrSingleImage(restoreSrc)}
                   className="supir-inline-compare" />
               </div>
             ) : restoreSrc || imageSrc ? (
               <>
-                <img className="ai-preview-image" src={vosrResultSrc || imageSrc} alt={restoreSrc ? "VOSR result" : "Source image preview"} />
-                {restoreBeforeSrc && restoreSrc && (
+                <img className="ai-preview-image" src={restoreSrc || imageSrc} alt={restoreSrc ? "VOSR result" : "Source image preview"} />
+                {vosrBlendSource && restoreSrc && (
                   <div className="image-preview-controls" role="group" aria-label="Preview controls">
                     <Button type="button" variant="ghost" onClick={() => setVosrSingleImage("")}>Compare</Button>
                   </div>

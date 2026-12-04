@@ -51,7 +51,7 @@ export function useOutputName({
           : action === "wan22_generate"
             ? ".mp4"
           : outputExtension(action, audioFormat);
-    const stem = inputPath.trim() ? baseName(inputPath) : action === "wan21_generate" ? "wan21_generate" : "wan22_generate";
+    const stem = inputPath.trim() ? baseName(inputPath) : "output";
     setOutputName(`${stem}_${suffix}${extension}`);
   }, [inputPath, action, audioFormat, selectedModel, models, rifeMultiplier, socialFormat, setOutputName]);
 }

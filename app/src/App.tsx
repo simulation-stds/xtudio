@@ -1,10 +1,10 @@
+import { RunningJobsContext, useRunningJobs } from "@/hooks/use-running-jobs";
 import { useEffect, useRef } from "react";
-import { TooltipProvider } from "@/components/ui/tooltip";
+import { HelpProvider } from "@/components/app-controls";
 import { AppHeader } from "@/components/app-header";
 import { AudioWorkspace } from "@/components/audio-workspace";
 import { ImageWorkspace } from "@/components/image-workspace";
 import { ModelCompareDialog } from "@/components/previews/model-compare-dialog";
-import { ModelInstallDialog } from "@/components/settings/model-install-dialog";
 import { SettingsDialog } from "@/components/settings/settings-dialog";
 import { VideoWorkspace } from "@/components/video-workspace";
 import { useAppLifecycle } from "@/hooks/use-app-lifecycle";
@@ -15,7 +15,8 @@ import { useImageTools } from "@/hooks/use-image-tools";
 import { useLog } from "@/hooks/use-log";
 import { useSettingsState } from "@/hooks/use-settings-state";
 import { useToolCategory } from "@/hooks/use-tool-category";
-import { useToolSetupController } from "@/hooks/use-tool-setup-controller";
+import { useToolManagement } from "@/hooks/use-tool-management";
+import { installModelCatalog } from "@/lib/app-options";
 import { useToolState } from "@/hooks/use-tool-state";
 import { useVideoWorkspaceController } from "@/hooks/use-video-workspace-controller";
 import { appVersion, aspectRatios, ditherAlgorithmHelp, ditherAlgorithms } from "@/lib/app-options";
@@ -36,6 +37,7 @@ import { actionTools } from "@/lib/tool-loading";
 
 function App() {
   const { log, notification, appendLog, jobProgress, jobStep, resetJobProgress, setJobProgress, setJobStep } = useLog();
+  const runningJobs = useRunningJobs(appendLog);
   const toolState = useToolState({ appendLog });
   const settingsState = useSettingsState();
   const appSettingsState = useAppSettings(appendLog);
@@ -44,6 +46,8 @@ function App() {
   const audioTools = useAudioTools({
     appendLog,
     resetJobProgress,
+    jobs: runningJobs.tracker,
+    activeJobs: runningJobs.active,
   });
   const { refresh: refreshAudioModel } = audioModels;
   const audioAction = audioTools.action;
@@ -52,18 +56,25 @@ function App() {
   }, [audioAction, refreshAudioModel, toolCategory]);
   const imageTools = useImageTools({
     toolCategory,
-    preferredModelDevice: appSettingsState.appSettings.preferredModelDevice,
+    preferredModelDevice: appSettingsState.savedAppSettings.preferredModelDevice,
+    jobs: runningJobs.tracker,
+    activeJobs: runningJobs.active,
     appendLog,
     resetJobProgress,
   });
   const videoController = useVideoWorkspaceController({
     appendLog,
     resetJobProgress,
+    jobs: runningJobs.tracker,
+    activeJobs: runningJobs.active,
+    visible: toolCategory === "video",
     appSettingsState,
     toolState,
   });
 
   const transcription = useTranscription({
+    media: toolCategory === "audio" ? "audio" : "video",
+    outputName: toolCategory === "audio" ? audioTools.outputName : videoController.videoForm.outputName,
     enabled: (toolCategory === "audio" && audioTools.action === "transcribe") || (toolCategory === "video" && videoController.videoForm.action === "transcribe") || (settingsState.isSettingsOpen && settingsState.settingsTab === "audio"),
     frame: toolCategory === "video" && videoController.videoMedia.metadata ? {
       width: Math.abs(videoController.videoMedia.metadata.rotation ?? 0) % 180 === 90 ? videoController.videoMedia.metadata.height : videoController.videoMedia.metadata.width,
@@ -75,15 +86,17 @@ function App() {
     end: toolCategory === "audio" ? audioTools.trimEnd : videoController.videoInteraction.trimEnd,
     currentTime: toolCategory === "audio" ? audioTools.currentTime : videoController.videoMedia.currentTime,
     seek: toolCategory === "audio" ? audioTools.seekTo : videoController.videoPlayback.seek,
-    blocked: audioTools.isRunning || videoController.videoForm.isRunning || audioTools.isLoading || videoController.videoMedia.isLoading,
-  }, appendLog);
+    blocked: toolCategory === "audio" ? audioTools.isLoading : videoController.videoMedia.isLoading,
+  }, appendLog, runningJobs.tracker);
 
-  useAppLifecycle({ appendLog, setJobProgress, setJobStep });
+  useAppLifecycle({ appendLog, setJobProgress, setJobStep, updateJob: runningJobs.tracker.update });
 
-  const { toolManagement, modelInstall } = useToolSetupController({
+  const toolManagement = useToolManagement({
     appendLog,
     faceFusionRuntime: videoController.videoForm.faceFusionRuntime,
-    toolState,
+    models: toolState.models,
+    rifeModels: toolState.rifeModels,
+    refreshToolState: toolState.refreshToolState,
   });
   const { derivedState, filePickers, modelCompare, videoForm } = videoController;
   const lastNotificationIdRef = useRef(0);
@@ -115,7 +128,7 @@ function App() {
   useEffect(() => {
     if (!notification || notification.id === lastNotificationIdRef.current) return;
     lastNotificationIdRef.current = notification.id;
-    if (!appSettingsState.appSettings.playNotifications) return;
+    if (!appSettingsState.savedAppSettings.playNotifications) return;
     const soundUrl = notification.outcome === "failure" ? failSoundUrl : successSoundUrl;
 
     const audio = new Audio(soundUrl);
@@ -123,18 +136,18 @@ function App() {
     void audio.play().catch(() => {
       // Browsers can block audio until the user interacts with the app.
     });
-  }, [appSettingsState.appSettings.playNotifications, notification]);
+  }, [appSettingsState.savedAppSettings.playNotifications, notification]);
 
   return (
-    <TooltipProvider>
-      <main className={`app-shell ${appSettingsState.appSettings.showInfoIcons ? "" : "hide-info-icons"}`}>
+    <RunningJobsContext.Provider value={runningJobs}>
+    <HelpProvider showInfoIcons={appSettingsState.appSettings.showInfoIcons}>
+      <main className="app-shell">
         <AppHeader
           appVersion={appVersion}
           toolCategory={toolCategory}
           allServicesAvailable={derivedState.allServicesAvailable}
           toolsChecked={["ffmpeg", "ffprobe", "git", "conda", "realesrgan", "rife"].every(key => toolState.checks[key] === "checked")}
           activeActions={{ video: videoForm.action, image: imageTools.imageAction, audio: audioTools.action }}
-          busyImage={imageTools.isRunningVosr || imageTools.isEnhancingVosr || imageTools.isDetectingSkin}
           onChooseTool={(category, action) => {
             if (category === "video") videoForm.setAction(action);
             if (category === "image") imageTools.setImageAction(action);
@@ -163,18 +176,19 @@ function App() {
             filePickers={filePickers}
             modelCompare={modelCompare}
             derivedState={derivedState}
-            preferredModelDevice={appSettingsState.appSettings.preferredModelDevice}
+            preferredModelDevice={appSettingsState.savedAppSettings.preferredModelDevice}
             log={log}
             onRetryToolChecks={retryToolChecks}
             onOpenFonts={openFontSettings}
             onOpenUpscaleSetup={() => {
-              settingsState.setSettingsTab("video");
-              settingsState.setIsSettingsOpen(true);
+              const family = videoForm.action === "rife_interpolate" ? "rife" : "realesrgan";
+              const name = family === "rife" ? videoForm.selectedRifeModel : videoForm.selectedModel;
+              const selected = installModelCatalog[family].find(model => model.name === name);
+              if (selected) settingsState.openToolSettings("video", family, selected.label);
             }}
             onOpenWanSetup={() => {
-              settingsState.setSettingsTab("video");
-              settingsState.setExpandedTool("wan");
-              settingsState.setIsSettingsOpen(true);
+              const title = videoForm.action === "wan21_generate" ? "Wan 2.1 · T2V-1.3B" : "Wan 2.2 · TI2V-5B";
+              settingsState.openToolSettings("video", "wan", title);
             }}
             jobProgress={jobProgress}
             jobStep={jobStep}
@@ -185,24 +199,17 @@ function App() {
             imageTools={imageTools}
             flux2Check={toolState.checks.flux2}
             flux2Ready={Boolean(toolState.flux2Status?.runtimeReady)}
-            onOpenFlux2Setup={() => {
-              settingsState.setSettingsTab("image");
-              settingsState.setExpandedTool("flux2");
-              settingsState.setIsSettingsOpen(true);
-            }}
+            onOpenFlux2Setup={() => settingsState.openToolSettings("image", "", "FLUX.2")}
             vosrReady={Boolean(toolState.vosrStatus?.runtimeReady && toolState.vosrStatus.cudaReady)}
             vosrDevices={toolState.vosrStatus?.cudaDevices ?? []}
             vosrMessage={toolState.vosrStatus?.message}
             vosrInstalling={toolManagement.isInstallingVosr}
-            onOpenVosrSetup={() => {
-              settingsState.setSettingsTab("image");
-              settingsState.setIsSettingsOpen(true);
-            }}
+            onOpenVosrSetup={() => settingsState.openToolSettings("image", "", "VOSR 2.0")}
             aspectRatios={aspectRatios}
             ditherAlgorithms={ditherAlgorithms}
             ditherAlgorithmHelp={ditherAlgorithmHelp(imageTools.ditherSettings.algorithm)}
             devices={toolState.devices}
-            preferredModelDevice={appSettingsState.appSettings.preferredModelDevice}
+            preferredModelDevice={appSettingsState.savedAppSettings.preferredModelDevice}
             log={log}
             onRetryToolChecks={retryToolChecks}
             jobProgress={jobProgress}
@@ -214,16 +221,7 @@ function App() {
             transcription={transcription}
             audioTools={audioTools}
             modelReady={isAudioModel(audioAction) && Boolean(audioModels.statuses[audioAction]?.installed) && !audioModels.busy}
-            onOpenAudioSettings={() => {
-              settingsState.setSettingsTab("audio");
-              settingsState.setIsSettingsOpen(true);
-            }}
-            onOpenOutputFolders={() => {
-              settingsState.setSettingsTab("general");
-              settingsState.selectGeneralTab("folders");
-              settingsState.setIsSettingsOpen(true);
-            }}
-            outputFolder={appSettingsState.appSettings.defaultDownloadFolder || ""}
+            onOpenAudioSettings={() => settingsState.openToolSettings("audio", "", audioAction === "bandit" ? "BANDIT" : "DeepFilterNet")}
             onOpenFonts={openFontSettings}
             log={log}
             onRetryToolChecks={retryToolChecks}
@@ -238,12 +236,6 @@ function App() {
             imageSource={imageSource} />
         )}
 
-        {modelInstall.isModelInstallOpen && (
-          <ModelInstallDialog
-            modelInstall={modelInstall}
-            isInstalling={toolManagement.isUpdatingEsrgan || toolManagement.isUpdatingRife} />
-        )}
-
         <SettingsDialog
           transcription={transcription}
           audioModels={audioModels}
@@ -251,12 +243,12 @@ function App() {
           appSettingsState={appSettingsState}
           filePickers={filePickers}
           toolManagement={toolManagement}
-          modelInstall={modelInstall}
           derivedState={derivedState}
           toolState={toolState}
           videoForm={videoForm} />
       </main>
-    </TooltipProvider>
+    </HelpProvider>
+    </RunningJobsContext.Provider>
   );
 }
 

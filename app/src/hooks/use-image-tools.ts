@@ -1,3 +1,4 @@
+import type { JobTracker, RunningJob } from "@/hooks/use-running-jobs";
 import { useEffect, useRef, useState, type DragEvent } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
@@ -8,7 +9,7 @@ import { useDitherRenderEffect, usePaletteExtractionEffect, type AnimatedImageFr
 import { usePaletteActions } from "@/hooks/use-palette-actions";
 import { defaultDitherSettings, defaultImageCompressorSettings, defaultPaletteSettings, type DitherSettings, type ImageCompressorSettings, type PaletteResult, type PaletteSettings, type ToolCategory } from "@/lib/app-options";
 import type { DitherViewport } from "@/lib/dither";
-import { computeGenerativeHeight, type GenerativeAspectOrientation } from "@/lib/generative-sizing";
+import { computeGenerativeHeight } from "@/lib/generative-sizing";
 import { appendTailLog } from "@/lib/job-log";
 import { fileName, localAssetSrc } from "@/lib/media-utils";
 import { defaultModelDevice, resolveModelDevice } from "@/lib/model-devices";
@@ -32,6 +33,22 @@ export type CompressorSizeSummary = {
   saved: string;
 };
 
+type SkinDraft = {
+  error?: string;
+  outputName?: string;
+  savedPath?: string;
+  strength: number;
+  editing: boolean;
+  strokes: SkinStroke[];
+  mask: DetectedSkinMask | null;
+  crop: SkinCrop | null;
+  coverage: number;
+};
+
+function emptySkinDraft(): SkinDraft {
+  return { strength: 70, editing: false, strokes: [], mask: null, crop: null, coverage: 50 };
+}
+
 type GifFrameSet = {
   width: number;
   height: number;
@@ -45,11 +62,13 @@ type UseImageToolsArgs = {
   preferredModelDevice: string;
   appendLog: (message: string) => void;
   resetJobProgress: () => void;
+  jobs: JobTracker;
+  activeJobs: RunningJob[];
 };
 
 export const FLUX2_MAX_REFERENCES = 4;
 
-export function useImageTools({ toolCategory, preferredModelDevice, appendLog, resetJobProgress }: UseImageToolsArgs) {
+export function useImageTools({ toolCategory, preferredModelDevice, appendLog, resetJobProgress, jobs, activeJobs }: UseImageToolsArgs) {
   const ditherCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const ditherSourceCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const paletteCanvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -101,16 +120,35 @@ export function useImageTools({ toolCategory, preferredModelDevice, appendLog, r
   const vosrRunningRef = useRef(false);
   const vosrResultRevision = useRef(0);
   const [vosrStrength, setVosrStrength] = useState(100);
-  const [skinStrength, setSkinStrength] = useState(70);
-  const [skinMaskEditing, setSkinMaskEditing] = useState(false);
-  const [skinStrokes, setSkinStrokes] = useState<SkinStroke[]>([]);
-  const [detectedSkinMask, setDetectedSkinMask] = useState<DetectedSkinMask | null>(null);
-  const [skinDetectionMode, setSkinDetectionMode] = useState<SkinDetectionMode>("detail");
-  const [skinCrop, setSkinCrop] = useState<SkinCrop | null>(null);
-  const [skinMaskCoverage, setSkinMaskCoverage] = useState(50);
+  const [photoSkinDraft, setPhotoSkinDraft] = useState(emptySkinDraft);
+  const [vosrSkinDraft, setVosrSkinDraft] = useState(emptySkinDraft);
+  const [skinPhotoResult, setSkinPhotoResult] = useState("");
+  const [skinStatus, setSkinStatus] = useState("");
+  const [skinDetectionMode, setSkinDetectionMode] = useState<SkinDetectionMode>("fast");
+  const standaloneSkin = imageAction === "skin-enhance";
+  const [skinDraft, setSkinDraft] = standaloneSkin
+    ? [photoSkinDraft, setPhotoSkinDraft]
+    : [vosrSkinDraft, setVosrSkinDraft];
+  const { strength: skinStrength, editing: skinMaskEditing, strokes: skinStrokes,
+    mask: detectedSkinMask, crop: skinCrop, coverage: skinMaskCoverage, error: skinError } = skinDraft;
+  const skinSavedPath = skinDraft.savedPath ?? "";
+  const skinOutputName = standaloneSkin ? imageOutputName
+    : skinDraft.outputName ?? `${fileName(vosrOutputPath).replace(/\.png$/i, "").replace(/_vosr$/i, "") || "source"}_skin-enhanced.png`;
+
+  function updateSkinDraft(patch: Partial<SkinDraft>) {
+    setSkinDraft(previous => ({ ...previous, ...patch }));
+  }
+
+  const setSkinStrength = (strength: number) => updateSkinDraft({ strength });
+  const setSkinMaskEditing = (editing: boolean) => updateSkinDraft({ editing });
+  const setSkinStrokes = (strokes: SkinStroke[]) => updateSkinDraft({ strokes });
+  const setDetectedSkinMask = (mask: DetectedSkinMask | null) => updateSkinDraft({ mask });
+  const setSkinCrop = (crop: SkinCrop | null) => updateSkinDraft({ crop });
+  const setSkinMaskCoverage = (coverage: number) => updateSkinDraft({ coverage });
+  const setSkinError = (error: string) => updateSkinDraft({ error });
+  const setSkinOutputName = standaloneSkin ? setImageOutputName : (outputName: string) => updateSkinDraft({ outputName });
   const [isSavingVosrBlend, setIsSavingVosrBlend] = useState(false);
   const [flux2Prompt, setFlux2Prompt] = useState("");
-  const [flux2AspectOrientation, setFlux2AspectOrientation] = useState<GenerativeAspectOrientation>("horizontal");
   const [flux2AspectRatio, setFlux2AspectRatio] = useState("1:1");
   const [flux2Width, setFlux2Width] = useState("1024");
   const [flux2Height, setFlux2Height] = useState("1024");
@@ -146,8 +184,10 @@ export function useImageTools({ toolCategory, preferredModelDevice, appendLog, r
       vosrResultRevision.current++;
       setVosrResult(null);
       setVosrCompareDetail(false);
-      setSkinMaskEditing(false);
-      resetSkinMask();
+      setPhotoSkinDraft({ ...emptySkinDraft(), editing: true });
+      setVosrSkinDraft(emptySkinDraft());
+      setSkinPhotoResult("");
+      setSkinStatus("");
       setVosrStrength(100);
       setVosrStatus("Choose a photo to upscale with VOSR 2.0.");
       setVosrOutcome(null);
@@ -166,6 +206,12 @@ export function useImageTools({ toolCategory, preferredModelDevice, appendLog, r
   const compressorOutputPath = activeCompressorPreview?.outputPath ?? "";
   const compressorSavedPath = activeCompressorPreview?.savedPath ?? "";
   const compressorSizeSummary = activeCompressorPreview?.sizes ?? null;
+
+  const skinInputPath = standaloneSkin ? imagePath : vosrResult?.path ?? "";
+  const skinInputSrc = standaloneSkin ? imageSrc : localAssetSrc(skinInputPath);
+  const skinInputReady = Boolean(skinInputPath && skinInputSrc &&
+    (!standaloneSkin || /\.(?:png|jpe?g|webp|bmp|avif|apng)$/i.test(skinInputPath)));
+  const setSkinJobStatus = standaloneSkin ? setSkinStatus : setVosrStatus;
 
   useDitherRenderEffect({
     imageSrc,
@@ -249,12 +295,15 @@ export function useImageTools({ toolCategory, preferredModelDevice, appendLog, r
   }, [preferredModelDevice]);
 
   useEffect(() => {
+    if (imageAction === "skin-enhance") {
+      setImageOutputName(`${imageName || "source"}_skin-enhanced.png`);
+      return;
+    }
     if (!imageName) {
       setImageOutputName("");
       return;
     }
-    const suffix = imageAction === "palette" ? "palette" : imageAction === "compress" ? "compress" : imageAction;
-    setImageOutputName(`${imageName}_${suffix}`);
+    setImageOutputName(`${imageName}_${imageAction}`);
   }, [imageAction, imageName]);
 
   useEffect(() => {
@@ -288,6 +337,8 @@ export function useImageTools({ toolCategory, preferredModelDevice, appendLog, r
     isAnimatedGif,
     imageDimensions,
     imageName,
+    imagePath,
+    jobs,
     outputName: imageOutputName,
     isDitherReady,
     appendLog,
@@ -323,19 +374,24 @@ export function useImageTools({ toolCategory, preferredModelDevice, appendLog, r
       setVosrOutcome({ kind: "failed" });
       return;
     }
+    const id = jobs.begin({
+      category: "image", action: "vosr", source: imagePath, label: "Upscale an image",
+      sourceLabel: fileName(imagePath),
+    });
+    if (!id) return;
     const revision = ++vosrResultRevision.current;
     vosrRunningRef.current = true;
     setVosrJob("upscale");
     setVosrOutcome(null);
     setVosrResult(null);
     setVosrCompareDetail(false);
-    setSkinMaskEditing(false);
-    resetSkinMask();
+    setVosrSkinDraft(emptySkinDraft());
     setVosrStatus("VOSR 2.0 is upscaling the image.");
     resetJobProgress();
     appendLog("Starting VOSR 2.0 upscale...");
     try {
-      const result = await invoke<JobResult>("run_vosr_image_job", { options: {
+      const result = await invoke<JobResult>("run_vosr_image_job", {
+        jobId: id, options: {
         inputPath: imagePath, outputName: imageOutputName,
         upscale: Number(vosrUpscale), tileSize: Number(vosrTileSize), seed,
         device: vosrDevice, backend: vosrBackend, colorCorrection: vosrColorCorrection,
@@ -359,6 +415,7 @@ export function useImageTools({ toolCategory, preferredModelDevice, appendLog, r
       }
       appendLog(cancelled ? "VOSR cancelled." : `VOSR failed: ${message}`);
     } finally {
+      jobs.finish(id);
       vosrRunningRef.current = false;
       setVosrJob(null);
     }
@@ -378,8 +435,7 @@ export function useImageTools({ toolCategory, preferredModelDevice, appendLog, r
       if (revision !== vosrResultRevision.current) return;
       setVosrResult({ path, blendSource });
       setVosrCompareDetail(false);
-      setSkinMaskEditing(false);
-      resetSkinMask();
+      setVosrSkinDraft(emptySkinDraft());
       setVosrStrength(100);
       setVosrStatus(`Opened: ${path}`);
       setVosrOutcome(null);
@@ -401,8 +457,7 @@ export function useImageTools({ toolCategory, preferredModelDevice, appendLog, r
       await loadSkinBlendImages(localAssetSrc(vosrResult.path), localAssetSrc(path));
       if (revision !== vosrResultRevision.current) return;
       setVosrResult({ ...vosrResult, detailPath: path });
-      setSkinStrength(100);
-      setSkinMaskEditing(false);
+      updateSkinDraft({ strength: 100, editing: false, savedPath: "", error: "" });
       setVosrCompareDetail(true);
       setVosrStatus(`Opened Skin Enhance result: ${path}`);
     } catch (error) {
@@ -413,28 +468,37 @@ export function useImageTools({ toolCategory, preferredModelDevice, appendLog, r
   async function saveVosrBlend(kind: "vosr" | "skin") {
     if (isSavingVosrBlend || vosrRunningRef.current) return;
     const detail = kind === "skin";
-    const baseSrc = detail ? localAssetSrc(vosrOutputPath) : vosrBlendSource;
-    const resultPath = detail ? vosrDetailPath : vosrOutputPath;
+    const baseSrc = detail ? skinInputSrc : vosrBlendSource;
+    const resultPath = detail ? (standaloneSkin ? skinPhotoResult : vosrDetailPath) : vosrOutputPath;
     if (!baseSrc || !resultPath) return;
     const revision = vosrResultRevision.current;
     const strength = detail ? skinStrength : vosrStrength;
     const model = detail ? "Skin Enhance" : "VOSR";
     const encode = detail ? encodeSkinBlend : encodeVosrBlend;
-    const outputName = `${fileName(resultPath).replace(/\.png$/i, "")}_blend-${strength}.png`;
+    const outputName = detail
+      ? `${skinOutputName.trim().replace(/\.[^./\\]+$/, "") || "skin-enhanced"}.png`
+      : `${fileName(resultPath).replace(/\.png$/i, "")}_blend-${strength}.png`;
     setIsSavingVosrBlend(true);
+    if (detail) setSkinError("");
     try {
       const dataUrl = await encode(baseSrc, localAssetSrc(resultPath), strength);
       const result = await invoke<JobResult>("save_data_url_to_downloads", {
-        outputName, dataUrl, preserveExisting: true,
+        outputName, dataUrl, tool: detail ? "skin-enhance" : "upscale",
       });
       if (revision === vosrResultRevision.current) {
-        setVosrStatus(`Saved ${strength}% ${model} blend: ${result.outputPath}`);
-        setVosrOutcome({ kind: "saved", path: result.outputPath });
+        if (detail) updateSkinDraft({ savedPath: result.outputPath });
+        else {
+          setVosrStatus(`Saved ${strength}% ${model} blend: ${result.outputPath}`);
+          setVosrOutcome({ kind: "saved", path: result.outputPath });
+        }
       }
       appendLog(`Saved ${model} blend (${strength}%): ${result.outputPath}`);
     } catch (error) {
       const message = `Could not save ${model} blend: ${String(error)}`;
-      if (revision === vosrResultRevision.current) setVosrStatus(message);
+      if (revision === vosrResultRevision.current) {
+        if (detail) setSkinError(message);
+        else setVosrStatus(message);
+      }
       appendLog(message);
     } finally {
       setIsSavingVosrBlend(false);
@@ -446,53 +510,67 @@ export function useImageTools({ toolCategory, preferredModelDevice, appendLog, r
     setSkinStrokes([]);
   }
 
-  function resetSkinMask() {
-    clearSkinMask();
-    setSkinCrop(null);
-    setSkinMaskCoverage(50);
-  }
-
   async function detectSkinMask() {
-    if (!vosrResult || vosrRunningRef.current || isSavingVosrBlend) return;
+    if (!skinInputReady || vosrRunningRef.current || isSavingVosrBlend) return;
+    const id = jobs.begin({
+      category: "image", action: "detect-skin", source: skinInputPath, label: "Detect skin",
+      sourceLabel: fileName(skinInputPath),
+    });
+    if (!id) return;
     const revision = ++vosrResultRevision.current;
     vosrRunningRef.current = true;
     setVosrJob("detect");
-    setVosrStatus("Detecting skin with Stars Speck on CPU.");
+    setSkinJobStatus("Detecting skin with Stars Speck on CPU.");
+    setSkinError("");
     resetJobProgress();
     try {
-      const mask = await invoke<DetectedSkinMask>("detect_vosr_skin_mask", {
-        inputPath: vosrResult.path,
+      const mask = await invoke<DetectedSkinMask>("detect_skin_mask", {
+        jobId: id,
+        inputPath: skinInputPath,
         mode: skinDetectionMode,
         crop: skinCrop,
       });
       if (revision === vosrResultRevision.current) {
         setDetectedSkinMask(mask);
-        setVosrStatus("Skin detected. Refine the selection with the brush or eraser.");
+        setSkinJobStatus("Skin detected. Refine the selection with the brush or eraser.");
       }
       appendLog("Skin mask ready.");
     } catch (error) {
       const message = String(error);
-      if (revision === vosrResultRevision.current) setVosrStatus(message);
+      if (revision === vosrResultRevision.current) {
+        setSkinError(message);
+        if (!standaloneSkin) setVosrStatus(message);
+      }
       appendLog(`Skin detection failed: ${message}`);
     } finally {
+      jobs.finish(id);
       vosrRunningRef.current = false;
       setVosrJob(null);
     }
   }
 
   async function enhanceVosrSkin() {
-    if (!vosrResult || vosrRunningRef.current || isSavingVosrBlend) return;
+    if (!skinInputReady || vosrRunningRef.current || isSavingVosrBlend) return;
     if (!detectedSkinMask && !skinStrokes.some(stroke => !stroke.erase)) return;
+    const id = jobs.begin({
+      category: "image", action: "skin-enhance", source: skinInputPath, label: "Skin Enhance",
+      sourceLabel: fileName(skinInputPath),
+    });
+    if (!id) return;
     const revision = ++vosrResultRevision.current;
     vosrRunningRef.current = true;
     setVosrJob("enhance");
-    setVosrStatus("Enhancing skin texture.");
+    setSkinJobStatus("Enhancing skin texture.");
+    setSkinError("");
     resetJobProgress();
-    appendLog(`Skin Enhance: ${vosrResult.path}`);
+    appendLog(`Skin Enhance: ${skinInputPath}`);
     try {
-      const result = await invoke<JobResult>("run_vosr_skin_job", {
-        inputPath: vosrResult.path,
-        device: vosrDevice,
+      const result = await invoke<JobResult>("run_skin_enhance", {
+        jobId: id,
+        inputPath: skinInputPath,
+        previewOnly: true,
+        useVosrRuntime: !standaloneSkin,
+        device: standaloneSkin ? "" : vosrDevice,
         strokes: skinStrokes,
         autoMask: detectedSkinMask?.dataUrl ?? null,
         maskBounds: detectedSkinMask?.bounds ?? null,
@@ -500,28 +578,34 @@ export function useImageTools({ toolCategory, preferredModelDevice, appendLog, r
       });
       appendTailLog(appendLog, result.log);
       if (revision === vosrResultRevision.current) {
-        setVosrResult({ ...vosrResult, detailPath: result.outputPath });
-        setSkinStrength(70);
-        setSkinMaskEditing(false);
-        setVosrCompareDetail(true);
-        setVosrStatus(`Skin enhancement saved: ${result.outputPath}`);
+        if (standaloneSkin) {
+          setSkinPhotoResult(result.outputPath);
+        } else if (vosrResult) {
+          setVosrResult({ ...vosrResult, detailPath: result.outputPath });
+          setVosrCompareDetail(true);
+        }
+        updateSkinDraft({ strength: 50, editing: false, savedPath: "" });
+        setSkinJobStatus("Preview ready");
       }
       appendLog(`Skin Enhance complete: ${result.outputPath}`);
     } catch (error) {
       const message = String(error);
-      if (revision === vosrResultRevision.current) setVosrStatus(message);
+      if (revision === vosrResultRevision.current) {
+        setSkinError(message);
+        if (!standaloneSkin) setVosrStatus(message);
+      }
       appendLog(`Skin Enhance failed: ${message}`);
     } finally {
+      jobs.finish(id);
       vosrRunningRef.current = false;
       setVosrJob(null);
     }
   }
 
-  async function cancelVosr() {
-    try {
-      await invoke("cancel_vosr");
-      setVosrStatus("Cancellation requested.");
-    } catch (error) { appendLog(`VOSR cancel failed: ${String(error)}`); }
+  const vosrActivity = activeJobs.find(job => job.category === "image" &&
+    (job.action === "vosr" || job.action === "skin-enhance" || job.action === "detect-skin"));
+  function cancelVosr() {
+    return vosrActivity ? jobs.cancel(vosrActivity.id) : Promise.resolve();
   }
 
   async function runFlux2() {
@@ -531,6 +615,11 @@ export function useImageTools({ toolCategory, preferredModelDevice, appendLog, r
       appendLog("Flux.2 needs a prompt.");
       return;
     }
+    const id = jobs.begin({
+      category: "image", action: "flux2", source: flux2References[0]?.path ?? "", label: "FLUX.2",
+      sourceLabel: flux2References.map(reference => reference.name).join(", ") || "Text prompt",
+    });
+    if (!id) return;
     flux2InFlight.current = true;
     setIsRunningFlux2(true);
     setFlux2Result(null);
@@ -540,6 +629,7 @@ export function useImageTools({ toolCategory, preferredModelDevice, appendLog, r
     appendLog("Starting Flux.2 generation...");
     try {
       const result = await invoke<JobResult>("run_flux2_image_job", {
+        jobId: id,
         options: {
           prompt: flux2Prompt,
           outputName: imageOutputName || "flux2_generate",
@@ -562,6 +652,7 @@ export function useImageTools({ toolCategory, preferredModelDevice, appendLog, r
       setFlux2Failure({ cancelled: /\bcancell?ed\b/i.test(message), message });
       appendLog(`Flux.2 failed: ${message}`);
     } finally {
+      jobs.finish(id);
       flux2InFlight.current = false;
       setIsRunningFlux2(false);
     }
@@ -665,14 +756,9 @@ export function useImageTools({ toolCategory, preferredModelDevice, appendLog, r
     setFlux2Status("Reference images cleared.");
   }
 
-  async function cancelFlux2() {
-    try {
-      await invoke("cancel_flux2_image_job");
-      setFlux2Status("Flux.2 cancellation requested.");
-      appendLog("Flux.2 cancellation requested.");
-    } catch (error) {
-      appendLog(`Flux.2 cancel failed: ${String(error).trim()}`);
-    }
+  const fluxActivity = activeJobs.find(job => job.category === "image" && job.action === "flux2");
+  function cancelFlux2() {
+    return fluxActivity ? jobs.cancel(fluxActivity.id) : Promise.resolve();
   }
 
   function updateCompressorSettings(patch: Partial<ImageCompressorSettings>) {
@@ -704,6 +790,11 @@ export function useImageTools({ toolCategory, preferredModelDevice, appendLog, r
       }
       return;
     }
+    const jobId = mode === "manual" ? jobs.begin({
+      category: "image", action: "compress", source: imagePath,
+      sourceLabel: imageFileName || fileName(imagePath), label: "Preview compression",
+    }) : crypto.randomUUID();
+    if (!jobId) return;
     const requestId = compressorPreviewRequestRef.current + 1;
     compressorPreviewRequestRef.current = requestId;
     setIsRunningCompressor(true);
@@ -717,6 +808,7 @@ export function useImageTools({ toolCategory, preferredModelDevice, appendLog, r
     }
     try {
       const result = await invoke<ImageCompressResult>("run_image_compress_job", {
+        jobId,
         options: {
           inputPath: imagePath,
           outputName: imageOutputName,
@@ -747,6 +839,7 @@ export function useImageTools({ toolCategory, preferredModelDevice, appendLog, r
       setCompressorStatus(`Compressor failed: ${message}`);
       appendLog(`Image compressor failed: ${message}`);
     } finally {
+      if (mode === "manual") jobs.finish(jobId);
       if (requestId === compressorPreviewRequestRef.current) {
         setIsRunningCompressor(false);
       }
@@ -836,15 +929,16 @@ export function useImageTools({ toolCategory, preferredModelDevice, appendLog, r
     vosrBackend, setVosrBackend, vosrColorCorrection, setVosrColorCorrection,
     vosrTileOverlap, setVosrTileOverlap, vosrVaeTileSize, setVosrVaeTileSize,
     vosrVaeTileOverlap, setVosrVaeTileOverlap,
-    vosrStatus, vosrOutcome, vosrOutputPath, isRunningVosr, runVosr, cancelVosr,
+    vosrStatus, vosrOutcome, vosrOutputPath, isRunningVosr, vosrActivity, fluxActivity, runVosr, cancelVosr,
     vosrStrength, setVosrStrength, openVosrResult, vosrBlendSource, isSavingVosrBlend, saveVosrBlend,
     vosrDetailPath, vosrCompareDetail, setVosrCompareDetail, isEnhancingVosr, enhanceVosrSkin,
     skinStrength, setSkinStrength, openSkinResult,
+    skinInputPath, skinInputSrc, skinInputReady, skinPhotoResult, skinSavedPath, skinStatus, skinError,
+    skinOutputName, setSkinOutputName,
     skinMaskEditing, setSkinMaskEditing, skinStrokes, setSkinStrokes,
     detectedSkinMask, detectSkinMask, clearSkinMask, isDetectingSkin,
     skinDetectionMode, setSkinDetectionMode, skinCrop, setSkinCrop, skinMaskCoverage, setSkinMaskCoverage,
     flux2Prompt,
-    flux2AspectOrientation,
     flux2AspectRatio,
     flux2Width,
     flux2Height,
@@ -864,7 +958,6 @@ export function useImageTools({ toolCategory, preferredModelDevice, appendLog, r
     updateCompressorSettings,
     setDitherViewport,
     setFlux2Prompt,
-    setFlux2AspectOrientation,
     setFlux2AspectRatio,
     setFlux2Width,
     setFlux2Steps,
