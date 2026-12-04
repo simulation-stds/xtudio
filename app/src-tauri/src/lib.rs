@@ -1,4 +1,5 @@
 mod jobs;
+mod scratch;
 mod exports;
 mod realesrgan;
 mod adaptive_palette;
@@ -783,6 +784,7 @@ fn default_true() -> bool {
     true
 }
 
+const FACEFUSION_UNAVAILABLE: &str = "FaceFusion is unavailable on Linux.";
 const DEFAULT_OUTPUT_FOLDER: &str = "output";
 
 impl Default for AppSettings {
@@ -1256,6 +1258,7 @@ fn probe_tool_blocking(tool: &str) -> Result<Value, String> {
         "devices" => {
             json!({ "devices": if find_tool("realesrgan-ncnn-vulkan").is_some() { detect_realesrgan_devices()? } else { Vec::<RealEsrganDevice>::new() } })
         }
+        "cudaDevices" => json!({ "devices": detect_cuda_devices()? }),
         "realesrgan" => {
             json!({ "path": find_tool("realesrgan-ncnn-vulkan"), "models": list_realesrgan_models()? })
         }
@@ -1334,7 +1337,15 @@ async fn check_tool_updates() -> Result<UpdateAvailability, String> {
 
 fn check_tool_updates_blocking() -> Result<UpdateAvailability, String> {
     let git = find_tool("git");
-    let facefusion = check_repo_update("facefusion", git.as_deref(), &facefusion_repo_dir());
+    let facefusion = if cfg!(target_os = "linux") {
+        ToolUpdateCheck {
+            tool: "facefusion",
+            status: ToolUpdateStatus::Unavailable,
+            message: Some(FACEFUSION_UNAVAILABLE.into()),
+        }
+    } else {
+        check_repo_update("facefusion", git.as_deref(), &facefusion_repo_dir())
+    };
     let supir = check_repo_update("supir", git.as_deref(), &supir_repo_dir());
 
     Ok(UpdateAvailability {
@@ -1738,6 +1749,30 @@ fn list_realesrgan_models() -> Result<Vec<RealEsrganModel>, String> {
     Ok(models)
 }
 
+fn detect_cuda_devices() -> Result<Vec<RealEsrganDevice>, String> {
+    let Some(executable) = find_tool("nvidia-smi") else {
+        return Ok(Vec::new());
+    };
+    let output = Command::new(executable)
+        .args(["--query-gpu=uuid,name", "--format=csv,noheader,nounits"])
+        .output()
+        .map_err(|error| format!("Couldn’t detect CUDA devices: {error}"))?;
+    if !output.status.success() {
+        return Err(format!("Couldn’t detect CUDA devices: {}", String::from_utf8_lossy(&output.stderr).trim()));
+    }
+    Ok(String::from_utf8_lossy(&output.stdout)
+        .lines()
+        .filter_map(|line| {
+            let (id, name) = line.split_once(',')?;
+            let (id, name) = (id.trim(), name.trim());
+            (id.starts_with("GPU-") && !name.is_empty()).then(|| RealEsrganDevice {
+                id: id.into(),
+                name: name.into(),
+            })
+        })
+        .collect())
+}
+
 #[tauri::command]
 fn detect_realesrgan_devices() -> Result<Vec<RealEsrganDevice>, String> {
     if list_realesrgan_models()?.is_empty() { return Ok(Vec::new()); }
@@ -2054,15 +2089,10 @@ fn save_app_settings(settings: AppSettings) -> Result<AppSettings, String> {
 
 #[tauri::command]
 fn flush_temp_folder() -> Result<JobResult, String> {
-    let temp_dir = PathBuf::from(get_app_settings()?.temp_folder);
-    if temp_dir.exists() {
-        fs::remove_dir_all(&temp_dir)
-            .map_err(|err| format!("Failed to flush {}: {err}", temp_dir.display()))?;
-    }
-    fs::create_dir_all(&temp_dir).map_err(|err| err.to_string())?;
+    let temp_dir = scratch::clear_configured()?;
     Ok(JobResult {
         output_path: temp_dir.to_string_lossy().to_string(),
-        log: format!("Flushed temp folder: {}", temp_dir.display()),
+        log: format!("Cleared Xtudio temporary files: {}", temp_dir.display()),
     })
 }
 
@@ -2385,8 +2415,8 @@ fn run_image_compress_job_blocking(
 
     let format = normalized_image_compress_format(&options.format);
     let quality = options.quality.clamp(1, 100);
-    let temp_root = PathBuf::from(get_app_settings()?.temp_folder);
-    fs::create_dir_all(&temp_root).map_err(|err| err.to_string())?;
+    let lease = scratch::configured()?;
+    let temp_root = lease.path();
     let scratch = tempfile::Builder::new().prefix("image_compress_")
         .tempdir_in(temp_root).map_err(|err| err.to_string())?;
     let temp_dir = scratch.path().to_path_buf();
@@ -2551,6 +2581,7 @@ fn save_image_compress_preview(
     options: SaveImageCompressPreviewOptions,
 ) -> Result<JobResult, String> {
     let preview_path = PathBuf::from(&options.preview_path);
+    let _lease = scratch::guard_preview(&preview_path)?;
     if !preview_path.exists() {
         return Err("Compressor preview does not exist. Generate a preview first.".into());
     }
@@ -4022,7 +4053,7 @@ async fn install_or_update_facefusion(
     onnxruntime: String,
 ) -> Result<JobResult, String> {
     if cfg!(target_os = "linux") {
-        return Err("FaceFusion setup is deferred on Linux.".into());
+        return Err(FACEFUSION_UNAVAILABLE.into());
     }
     tauri::async_runtime::spawn_blocking(move || {
         install_or_update_facefusion_blocking(app, onnxruntime)
@@ -4945,8 +4976,8 @@ fn run_supir_image_job_blocking(
     let output_folder = output_dir_for(OutputKind::Image, "supir")?;
     let output_name = output_image_name(&options.output_name, &input_path, "supir");
 
-    let temp_dir = PathBuf::from(get_app_settings()?.temp_folder)
-        .join("jobs")
+    let lease = scratch::configured()?;
+    let temp_dir = lease.path().join("jobs")
         .join(format!("supir_{}", timestamp_id()));
     let input_dir = temp_dir.join("input");
     let result_dir = temp_dir.join("result");
@@ -5079,7 +5110,8 @@ fn run_flux2_image_job_blocking(
 
     let output_folder = output_dir_for(OutputKind::Image, "generate")?;
     let output_name = output_image_name(&options.output_name, Path::new("flux2.png"), "flux2");
-    let staging = PathBuf::from(get_app_settings()?.temp_folder).join("jobs");
+    let lease = scratch::configured()?;
+    let staging = lease.path().join("jobs");
     fs::create_dir_all(&staging).map_err(|err| err.to_string())?;
     let temp_dir = tempfile::Builder::new().prefix("flux2_").tempdir_in(staging)
         .map_err(|err| err.to_string())?;
@@ -5207,7 +5239,8 @@ fn run_wan21_video_job_blocking(
 
     let output_folder = output_dir_for(OutputKind::Video, "wan")?;
     let output_name = output_video_name(&options.output_name, "wan21_generate.mp4");
-    let jobs_dir = PathBuf::from(get_app_settings()?.temp_folder).join("jobs");
+    let lease = scratch::configured()?;
+    let jobs_dir = lease.path().join("jobs");
     fs::create_dir_all(&jobs_dir).map_err(|err| err.to_string())?;
     let temp_dir = tempfile::Builder::new().prefix("wan21_").tempdir_in(jobs_dir)
         .map_err(|err| err.to_string())?;
@@ -5332,7 +5365,8 @@ fn run_wan22_video_job_blocking(
 
     let output_folder = output_dir_for(OutputKind::Video, "wan")?;
     let output_name = output_video_name(&options.output_name, "wan22_generate.mp4");
-    let jobs_dir = PathBuf::from(get_app_settings()?.temp_folder).join("jobs");
+    let lease = scratch::configured()?;
+    let jobs_dir = lease.path().join("jobs");
     fs::create_dir_all(&jobs_dir).map_err(|err| err.to_string())?;
     let temp_dir = tempfile::Builder::new()
         .prefix("wan22_")
@@ -5616,6 +5650,9 @@ fn run_facefusion_job_blocking(
     app: tauri::AppHandle,
     options: FaceFusionOptions,
 ) -> Result<JobResult, String> {
+    if cfg!(target_os = "linux") {
+        return Err(FACEFUSION_UNAVAILABLE.into());
+    }
     jobs::reset_legacy(&CANCEL_UPSCALE);
     let ffmpeg = find_tool("ffmpeg").ok_or("FFmpeg was not found.")?;
     let conda = find_tool("conda").ok_or("Conda was not found in PATH.")?;
@@ -7996,7 +8033,7 @@ fn find_conda_in_dir(dir: &Path) -> Option<PathBuf> {
 }
 
 fn facefusion_repo_ready() -> bool {
-    facefusion_repo_dir().join("facefusion.py").exists()
+    !cfg!(target_os = "linux") && facefusion_repo_dir().join("facefusion.py").exists()
 }
 
 struct SupirModelSpec {
@@ -8532,6 +8569,19 @@ SDXL_CLIP2_CKPT_PTH = None
 }
 
 fn facefusion_status() -> FaceFusionStatus {
+    if cfg!(target_os = "linux") {
+        return FaceFusionStatus {
+            state: "unavailable".into(),
+            repo_path: String::new(),
+            env_name: String::new(),
+            current_size_label: String::new(),
+            estimated_install_label: String::new(),
+            available_providers: Vec::new(),
+            runtime_label: String::new(),
+            provider_warning: String::new(),
+            message: FACEFUSION_UNAVAILABLE.into(),
+        };
+    }
     let repo_path = facefusion_repo_dir();
     let current_bytes = dir_size(&facefusion_tool_dir());
     let estimated_install_label = "~2-8 GB depending on runtime and models".to_string();

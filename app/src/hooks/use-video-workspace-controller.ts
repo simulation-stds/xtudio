@@ -11,7 +11,7 @@ import { useVideoJobs } from "@/hooks/use-video-jobs";
 import { useVideoMedia } from "@/hooks/use-video-media";
 import { useVideoPlayback } from "@/hooks/use-video-playback";
 import { useVideoTimeline } from "@/hooks/use-video-timeline";
-import { defaultModelDevice } from "@/lib/model-devices";
+import { cudaPreference, defaultModelDevice, vulkanPreference } from "@/lib/model-devices";
 
 type UseVideoWorkspaceControllerArgs = {
   appendLog: (message: string) => void;
@@ -56,8 +56,10 @@ export function useVideoWorkspaceController({
   });
 
   useEffect(() => {
-    videoForm.setSelectedDevice(defaultModelDevice(appSettings.preferredModelDevice));
-  }, [appSettings.preferredModelDevice, videoForm.setSelectedDevice]);
+    const selection = defaultModelDevice(appSettings.preferredModelDevice);
+    videoForm.setSelectedDevice(selection);
+    videoForm.setSelectedCudaDevice(selection);
+  }, [appSettings.preferredModelDevice, videoForm.setSelectedDevice, videoForm.setSelectedCudaDevice]);
 
   const videoMetrics = getVideoSelectionMetrics(
     videoMedia.metadata,
@@ -97,13 +99,16 @@ export function useVideoWorkspaceController({
     setPreviewEnd: videoMedia.setPreviewEnd,
     appendLog,
   });
+  const vulkanDevice = vulkanPreference(appSettings.preferredModelDevice, toolState.devices, toolState.cudaDevices);
+  const cudaDevice = cudaPreference(appSettings.preferredModelDevice, toolState.devices, toolState.cudaDevices);
   const videoJobs = useVideoJobs({
     metadata: videoMedia.metadata,
     inputPath: videoMedia.inputPath,
     currentTime: videoMedia.currentTime,
     videoForm,
     videoInteraction,
-    preferredModelDevice: appSettings.preferredModelDevice,
+    preferredModelDevice: vulkanDevice,
+    preferredCudaDevice: cudaDevice,
     devices: toolState.devices,
     faceFusionSourcePath: filePickers.faceFusionSourcePath,
     wan22ReferencePath: filePickers.wan22ReferencePath,
@@ -118,7 +123,7 @@ export function useVideoWorkspaceController({
     inputPath: videoMedia.inputPath,
     currentTime: videoMedia.currentTime,
     selectedDevice: videoForm.selectedDevice,
-    preferredModelDevice: appSettings.preferredModelDevice,
+    preferredModelDevice: vulkanDevice,
     tileSize: videoForm.tileSize,
     threads: videoForm.threads,
     appendLog,
@@ -132,6 +137,8 @@ export function useVideoWorkspaceController({
     models,
     rifeModels,
     devices: toolState.devices,
+    cudaDevices: toolState.cudaDevices,
+    preferredModelDevice: appSettings.preferredModelDevice,
     faceFusionStatus: toolState.faceFusionStatus,
     faceFusionProvider: videoForm.faceFusionProvider,
     setFaceFusionProvider: videoForm.setFaceFusionProvider,

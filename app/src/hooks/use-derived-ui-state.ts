@@ -1,3 +1,4 @@
+import { matchingDevice } from "@/lib/model-devices";
 import { useEffect, useMemo } from "react";
 import {
   faceFusionProviderOptions,
@@ -37,6 +38,8 @@ type UseDerivedUiStateArgs = {
   models: RealEsrganModel[];
   rifeModels: RifeModel[];
   devices: RealEsrganDevice[];
+  cudaDevices: RealEsrganDevice[];
+  preferredModelDevice: string;
   faceFusionStatus: FaceFusionStatus | null;
   faceFusionProvider: string;
   setFaceFusionProvider: (value: string) => void;
@@ -51,6 +54,8 @@ export function useDerivedUiState({
   models,
   rifeModels,
   devices,
+  cudaDevices,
+  preferredModelDevice,
   faceFusionStatus,
   faceFusionProvider,
   setFaceFusionProvider,
@@ -60,15 +65,27 @@ export function useDerivedUiState({
   const activeModel = models.find((item) => item.name === selectedModel);
   const roughUpscaleEta = selectedFrames ? `${Math.ceil(selectedFrames / 3)}s+` : "Load video first";
   const roughRifeEta = selectedFrames ? `${Math.ceil(selectedFrames * Number(rifeMultiplier || 2) / 12)}s+` : "Load video first";
+  const cudaMatches = cudaDevices.map(device => {
+    const match = matchingDevice(device, devices);
+    return match && matchingDevice(match, cudaDevices) ? match : undefined;
+  });
+  const vulkanOnly = devices.filter(device => !cudaMatches.includes(device));
   const detectedDeviceRows = [
-    ...devices.map((item, index) => ({
-      index: index + 1,
-      id: item.id,
-      name: `GPU ${item.id} - ${item.name}`,
-      runtime: recommendedRuntimeForDevice(item.name),
+    ...cudaDevices.map((device, index) => {
+      const match = cudaMatches[index];
+      return {
+        id: match && match.id === preferredModelDevice ? match.id : device.id,
+        name: device.name,
+        runtime: match ? "CUDA · Vulkan" : "CUDA",
+      };
+    }),
+    ...vulkanOnly.map(device => ({
+      id: device.id,
+      name: device.name,
+      runtime: /Linux/i.test(navigator.userAgent) ? "Vulkan" : recommendedRuntimeForDevice(device.name),
     })),
-    { index: devices.length + 1, id: "", name: "CPU", runtime: "CPU" },
-  ];
+    { id: "", name: "CPU", runtime: "CPU" },
+  ].map((device, index) => ({ index: index + 1, ...device }));
   const availableFaceFusionProviders = faceFusionStatus?.availableProviders?.length
     ? faceFusionProviderOptions.filter((item) => faceFusionStatus.availableProviders.includes(item.provider))
     : faceFusionProviderOptions;

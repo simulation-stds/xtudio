@@ -93,3 +93,10 @@ export function workspaceTool(category: ToolCategory, action: string) {
   const id = action === "wan21_generate" ? "wan22_generate" : action;
   return workspaceTools[category].columns.flat().flatMap(group => group.tools).find(tool => tool.id === id);
 }
+
+export const faceFusionUnavailableMessage = "Unavailable on Linux";
+
+export function faceFusionUnavailable() {
+  const agent = typeof navigator === "undefined" ? "" : navigator.userAgent;
+  return /Linux/i.test(agent);
+}

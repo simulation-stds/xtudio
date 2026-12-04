@@ -1,6 +1,6 @@
 import { WorkspaceInspector } from "@/components/workspace-inspector";
 import { SidebarAlert } from "@/components/sidebar-alert";
-import { workspaceTool } from "@/lib/workspace-tools";
+import { faceFusionUnavailable, faceFusionUnavailableMessage, workspaceTool } from "@/lib/workspace-tools";
 import { VideoEffectsControls, VideoEffectsExport } from "./video-effects-controls";
 import type { Transcription } from "@/hooks/use-transcription";
 import { SubtitleOptions, SubtitleSettingsActions, TranscriptionTools } from "@/components/transcription-tools";
@@ -87,7 +87,8 @@ export function VideoSidebar({
   const needsUpscaleSetup = (missingUpscaleModel && toolState.checks.realesrgan === "checked" ||
     missingRifeModel && toolState.checks.rife === "checked") && !!videoMedia.metadata;
   const setupModel = isRife ? videoForm.selectedRifeModel : videoForm.selectedModel;
-  const runDisabled = videoJobs.isRunning
+  const unavailable = videoForm.action === "facefusion" && faceFusionUnavailable();
+  const runDisabled = unavailable || videoJobs.isRunning
     || (!isGenerativeVideo && (!videoMedia.metadata || videoMedia.isLoading))
     || (isTrim && videoMetrics.selectedDuration <= 0)
     || (videoForm.action === "contact_sheet" && (
@@ -105,7 +106,9 @@ export function VideoSidebar({
     : videoForm.action === "trim_mp4" ? "Export trimmed video"
     : videoForm.action === "facefusion" ? "Process selection" : selectedTool?.label ?? "Run action";
   const currentJob = videoJobs.currentJob;
-  const status = generationStatus || (!reviewingUpscale && needsUpscaleSetup && currentJob?.kind !== "running" ? (
+  const status = unavailable ? <SidebarAlert severity="setup" title={faceFusionUnavailableMessage}>
+    <p>FaceFusion setup and processing are unavailable in the Linux build of Xtudio.</p>
+  </SidebarAlert> : generationStatus || (!reviewingUpscale && needsUpscaleSetup && currentJob?.kind !== "running" ? (
     <SidebarAlert severity="setup" title={isRife ? "Interpolation model missing" : "Upscale model missing"}
       detail={[isRife ? "RIFE" : "Real-ESRGAN", setupModel].filter(Boolean).join(" · ")}
       actions={<Button type="button" onClick={onOpenUpscaleSetup}>Set up model</Button>}>
@@ -119,13 +122,13 @@ export function VideoSidebar({
       onCancel={videoJobs.cancel} onRetry={videoJobs.runJob} retryDisabled={runDisabled} />
   ) : null);
 
-  const showRunAction = !needsUpscaleSetup && (!currentJob || currentJob.kind === "saved");
+  const showRunAction = !unavailable && !needsUpscaleSetup && (!currentJob || currentJob.kind === "saved");
   const runAction = showRunAction && (
     <PrimaryButton type="button" disabled={runDisabled} onClick={videoJobs.runJob}>
       {actionLabel}
     </PrimaryButton>
   );
-  const actionSettings = !generationResult && !reviewingUpscale && videoForm.action !== "transcribe" && hasSetup && (
+  const actionSettings = !unavailable && !generationResult && !reviewingUpscale && videoForm.action !== "transcribe" && hasSetup && (
     <VideoActionSettings
       videoForm={videoForm}
       videoMedia={videoMedia}
@@ -149,7 +152,7 @@ export function VideoSidebar({
       actions={captionSettings ? <SubtitleSettingsActions tools={transcription} formId={groupingFormId} onOpenFonts={onOpenFonts} />
         : videoForm.action === "video_effects" ? <VideoEffectsExport tools={transcription} />
         : reviewingUpscale ? upscaleReviewActions : !isGenerativeVideo && videoForm.action !== "transcribe" && (
-        <>{videoForm.action === "facefusion" && <SecondaryButton type="button" disabled={videoJobs.isRunning} onClick={filePickers.chooseFaceFusionSource}>
+        <>{!unavailable && videoForm.action === "facefusion" && <SecondaryButton type="button" disabled={videoJobs.isRunning} onClick={filePickers.chooseFaceFusionSource}>
           {filePickers.faceFusionSourcePath ? "Replace image" : "Choose image"}
         </SecondaryButton>}{upscaleReviewActions}{runAction}</>
       )}>

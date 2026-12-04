@@ -1,3 +1,4 @@
+import { cudaPreference } from "@/lib/model-devices";
 import { RunningJobsContext, useRunningJobs } from "@/hooks/use-running-jobs";
 import { useEffect, useRef } from "react";
 import { HelpProvider } from "@/components/app-controls";
@@ -54,9 +55,12 @@ function App() {
   useEffect(() => {
     if (toolCategory === "audio" && isAudioModel(audioAction)) void refreshAudioModel(audioAction);
   }, [audioAction, refreshAudioModel, toolCategory]);
+  const savedDevice = appSettingsState.savedAppSettings.preferredModelDevice;
+  const preferredCudaDevice = cudaPreference(savedDevice, toolState.devices, toolState.cudaDevices);
   const imageTools = useImageTools({
     toolCategory,
-    preferredModelDevice: appSettingsState.savedAppSettings.preferredModelDevice,
+    preferredModelDevice: savedDevice,
+    preferredCudaDevice,
     jobs: runningJobs.tracker,
     activeJobs: runningJobs.active,
     appendLog,
@@ -166,7 +170,7 @@ function App() {
             videoTimeline={videoController.videoTimeline}
             videoPlayback={videoController.videoPlayback}
             videoJobs={{ ...videoController.videoJobs, runJob: async () => {
-              if (pendingTools.some(tool => tool !== "devices")) {
+              if (pendingTools.some(tool => tool !== "devices" && tool !== "cudaDevices")) {
                 appendLog("Wait for the selected tool check to finish, or retry it if it failed.");
                 return;
               }
@@ -208,8 +212,8 @@ function App() {
             aspectRatios={aspectRatios}
             ditherAlgorithms={ditherAlgorithms}
             ditherAlgorithmHelp={ditherAlgorithmHelp(imageTools.ditherSettings.algorithm)}
-            devices={toolState.devices}
-            preferredModelDevice={appSettingsState.savedAppSettings.preferredModelDevice}
+            devices={toolState.cudaDevices}
+            preferredModelDevice={preferredCudaDevice}
             log={log}
             onRetryToolChecks={retryToolChecks}
             jobProgress={jobProgress}

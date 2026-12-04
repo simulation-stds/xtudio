@@ -10,7 +10,7 @@ import { PaletteControls } from "@/components/sidebars/palette-controls";
 import type { RealEsrganDevice } from "@/hooks/use-tool-state";
 import type { CompressorSizeSummary } from "@/hooks/use-image-tools";
 import type { DitherSettings, ImageCompressorSettings, PaletteSettings } from "@/lib/app-options";
-import { modelDeviceOptions } from "@/lib/model-devices";
+import { cudaDeviceOptions } from "@/lib/model-devices";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 
@@ -261,7 +261,7 @@ export function ImageSidebar({
             <SelectControl
               value={flux2Device}
               onChange={onSetFlux2Device}
-              options={modelDeviceOptions(devices, preferredModelDevice, true)} />
+              options={cudaDeviceOptions(devices, preferredModelDevice, true)} />
           </FormRow>
           <SwitchRow checked={flux2CpuOffload} onCheckedChange={onSetFlux2CpuOffload} help="Reduce GPU memory use by offloading model weights. On Linux, offload uses temporary disk space.">
             CPU offload

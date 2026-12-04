@@ -60,6 +60,7 @@ type GifFrameSet = {
 type UseImageToolsArgs = {
   toolCategory: ToolCategory;
   preferredModelDevice: string;
+  preferredCudaDevice: string;
   appendLog: (message: string) => void;
   resetJobProgress: () => void;
   jobs: JobTracker;
@@ -68,7 +69,7 @@ type UseImageToolsArgs = {
 
 export const FLUX2_MAX_REFERENCES = 4;
 
-export function useImageTools({ toolCategory, preferredModelDevice, appendLog, resetJobProgress, jobs, activeJobs }: UseImageToolsArgs) {
+export function useImageTools({ toolCategory, preferredModelDevice, preferredCudaDevice, appendLog, resetJobProgress, jobs, activeJobs }: UseImageToolsArgs) {
   const ditherCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const ditherSourceCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const paletteCanvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -639,7 +640,7 @@ export function useImageTools({ toolCategory, preferredModelDevice, appendLog, r
           guidance: flux2Guidance,
           seed: flux2Seed,
           referencePaths: flux2References.map((reference) => reference.path),
-          device: resolveModelDevice(flux2Device, preferredModelDevice),
+          device: resolveModelDevice(flux2Device, preferredCudaDevice),
           cpuOffload: flux2CpuOffload,
         },
       });

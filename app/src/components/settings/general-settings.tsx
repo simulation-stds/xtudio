@@ -87,7 +87,7 @@ export function GeneralSettings({ defaultDownloadFolder, tempFolder, savedTempFo
         </div>
         {confirmFlush ? (
           <section className="settings-folder-confirm" aria-label="Confirm clearing temporary files">
-            <p>Clear all files in <code>{savedTempFolder || "temp"}</code>?</p>
+            <p>Clear the temporary files Xtudio created under <code>{savedTempFolder || "temp"}</code>? Other files in this folder are kept.</p>
             <div>
               <SecondaryButton type="button" onClick={() => setConfirmFlush(false)}>Cancel</SecondaryButton>
               <Button type="button" variant="destructive" disabled={isSaving} onClick={() => {
@@ -121,7 +121,7 @@ export function GeneralSettings({ defaultDownloadFolder, tempFolder, savedTempFo
         {deviceCheck === "failed" && (
           <SidebarAlert severity="failure" title="Couldn’t detect graphics devices"
             actions={<SecondaryButton type="button" onClick={onRetryDevices}>Retry detection</SecondaryButton>}>
-            <p>You can still choose CPU.</p>
+            <p>You can still choose a device from the list below.</p>
           </SidebarAlert>
         )}
         {deviceCheck === "checking" && <p role="status">Checking for graphics devices…</p>}

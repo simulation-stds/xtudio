@@ -4,13 +4,13 @@ export function actionTools(category: string, action: string, hasVideo: boolean,
   if (category === "audio") return ["ffmpeg", "ffprobe"];
   if (category === "video") {
     const selected: Record<string, ToolKey[]> = {
-      realesrgan_upscale: ["realesrgan", "devices"], rife_interpolate: ["rife", "devices"],
-      facefusion: ["facefusion"], wan21_generate: ["wan21"], wan22_generate: ["wan22"],
+      realesrgan_upscale: ["realesrgan", "devices", "cudaDevices"], rife_interpolate: ["rife", "devices", "cudaDevices"],
+      facefusion: ["facefusion"], wan21_generate: ["wan21", "cudaDevices", "devices"], wan22_generate: ["wan22", "cudaDevices", "devices"],
     };
     return [...(hasVideo ? ["ffmpeg", "ffprobe"] as ToolKey[] : []), ...(selected[action] || [])];
   }
   if (action === "vosr") return ["vosr"];
-  if (action === "flux2") return ["flux2"];
+  if (action === "flux2") return ["flux2", "cudaDevices", "devices"];
   if (action === "compress") {
     const codecs: Record<string, ToolKey> = { png: "oxipng", avif: "libavif", webp: "libwebp", jpg: "mozjpeg", jpeg: "mozjpeg" };
     return ["imagemagick", ...(codecs[format] ? [codecs[format]] : [])];
@@ -19,7 +19,7 @@ export function actionTools(category: string, action: string, hasVideo: boolean,
 }
 
 export function settingsTools(tab: string, subtab: string, isWindows = false): ToolKey[] {
-  if (tab === "general") return subtab === "devices" ? ["devices"] : [];
+  if (tab === "general") return subtab === "devices" ? ["devices", "cudaDevices"] : [];
   if (tab === "must") {
     if (subtab === "runtimes") return isWindows ? ["git", "conda", "windowsDeveloperMode"] : ["git", "conda"];
     return ["ffmpeg", "ffprobe", "imagemagick"];

@@ -164,6 +164,19 @@
   padding-inline-start: 24px;
 }
 
+.workspace-menu-item[data-disabled] {
+  align-items: flex-start;
+  flex-direction: column;
+  justify-content: center;
+  padding-block: 4px;
+  color: var(--muted-foreground);
+}
+
+.workspace-menu-availability {
+  color: var(--muted-foreground);
+  font-size: 0.75rem;
+}
+
 .workspace-menu-item[data-current="true"]::before {
   position: absolute;
   inset: 7px auto 7px 8px;

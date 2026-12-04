@@ -19,8 +19,8 @@ test("idle startup and browser-only image tools do not probe native runtimes", (
 });
 test("actions request only their dependencies", () => {
   assert.deepEqual(actionTools("video", "trim_mp4", true), ["ffmpeg", "ffprobe"]);
-  assert.deepEqual(actionTools("video", "wan21_generate", false), ["wan21"]);
-  assert.deepEqual(actionTools("image", "flux2", false), ["flux2"]);
+  assert.deepEqual(actionTools("video", "wan21_generate", false), ["wan21", "cudaDevices", "devices"]);
+  assert.deepEqual(actionTools("image", "flux2", false), ["flux2", "cudaDevices", "devices"]);
   assert.deepEqual(actionTools("image", "vosr", false), ["vosr"]);
   assert.deepEqual(actionTools("image", "compress", false, "avif"), ["imagemagick", "libavif"]);
   assert.deepEqual(settingsTools("video", "editing"), ["realesrgan", "rife"]);
@@ -77,4 +77,19 @@ test("VOSR offers only CUDA device identifiers, without Vulkan favourites or gue
   assert.deepEqual(vosrDeviceOptions([{ id, name: "RTX 4070" }]), [
     { value: "", label: "Auto" }, { value: id, label: "RTX 4070" },
   ]);
+});
+
+test("CUDA preferences never reuse Vulkan ordinals or guess between identical GPUs", async () => {
+  const { cudaPreference, vulkanPreference, cudaDeviceOptions, resolveModelDevice } = await load("model-devices");
+  const cuda = [{ id: "GPU-rtx", name: "NVIDIA GeForce RTX 4070" }];
+  const vulkan = [{ id: "0", name: "AMD Radeon" }, { id: "1", name: cuda[0].name }];
+
+  assert.equal(cudaPreference("1", vulkan, cuda), "GPU-rtx");
+  assert.equal(cudaPreference("0", vulkan, cuda), "");
+  assert.equal(cudaPreference("GPU-rtx", [], cuda), "GPU-rtx");
+  assert.equal(vulkanPreference("GPU-rtx", vulkan, cuda), "1");
+  assert.equal(cudaPreference("1", vulkan, [...cuda, { ...cuda[0], id: "GPU-another" }]), "");
+  assert.equal(vulkanPreference("GPU-rtx", [...vulkan, { ...vulkan[1], id: "2" }], cuda), "");
+  assert.equal(resolveModelDevice("favorite", cudaPreference("1", vulkan, cuda)), "GPU-rtx");
+  assert.deepEqual(cudaDeviceOptions(cuda, "GPU-rtx").map(option => option.value), ["", "favorite", "GPU-rtx"]);
 });

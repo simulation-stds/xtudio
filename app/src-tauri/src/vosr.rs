@@ -1059,11 +1059,10 @@ pub(crate) async fn run_skin_enhance(
             }
         };
         let _guard = lock(&root).map_err(|error| error.replace("VOSR", "Skin Enhance"))?;
-        let temporary = PathBuf::from(crate::get_app_settings()?.temp_folder);
-        fs::create_dir_all(&temporary).map_err(|error| error.to_string())?;
+        let lease = crate::scratch::configured()?;
         let staging = tempfile::Builder::new()
             .prefix("skin-enhance-")
-            .tempdir_in(&temporary)
+            .tempdir_in(lease.path())
             .map_err(|e| e.to_string())?;
         let script = staging.path().join("worker.py");
         let downloader = staging.path().join("download_helpers.py");

@@ -71,7 +71,7 @@ export type ToolStorage = {
 };
 
 export type FaceFusionStatus = {
-  state: "missing" | "needs_setup" | "installed";
+  state: "missing" | "needs_setup" | "installed" | "unavailable";
   repoPath: string;
   envName: string;
   currentSizeLabel: string;
@@ -176,7 +176,7 @@ export type Wan21Status = {
   message: string;
 };
 
-export type ToolKey = keyof ToolStatus | "devices";
+export type ToolKey = keyof ToolStatus | "devices" | "cudaDevices";
 export type CheckState = "checking" | "checked" | "failed";
 
 type UseToolStateArgs = {
@@ -196,6 +196,7 @@ export function useToolState({ appendLog }: UseToolStateArgs) {
   const [wan22Status, setWan22Status] = useState<Wan22Status | null>(null);
   const [toolStorage, setToolStorage] = useState<ToolStorage[]>([]);
   const [devices, setDevices] = useState<RealEsrganDevice[]>([]);
+  const [cudaDevices, setCudaDevices] = useState<RealEsrganDevice[]>([]);
 
   const cache = useRef(new ToolCheckCache());
   const logRef = useRef(appendLog);
@@ -210,6 +211,7 @@ export function useToolState({ appendLog }: UseToolStateArgs) {
         try {
           const result = await invoke<{ path: string | null; models?: unknown; status?: unknown; devices?: RealEsrganDevice[] }>("probe_tool", { tool });
           if (tool === "devices") setDevices(result.devices || []);
+          else if (tool === "cudaDevices") setCudaDevices(result.devices || []);
           else setTools(previous => ({ ...previous, [tool]: result.path ?? null } as ToolStatus));
           if (tool === "realesrgan") setModels(result.models as RealEsrganModel[]);
           if (tool === "rife") setRifeModels(result.models as RifeModel[]);
@@ -261,6 +263,7 @@ export function useToolState({ appendLog }: UseToolStateArgs) {
     wan22Status,
     toolStorage,
     devices,
+    cudaDevices,
     refreshToolState,
     ensureTool,
     ensureStorage,

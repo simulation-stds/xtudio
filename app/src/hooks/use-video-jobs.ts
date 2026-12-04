@@ -36,6 +36,7 @@ type UseVideoJobsArgs = {
   videoForm: ReturnType<typeof useVideoForm>;
   videoInteraction: ReturnType<typeof useVideoInteractionState>;
   preferredModelDevice: string;
+  preferredCudaDevice: string;
   devices: RealEsrganDevice[];
   faceFusionSourcePath: string;
   wan22ReferencePath: string;
@@ -57,6 +58,7 @@ export function useVideoJobs({
   videoForm,
   videoInteraction,
   preferredModelDevice,
+  preferredCudaDevice,
   devices,
   faceFusionSourcePath,
   wan22ReferencePath,
@@ -118,7 +120,9 @@ export function useVideoJobs({
     try {
       const effectiveSocialFps = videoForm.socialFps === "auto" ? String(metadata?.fps || 24) : videoForm.socialFps;
       const request = (command: string, args: Record<string, unknown>) => invoke<JobResult>(command, { ...args, jobId: id });
-      const effectiveDevice = resolveModelDevice(videoForm.selectedDevice, preferredModelDevice);
+      const effectiveDevice = isGenerativeVideo
+        ? resolveModelDevice(videoForm.selectedCudaDevice, preferredCudaDevice)
+        : resolveModelDevice(videoForm.selectedDevice, preferredModelDevice);
       const result =
         videoForm.action === "contact_sheet"
           ? await exportContactSheet({
@@ -276,6 +280,7 @@ export function useVideoJobs({
     inputPath,
     metadata,
     preferredModelDevice,
+    preferredCudaDevice,
     devices,
     videoForm,
     videoInteraction,

@@ -16,7 +16,7 @@ use tauri::Manager;
 
 use crate::{
     add_trim_args, audio_output_name, download_with_progress, emit_progress_detail, find_tool,
-    output_dir_for, probe_audio, workspace_root, AudioJobOptions, OutputKind,
+    output_dir_for, probe_audio, AudioJobOptions, OutputKind,
 };
 
 const BANDIT_PACKAGE: &str = "bandit-infer[audio] @ https://github.com/openmirlab/bandit-infer/archive/96ea0ec12aeb444f379c2f5145fb8ee58b58cf19.tar.gz";
@@ -66,7 +66,7 @@ impl AudioModel {
         #[cfg(target_os = "linux")]
         let workspace = crate::linux_runtimes::legacy_checkout();
         #[cfg(not(target_os = "linux"))]
-        let workspace = workspace_root();
+        let workspace = crate::workspace_root();
         workspace.join("tools").join(match self {
             Self::Bandit => "bandit",
             Self::Deepfilter => "deepfilternet",
@@ -932,11 +932,11 @@ pub(crate) async fn prepare_video_audio(
             .try_lock()
             .map_err(|_| "An audio model is busy.")?;
         let ffmpeg = find_tool("ffmpeg").ok_or("FFmpeg was not found.")?;
-        let temp_root = workspace_root().join(crate::get_app_settings()?.temp_folder);
-        fs::create_dir_all(&temp_root).map_err(|error| error.to_string())?;
+        // The extracted track can be the source of a later export while it is loaded.
         let output = tempfile::Builder::new()
+            .prefix("xtudio-audio-preview-")
             .suffix(".wav")
-            .tempfile_in(temp_root)
+            .tempfile()
             .map_err(|error| error.to_string())?
             .into_temp_path();
         checked(&mut decode_audio(

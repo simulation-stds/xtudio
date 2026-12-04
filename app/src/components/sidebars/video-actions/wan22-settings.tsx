@@ -1,3 +1,4 @@
+import { cudaDeviceOptions } from "@/lib/model-devices";
 import { FormRow, RangeControl, SelectControl, SwitchRow } from "@/components/app-controls";
 import { VideoOrientationControl } from "@/components/generative-controls";
 import { Input } from "@/components/ui/input";
@@ -50,11 +51,7 @@ export function Wan22Settings({
   onSetConvertModelDtype,
   onSetT5Cpu,
 }: Wan22SettingsProps) {
-  const deviceOptions = [
-    { value: "", label: preferredModelDevice ? "Use preferred GPU" : "Auto" },
-    ...devices.map((device) => ({ value: device.id, label: `GPU ${device.id} - ${device.name}` })),
-    { value: "cpu", label: "CPU" },
-  ];
+  const deviceOptions = cudaDeviceOptions(devices, preferredModelDevice);
   const frameNumber = normalizedWanFrameCount(frameCount);
   const durationSeconds = frameNumber / 24;
 
@@ -85,7 +82,7 @@ export function Wan22Settings({
         </FormRow>
       </div>
 
-      <FormRow label="GPU" help="Uses the preferred GPU by default. CPU is available only as a diagnostic fallback.">
+      <FormRow label="GPU" help="Uses an NVIDIA GPU with CUDA. Auto lets the runtime choose.">
         <SelectControl value={selectedDevice} onChange={onSetSelectedDevice} options={deviceOptions} />
       </FormRow>
 

@@ -2,7 +2,7 @@ import { useState } from "react";
 import { DropdownMenu } from "radix-ui";
 import { ChevronDown, Settings, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { workspaceTool, workspaceTools } from "@/lib/workspace-tools";
+import { faceFusionUnavailable, faceFusionUnavailableMessage, workspaceTool, workspaceTools } from "@/lib/workspace-tools";
 import type { ToolCategory } from "@/lib/app-options";
 import xtudioMark from "@/assets/xtudio.svg";
 import xtudioWordmark from "@/assets/xtudio-wordmark.svg";
@@ -78,13 +78,16 @@ export function AppHeader({
                             <DropdownMenu.Label className="workspace-menu-label">
                               <GroupIcon aria-hidden="true" /> {label}
                             </DropdownMenu.Label>
-                            {tools.map(tool => (
-                              <DropdownMenu.Item key={tool.id} className="workspace-menu-item"
+                            {tools.map(tool => {
+                              const unavailable = tool.id === "facefusion" && faceFusionUnavailable();
+                              return <DropdownMenu.Item key={tool.id} className="workspace-menu-item"
+                                disabled={unavailable}
                                 data-current={toolCategory === category && current(category) === tool.id}
                                 onSelect={() => choose(category, tool.id)}>
-                                {tool.label}
-                              </DropdownMenu.Item>
-                            ))}
+                                <span>{tool.label}</span>
+                                {unavailable && <small className="workspace-menu-availability">{faceFusionUnavailableMessage}</small>}
+                              </DropdownMenu.Item>;
+                            })}
                           </DropdownMenu.Group>
                         ))}
                       </div>

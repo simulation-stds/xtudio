@@ -1,3 +1,4 @@
+import { faceFusionUnavailable, faceFusionUnavailableMessage } from "@/lib/workspace-tools";
 import { SettingsPath } from "./settings-path";
 import { useContext } from "react";
 import { CatalogFamily, CatalogNavigation, CatalogRow, CatalogToolRow } from "./catalog-tool-row";
@@ -67,6 +68,12 @@ export function FaceFusionToolSection({
   onSetFaceFusionRuntime: (runtime: string) => void;
 }) {
   const navigation = useContext(CatalogNavigation);
+  if (faceFusionUnavailable()) {
+    return <CatalogRow title="FaceFusion" description="Face swap and enhancement"
+      storageKey="facefusion" installed={false} status={faceFusionUnavailableMessage}>
+      <p>FaceFusion setup and processing are unavailable in the Linux build of Xtudio.</p>
+    </CatalogRow>;
+  }
   const faceFusionInstalled = faceFusionStatus?.state === "installed";
   return (
     <CatalogToolRow tool="facefusion" title="FaceFusion" description="Face swap and enhancement" detailDescription="Swap or enhance faces in a video." installed={faceFusionInstalled}

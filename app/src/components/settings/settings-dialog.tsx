@@ -106,6 +106,9 @@ export function SettingsDialog({
   }
   const [confirmDiscard, setConfirmDiscard] = useState(false);
   const [faceFusionUpdated, setFaceFusionUpdated] = useState(false);
+  const deviceChecks = [toolState.checks.devices, toolState.checks.cudaDevices];
+  const deviceCheck = deviceChecks.includes("checking") ? "checking"
+    : deviceChecks.includes("failed") ? "failed" : undefined;
   const { ensureTool, ensureStorage } = toolState;
   const subtab = settingsState.settingsTab === "general" ? settingsState.generalTab : settingsState.settingsTab === "must" ? settingsState.mustHaveTab : "";
   const requested = useMemo(() => {
@@ -239,7 +242,7 @@ export function SettingsDialog({
                     <TabsTrigger value="image">Image</TabsTrigger>
                     <TabsTrigger value="audio">Audio</TabsTrigger>
                   </TabsList>
-                  {updateStatus === "checking" && <SidebarAlert severity="running" title="Checking FaceFusion and SUPIR for updates…" />}
+                  {updateStatus === "checking" && <SidebarAlert severity="running" title="Checking for tool updates…" />}
                   {updateStatus === "failed" && <SidebarAlert severity="failure" title="Couldn’t check for updates"
                     actions={<Button variant="outline" onClick={() => void checkUpdates()}>Retry</Button>} />}
                   {updateStatus === "finished" && (
@@ -276,8 +279,8 @@ export function SettingsDialog({
                   tempClear={appSettingsState.tempClear}
                   isSaving={appSettingsState.isSaving}
                   detectedDeviceRows={derivedState.detectedDeviceRows}
-                  deviceCheck={toolState.checks.devices}
-                  onRetryDevices={() => void toolState.refreshToolState(["devices"])}
+                  deviceCheck={deviceCheck}
+                  onRetryDevices={() => void toolState.refreshToolState(["devices", "cudaDevices"])}
                   tab={settingsState.generalTab}
                   preferredModelDevice={appSettingsState.appSettings.preferredModelDevice}
                   playNotifications={appSettingsState.appSettings.playNotifications}

@@ -26,6 +26,7 @@ export function useVideoForm({ inputPath, models, rifeModels }: UseVideoFormArgs
   const [selectedModel, setSelectedModel] = useState(basicModelByTool.realesrgan);
   const [selectedRifeModel, setSelectedRifeModel] = useState(basicModelByTool.rife);
   const [selectedDevice, setSelectedDevice] = useState("");
+  const [selectedCudaDevice, setSelectedCudaDevice] = useState("");
   const [rifeMultiplier, setRifeMultiplier] = useState("2");
   const [crf, setCrf] = useState("18");
   const [encoderPreset, setEncoderPreset] = useState("medium");
@@ -104,6 +105,7 @@ export function useVideoForm({ inputPath, models, rifeModels }: UseVideoFormArgs
     selectedModel,
     selectedRifeModel,
     selectedDevice,
+    selectedCudaDevice,
     rifeMultiplier,
     crf,
     encoderPreset,
@@ -149,6 +151,7 @@ export function useVideoForm({ inputPath, models, rifeModels }: UseVideoFormArgs
     setSelectedModel,
     setSelectedRifeModel,
     setSelectedDevice,
+    setSelectedCudaDevice,
     setRifeMultiplier,
     setCrf,
     setEncoderPreset,
