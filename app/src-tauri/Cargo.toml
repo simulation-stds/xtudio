@@ -1,7 +1,7 @@
 [package]
 name = "simulation-studio"
 version = "0.1.0"
-description = "Local creative media tools for Windows"
+description = "Local tools for video, image, and audio processing"
 authors = ["you"]
 edition = "2021"
 
