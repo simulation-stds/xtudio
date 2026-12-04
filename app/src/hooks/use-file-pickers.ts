@@ -60,29 +60,7 @@ export function useFilePickers({
     appendLog(`Wan2.2 reference image: ${path}`);
   }
 
-  async function chooseDefaultDownloadFolder() {
-    const selected = await openDialog({
-      multiple: false,
-      directory: true,
-    });
-
-    if (typeof selected === "string") {
-      setAppSettings(current => ({ ...current, defaultDownloadFolder: selected }));
-    }
-  }
-
-  async function chooseTempFolder() {
-    const selected = await openDialog({
-      multiple: false,
-      directory: true,
-    });
-
-    if (typeof selected === "string") {
-      setAppSettings(current => ({ ...current, tempFolder: selected }));
-    }
-  }
-
-  async function chooseRuntimeFolder(field: "cudaBinFolder" | "cudnnBinFolder") {
+  async function chooseFolder(field: "defaultDownloadFolder" | "tempFolder" | "previewCacheFolder" | "cudaBinFolder" | "cudnnBinFolder") {
     const selected = await openDialog({
       multiple: false,
       directory: true,
@@ -100,8 +78,9 @@ export function useFilePickers({
     chooseWan22Reference,
     setWan22Reference,
     clearWan22Reference,
-    chooseDefaultDownloadFolder,
-    chooseTempFolder,
-    chooseRuntimeFolder,
+    chooseDefaultDownloadFolder: () => chooseFolder("defaultDownloadFolder"),
+    chooseTempFolder: () => chooseFolder("tempFolder"),
+    choosePreviewCacheFolder: () => chooseFolder("previewCacheFolder"),
+    chooseRuntimeFolder: (field: "cudaBinFolder" | "cudnnBinFolder") => chooseFolder(field),
   };
 }

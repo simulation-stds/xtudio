@@ -3,20 +3,23 @@ import { invoke } from "@tauri-apps/api/core";
 import { Button } from "@/components/ui/button";
 import { SecondaryButton, SwitchRow } from "@/components/app-controls";
 import { SidebarAlert } from "@/components/sidebar-alert";
+import { PreviewCacheSettings } from "@/components/settings/preview-cache-settings";
 import type { CheckState } from "@/hooks/use-tool-state";
 import { Cpu, Gpu } from "lucide-react";
 
-type FolderPaths = { defaultDownloadFolder: string; tempFolder: string };
+type FolderPaths = { defaultDownloadFolder: string; tempFolder: string; previewCacheFolder: string };
 type FolderDefaults = FolderPaths & { outputPath: string };
 
-export function GeneralSettings({ defaultDownloadFolder, tempFolder, savedTempFolder, detectedDeviceRows, tab, preferredModelDevice,
+export function GeneralSettings({ defaultDownloadFolder, tempFolder, savedTempFolder, previewCacheFolder, savedPreviewCacheFolder, detectedDeviceRows, tab, preferredModelDevice,
   playNotifications, showInfoIcons, onSetPreferredModelDevice, onSetPlayNotifications, onSetShowInfoIcons,
-  onChooseDefaultDownloadFolder, onChooseTempFolder, onChangeFolderPaths, onFlushTempFolder, tempClear, isSaving,
+  onChooseDefaultDownloadFolder, onChooseTempFolder, onChoosePreviewCacheFolder, onChangeFolderPaths, onFlushTempFolder, tempClear, isSaving,
   deviceCheck, onRetryDevices,
 }: {
   defaultDownloadFolder: string;
   tempFolder: string;
   savedTempFolder: string;
+  previewCacheFolder: string;
+  savedPreviewCacheFolder: string;
   tempClear: { state: "idle" | "running" | "cleared" | "failed"; message: string };
   isSaving: boolean;
   detectedDeviceRows: { index: number; id: string; name: string; runtime: string }[];
@@ -31,6 +34,7 @@ export function GeneralSettings({ defaultDownloadFolder, tempFolder, savedTempFo
   onSetShowInfoIcons: (checked: boolean) => void;
   onChooseDefaultDownloadFolder: () => void;
   onChooseTempFolder: () => void;
+  onChoosePreviewCacheFolder: () => void;
   onChangeFolderPaths: (paths: FolderPaths) => void;
   onFlushTempFolder: () => void;
 }) {
@@ -53,12 +57,15 @@ export function GeneralSettings({ defaultDownloadFolder, tempFolder, savedTempFo
 
   if (tab === "folders") {
     const outputIsDefault = defaults && [defaults.defaultDownloadFolder, defaults.outputPath].includes(defaultDownloadFolder);
-    const customPaths = Boolean(defaults && (!outputIsDefault || tempFolder !== defaults.tempFolder));
+    const customPaths = Boolean(defaults && (
+      !outputIsDefault || tempFolder !== defaults.tempFolder ||
+      (previewCacheFolder && previewCacheFolder !== defaults.previewCacheFolder)
+    ));
     const canBrowse = defaultsUnavailable || customPaths || enableCustomPicker;
     return (
       <section className="settings-general-page">
         <h2>Folders</h2>
-        <p>Choose where Xtudio writes finished work and temporary files.</p>
+        <p>Choose where Xtudio stores exports, temporary files, and timeline thumbnails.</p>
         {defaultsUnavailable && (
           <SidebarAlert severity="setup" title="Default folders are unavailable"
             actions={<SecondaryButton type="button" onClick={() => setDefaultsAttempt(attempt => attempt + 1)}>Retry</SecondaryButton>}>
@@ -71,8 +78,12 @@ export function GeneralSettings({ defaultDownloadFolder, tempFolder, savedTempFo
             if (enabled && previousPaths.current) {
               onChangeFolderPaths(previousPaths.current);
             } else if (!enabled) {
-              if (customPaths) previousPaths.current = { defaultDownloadFolder, tempFolder };
-              onChangeFolderPaths({ defaultDownloadFolder: defaults.defaultDownloadFolder, tempFolder: defaults.tempFolder });
+              if (customPaths) previousPaths.current = { defaultDownloadFolder, tempFolder, previewCacheFolder };
+              onChangeFolderPaths({
+                defaultDownloadFolder: defaults.defaultDownloadFolder,
+                tempFolder: defaults.tempFolder,
+                previewCacheFolder: defaults.previewCacheFolder,
+              });
             }
           }}>Use custom paths</SwitchRow>
         )}
@@ -109,6 +120,15 @@ export function GeneralSettings({ defaultDownloadFolder, tempFolder, savedTempFo
             {tempClear.state === "cleared" && <p className="settings-note" role="status">Temporary files cleared.</p>}
           </div>
         )}
+        <PreviewCacheSettings
+          key={previewCacheFolder}
+          folder={previewCacheFolder}
+          savedFolder={savedPreviewCacheFolder}
+          defaultFolder={defaults?.previewCacheFolder}
+          canBrowse={canBrowse}
+          isSaving={isSaving}
+          onBrowse={onChoosePreviewCacheFolder}
+        />
       </section>
     );
   }

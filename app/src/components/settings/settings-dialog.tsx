@@ -276,6 +276,8 @@ export function SettingsDialog({
                   defaultDownloadFolder={appSettingsState.appSettings.defaultDownloadFolder}
                   tempFolder={appSettingsState.appSettings.tempFolder}
                   savedTempFolder={appSettingsState.savedAppSettings.tempFolder}
+                  previewCacheFolder={appSettingsState.appSettings.previewCacheFolder}
+                  savedPreviewCacheFolder={appSettingsState.savedAppSettings.previewCacheFolder}
                   tempClear={appSettingsState.tempClear}
                   isSaving={appSettingsState.isSaving}
                   detectedDeviceRows={derivedState.detectedDeviceRows}
@@ -290,6 +292,7 @@ export function SettingsDialog({
                   onSetShowInfoIcons={(checked) => appSettingsState.updateAppSettings({ showInfoIcons: checked })}
                   onChooseDefaultDownloadFolder={filePickers.chooseDefaultDownloadFolder}
                   onChooseTempFolder={filePickers.chooseTempFolder}
+                  onChoosePreviewCacheFolder={filePickers.choosePreviewCacheFolder}
                   onChangeFolderPaths={appSettingsState.updateAppSettings}
                   onFlushTempFolder={appSettingsState.flushTempFolder} />
 
