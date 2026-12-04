@@ -1,7 +1,7 @@
-import { PrimaryButton, SecondaryButton, SettingsSection, StatusBadge, ToolAccordionItem } from "@/components/app-controls";
-import { Accordion } from "@/components/ui/accordion";
+import { SettingsPath } from "./settings-path";
+import { CatalogToolRow } from "./catalog-tool-row";
+import { SecondaryButton } from "@/components/app-controls";
 import type { ToolStatus, ToolStorage } from "@/hooks/use-tool-state";
-import { Download, Folder, RefreshCw, Trash2 } from "lucide-react";
 
 type MustHaveToolsSectionProps = {
   tools: ToolStatus | null;
@@ -44,62 +44,21 @@ export function MustHaveToolsSection({
       : `Estimated: ${storageFor("imagemagick")?.estimatedInstallLabel || "~80-250 MB"}`;
 
   return (
-    <SettingsSection title="Tools" description="Core command-line utilities used directly by the app for media inspection, conversion, and export.">
-      <Accordion type="single" collapsible value={expandedTool} onValueChange={(value) => onSetExpandedTool(value || "")} className="settings-accordion">
-        <ToolAccordionItem
-          value="ffmpeg"
-          title="FFmpeg"
-          badge={<StatusBadge tone={ffmpegInstalled ? "installed" : "missing"}>{ffmpegInstalled ? "Installed" : "Missing"}</StatusBadge>}
-          summary={ffmpegStorage}
-        >
-          <p>FFmpeg includes ffmpeg.exe and ffprobe.exe. The app uses FFmpeg for processing and FFprobe for metadata.</p>
-          <div className="tool-dropdown-info">
-            <code title={tools?.ffmpeg || "D:/W2DS/Tools/videomaxxxing/tools/ffmpeg"}><Folder className="app-icon" />{tools?.ffmpeg || "D:/W2DS/Tools/videomaxxxing/tools/ffmpeg"}</code>
-          </div>
-          <div className="tool-dropdown-actions">
-            {ffmpegInstalled && hasFfmpegUpdate && (
-              <SecondaryButton disabled={isUpdatingFfmpeg} onClick={onUpdateFfmpeg}><RefreshCw className="app-icon" />Update</SecondaryButton>
-            )}
-            {ffmpegInstalled ? (
-              <SecondaryButton disabled><Trash2 className="app-icon" />Uninstall</SecondaryButton>
-            ) : (
-              <PrimaryButton disabled={isUpdatingFfmpeg} onClick={onUpdateFfmpeg}><Download className="app-icon" />Download</PrimaryButton>
-            )}
-          </div>
-        </ToolAccordionItem>
-        <ToolAccordionItem
-          value="imagemagick"
-          title="ImageMagick"
-          badge={
-            imageMagickAvailable ? (
-              <>
-                <StatusBadge tone="installed">Installed</StatusBadge>
-                {!imageMagickManaged && <StatusBadge tone="local">System</StatusBadge>}
-              </>
-            ) : (
-              <StatusBadge tone="missing">Missing</StatusBadge>
-            )
-          }
-          summary={imageMagickStorage}
-        >
-          <p>ImageMagick provides the default still-image compressor and converter. Advanced codec tools override it when they are installed.</p>
-          <div className="tool-dropdown-info">
-            <code title={imageMagickPath || "D:/W2DS/Tools/videomaxxxing/tools/imagemagick"}><Folder className="app-icon" />{imageMagickPath || "D:/W2DS/Tools/videomaxxxing/tools/imagemagick"}</code>
-          </div>
-          <div className="tool-dropdown-actions">
-            {!imageMagickAvailable && (
-              <PrimaryButton disabled={isUpdatingImageMagick} onClick={onUpdateImageMagick}><Download className="app-icon" />Download</PrimaryButton>
-            )}
-            {imageMagickManaged && hasImageMagickUpdate && (
-              <SecondaryButton disabled={isUpdatingImageMagick} onClick={onUpdateImageMagick}><RefreshCw className="app-icon" />Update</SecondaryButton>
-            )}
-            {imageMagickManaged && (
-              <SecondaryButton disabled={isUpdatingImageMagick} onClick={onDeleteImageMagick}><Trash2 className="app-icon" />Uninstall</SecondaryButton>
-            )}
-          </div>
-        </ToolAccordionItem>
-      </Accordion>
-    </SettingsSection>
+    <section className="catalog-tools" aria-label="Core tools">
+      <CatalogToolRow tool="ffmpeg" title="FFmpeg" description="Media encoding and inspection" fact="Executables · ffmpeg + ffprobe" updateAvailable={hasFfmpegUpdate} installed={ffmpegInstalled}
+        busy={isUpdatingFfmpeg} expanded={expandedTool === "ffmpeg"}
+        onToggle={() => onSetExpandedTool(expandedTool === "ffmpeg" ? "" : "ffmpeg")} onInstall={onUpdateFfmpeg}>
+        <p>{ffmpegStorage}</p>
+        <SettingsPath label="Executable" path={tools?.ffmpeg} />
+      </CatalogToolRow>
+      <CatalogToolRow tool="imagemagick" title="ImageMagick" description="Image conversion" fact="Executable · magick" updateAvailable={imageMagickManaged && hasImageMagickUpdate} installed={imageMagickAvailable}
+        busy={isUpdatingImageMagick} expanded={expandedTool === "imagemagick"}
+        onToggle={() => onSetExpandedTool(expandedTool === "imagemagick" ? "" : "imagemagick")} onInstall={onUpdateImageMagick}
+        secondaryActions={imageMagickManaged && <SecondaryButton className="danger-action" disabled={isUpdatingImageMagick} onClick={onDeleteImageMagick}>Uninstall ImageMagick</SecondaryButton>}>
+        <p>{imageMagickStorage}</p>
+        <SettingsPath label="Executable" path={imageMagickPath} />
+      </CatalogToolRow>
+    </section>
   );
 }
 

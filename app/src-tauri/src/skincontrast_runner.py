@@ -120,12 +120,12 @@ def main():
     args = parser.parse_args()
 
     with Image.open(args.input) as opened:
-        if opened.format != "PNG" or getattr(opened, "is_animated", False):
-            raise ValueError("Choose a still VOSR PNG result.")
+        if getattr(opened, "is_animated", False):
+            raise ValueError("Choose a still photo for Skin Enhance.")
         corrected = ImageOps.exif_transpose(opened)
         has_alpha = "A" in corrected.getbands() or "transparency" in corrected.info
         source = corrected.convert("RGBA" if has_alpha else "RGB")
-        profile = corrected.info.get("icc_profile")
+        profile = corrected.info.get("icc_profile") if corrected.mode in {"RGB", "RGBA"} else None
     strokes = json.loads(args.strokes.read_text(encoding="utf-8"))
     mask = rasterize_mask(source.size, strokes, args.auto_mask, args.mask_bounds, args.mask_coverage)
     if not mask.getbbox():

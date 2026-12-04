@@ -1,3 +1,4 @@
+import { cudaPreference, vulkanPreference } from "@/lib/model-devices";
 import { FaceFusionSettings } from "@/components/sidebars/video-actions/facefusion-settings";
 import { RealEsrganSettings } from "@/components/sidebars/video-actions/realesrgan-settings";
 import { RifeSettings } from "@/components/sidebars/video-actions/rife-settings";
@@ -65,6 +66,7 @@ export function VideoActionSettings({
             options={contactSheetResolutions}
           />
         </FormRow>
+        <small>Sample 1–{maxContactSheetFrames} frames from the selected range.</small>
       </>
     );
   }
@@ -105,7 +107,7 @@ export function VideoActionSettings({
         selectedModel={videoForm.selectedModel}
         devices={toolState.devices}
         selectedDevice={videoForm.selectedDevice}
-        preferredModelDevice={preferredModelDevice}
+        preferredModelDevice={vulkanPreference(preferredModelDevice, toolState.devices, toolState.cudaDevices)}
         crf={videoForm.crf}
         encoderPreset={videoForm.encoderPreset}
         tileSize={videoForm.tileSize}
@@ -137,7 +139,7 @@ export function VideoActionSettings({
         rifeMultiplier={videoForm.rifeMultiplier}
         devices={toolState.devices}
         selectedDevice={videoForm.selectedDevice}
-        preferredModelDevice={preferredModelDevice}
+        preferredModelDevice={vulkanPreference(preferredModelDevice, toolState.devices, toolState.cudaDevices)}
         crf={videoForm.crf}
         encoderPreset={videoForm.encoderPreset}
         threads={videoForm.threads}
@@ -179,28 +181,24 @@ export function VideoActionSettings({
   if (videoForm.action === "wan22_generate") {
     return (
       <Wan22Settings
-        referencePath={filePickers.wan22ReferencePath}
         orientation={videoForm.wan22Orientation}
         size={videoForm.wan22Size}
         frameCount={videoForm.wan22FrameCount}
         steps={videoForm.wan22Steps}
         guidance={videoForm.wan22Guidance}
         seed={videoForm.wan22Seed}
-        selectedDevice={videoForm.selectedDevice}
-        devices={toolState.devices}
-        preferredModelDevice={preferredModelDevice}
+        selectedDevice={videoForm.selectedCudaDevice}
+        devices={toolState.cudaDevices}
+        preferredModelDevice={cudaPreference(preferredModelDevice, toolState.devices, toolState.cudaDevices)}
         offloadModel={videoForm.wan22OffloadModel}
         convertModelDtype={videoForm.wan22ConvertModelDtype}
         t5Cpu={videoForm.wan22T5Cpu}
-        onChooseReference={filePickers.chooseWan22Reference}
-        onSetReference={filePickers.setWan22Reference}
-        onClearReference={filePickers.clearWan22Reference}
         onSetOrientation={videoForm.setWan22Orientation}
         onSetFrameCount={videoForm.setWan22FrameCount}
         onSetSteps={videoForm.setWan22Steps}
         onSetGuidance={videoForm.setWan22Guidance}
         onSetSeed={videoForm.setWan22Seed}
-        onSetSelectedDevice={videoForm.setSelectedDevice}
+        onSetSelectedDevice={videoForm.setSelectedCudaDevice}
         onSetOffloadModel={videoForm.setWan22OffloadModel}
         onSetConvertModelDtype={videoForm.setWan22ConvertModelDtype}
         onSetT5Cpu={videoForm.setWan22T5Cpu} />
@@ -216,9 +214,9 @@ export function VideoActionSettings({
         steps={videoForm.wan21Steps}
         guidance={videoForm.wan21Guidance}
         seed={videoForm.wan21Seed}
-        selectedDevice={videoForm.selectedDevice}
-        devices={toolState.devices}
-        preferredModelDevice={preferredModelDevice}
+        selectedDevice={videoForm.selectedCudaDevice}
+        devices={toolState.cudaDevices}
+        preferredModelDevice={cudaPreference(preferredModelDevice, toolState.devices, toolState.cudaDevices)}
         offloadModel={videoForm.wan21OffloadModel}
         t5Cpu={videoForm.wan21T5Cpu}
         onSetOrientation={videoForm.setWan21Orientation}
@@ -226,7 +224,7 @@ export function VideoActionSettings({
         onSetSteps={videoForm.setWan21Steps}
         onSetGuidance={videoForm.setWan21Guidance}
         onSetSeed={videoForm.setWan21Seed}
-        onSetSelectedDevice={videoForm.setSelectedDevice}
+        onSetSelectedDevice={videoForm.setSelectedCudaDevice}
         onSetOffloadModel={videoForm.setWan21OffloadModel}
         onSetT5Cpu={videoForm.setWan21T5Cpu} />
     );

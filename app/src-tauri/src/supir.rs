@@ -10,7 +10,6 @@ use std::{
     env, fs,
     path::{Path, PathBuf},
     process::Command,
-    sync::atomic::Ordering,
     time::Duration,
 };
 use tauri::Manager;
@@ -118,7 +117,7 @@ pub(crate) fn install(app: &tauri::AppHandle) -> Result<JobResult, String> {
     if !crate::linux_runtimes::staging() {
         crate::linux_runtimes::seed(&legacy_root(), root, &assets)?;
     }
-    CANCEL_UPSCALE.store(false, Ordering::SeqCst);
+    crate::jobs::reset_legacy(&CANCEL_UPSCALE);
     fs::create_dir_all(runtime(root)).map_err(|e| e.to_string())?;
     fs::write(runtime(root).join("worker.py"), WORKER).map_err(|e| e.to_string())?;
     fs::write(runtime(root).join("requirements.txt"), REQUIREMENTS).map_err(|e| e.to_string())?;
@@ -312,15 +311,12 @@ pub(crate) fn run_image(
     if !ready(&root) {
         return Err("Install SUPIR's Ubuntu runtime in Settings first.".into());
     }
-    let output = output_dir_for(OutputKind::Image)?;
+    let output = output_dir_for(OutputKind::Image, "supir")?;
     let path = output.join(output_image_name(
         &options.output_name,
         Path::new(&options.input_path),
         "supir",
     ));
-    if path.exists() {
-        return Err("An output with that name already exists. Choose another name.".into());
-    }
     let staging = tempfile::tempdir_in(&output).map_err(|e| e.to_string())?;
     let staged = staging.path().join("result.png");
     let mut command = worker(&root, "run")?;
@@ -345,22 +341,16 @@ pub(crate) fn run_image(
     if !device.is_empty() {
         command.env("CUDA_VISIBLE_DEVICES", device);
     }
-    CANCEL_UPSCALE.store(false, Ordering::SeqCst);
+    crate::jobs::reset_legacy(&CANCEL_UPSCALE);
     let mut log = String::new();
     run(&app, &mut command, "SUPIR restore", &mut log)?;
-    if CANCEL_UPSCALE.load(Ordering::SeqCst) {
+    if crate::jobs::cancelled(&CANCEL_UPSCALE) {
         return Err("SUPIR cancelled.".into());
     }
-    let mut result = tempfile::NamedTempFile::new_in(&output).map_err(|e| e.to_string())?;
-    std::io::copy(
-        &mut fs::File::open(&staged).map_err(|e| e.to_string())?,
-        &mut result,
-    )
-    .map_err(|e| e.to_string())?;
-    result.persist_noclobber(&path).map_err(|e| e.to_string())?;
-    app.asset_protocol_scope()
-        .allow_file(&path)
-        .map_err(|e| e.to_string())?;
+    let path = crate::exports::copy(&staged, path)?;
+    if let Err(error) = app.asset_protocol_scope().allow_file(&path) {
+        crate::emit_progress(&app, "SUPIR", format!("Saved {}, but could not enable its preview: {error}", path.display()));
+    }
     emit_progress_detail(
         &app,
         "SUPIR",

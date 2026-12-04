@@ -1,91 +1,62 @@
-import { PathButton, PrimaryButton, SettingsSection, StatusBadge, ToolAccordionItem } from "@/components/app-controls";
-import { Accordion } from "@/components/ui/accordion";
-import { Folder, Globe } from "lucide-react";
+import { useState } from "react";
+import { invoke } from "@tauri-apps/api/core";
+import { SecondaryButton } from "@/components/app-controls";
 
-type MustHaveGpuSectionProps = {
-  expandedTool: string;
-  cudaStatusClass: "installed" | "update" | "missing";
-  cudaStatusLabel: string;
-  hasUsableCuda: boolean;
-  hasCudaWarning: boolean;
+type RuntimePathsProps = {
   cudaFolderLabel: string;
-  cudnnStatusClass: "installed" | "update" | "missing";
-  cudnnStatusLabel: string;
-  hasCudnn: boolean;
   cudnnFolderLabel: string;
   cudaDownloadUrl: string;
   cudnnDownloadUrl: string;
-  onSetExpandedTool: (value: string) => void;
   onChooseRuntimeFolder: (key: "cudaBinFolder" | "cudnnBinFolder") => void;
   onOpenExternalDownload: (url: string) => void;
 };
 
-export function MustHaveGpuSection({
-  expandedTool,
-  cudaStatusClass,
-  cudaStatusLabel,
-  hasUsableCuda,
-  hasCudaWarning,
-  cudaFolderLabel,
-  cudnnStatusClass,
-  cudnnStatusLabel,
-  hasCudnn,
-  cudnnFolderLabel,
-  cudaDownloadUrl,
-  cudnnDownloadUrl,
-  onSetExpandedTool,
-  onChooseRuntimeFolder,
-  onOpenExternalDownload,
-}: MustHaveGpuSectionProps) {
-  return (
-    <SettingsSection title="GPU Processing" description="NVIDIA-only runtime libraries for FaceFusion CUDA acceleration. DirectML remains the simpler Windows fallback when these are not configured.">
-      <Accordion type="single" collapsible value={expandedTool} onValueChange={(value) => onSetExpandedTool(value || "")} className="settings-accordion">
-        <ToolAccordionItem
-          value="cuda"
-          title="CUDA Runtime"
-          badge={<StatusBadge tone={cudaStatusClass}>{cudaStatusLabel}</StatusBadge>}
-          summary={hasUsableCuda ? "Available to ONNX Runtime" : "External NVIDIA install"}
-        >
-          <p>CUDA 12.x supplies NVIDIA GPU runtime DLLs such as cublasLt64_12.dll. It must be visible on PATH for FaceFusion's CUDA provider.</p>
-          <div className="tool-component-row">
-            <div>
-              <strong>NVIDIA CUDA Toolkit 12.x</strong>
-              <span>{hasCudaWarning ? "CUDA provider was detected, but required CUDA 12.x DLLs are missing from the app environment." : "Required only when choosing CUDA instead of DirectML."}</span>
-            </div>
-            <code>{hasUsableCuda ? "CUDAExecutionProvider available" : "External install recommended"}</code>
-          </div>
-          <PathButton type="button" onClick={() => onChooseRuntimeFolder("cudaBinFolder")}>
-            <Folder className="app-icon" />
-            <span>{cudaFolderLabel}</span>
-          </PathButton>
-          <div className="tool-dropdown-actions external-only">
-            <PrimaryButton onClick={() => onOpenExternalDownload(cudaDownloadUrl)}><Globe className="app-icon" />Download</PrimaryButton>
-          </div>
-        </ToolAccordionItem>
+export function MustHaveGpuSection(props: RuntimePathsProps) {
+  // A new path pair gets a fresh check, including when a previous request is still in flight.
+  return <RuntimePaths key={JSON.stringify([props.cudaFolderLabel, props.cudnnFolderLabel])} {...props} />;
+}
 
-        <ToolAccordionItem
-          value="cudnn"
-          title="cuDNN Runtime"
-          badge={<StatusBadge tone={cudnnStatusClass}>{cudnnStatusLabel}</StatusBadge>}
-          summary={hasCudnn ? "Detected for CUDA provider" : "External NVIDIA install"}
-        >
-          <p>cuDNN 9 supplies neural-network kernels used by ONNX Runtime GPU. FaceFusion CUDA needs cudnn64_9.dll visible to the app process.</p>
-          <div className="tool-component-row">
-            <div>
-              <strong>NVIDIA cuDNN 9 for CUDA 12.x</strong>
-              <span>Install it alongside CUDA 12.x and add its bin folder to PATH.</span>
-            </div>
-            <code>{hasCudnn ? "cudnn64_9.dll detected" : "External install recommended"}</code>
-          </div>
-          <PathButton type="button" onClick={() => onChooseRuntimeFolder("cudnnBinFolder")}>
-            <Folder className="app-icon" />
-            <span>{cudnnFolderLabel}</span>
-          </PathButton>
-          <div className="tool-dropdown-actions external-only">
-            <PrimaryButton onClick={() => onOpenExternalDownload(cudnnDownloadUrl)}><Globe className="app-icon" />Download</PrimaryButton>
-          </div>
-        </ToolAccordionItem>
-      </Accordion>
-    </SettingsSection>
+function RuntimePaths({ cudaFolderLabel, cudnnFolderLabel, cudaDownloadUrl, cudnnDownloadUrl, onChooseRuntimeFolder, onOpenExternalDownload }: RuntimePathsProps) {
+  const [checking, setChecking] = useState(false);
+  const [result, setResult] = useState<[boolean, boolean]>();
+  const [error, setError] = useState("");
+  const ready = Boolean(cudaFolderLabel && cudnnFolderLabel);
+
+  async function checkLibraries() {
+    setChecking(true);
+    setError("");
+    setResult(undefined);
+    try {
+      setResult(await invoke<[boolean, boolean]>("check_runtime_libraries", { cudaFolder: cudaFolderLabel, cudnnFolder: cudnnFolderLabel }));
+    } catch (reason) {
+      setError(String(reason));
+    } finally {
+      setChecking(false);
+    }
+  }
+
+  return (
+    <section className="runtime-paths" aria-label="CUDA and cuDNN paths">
+      <h3>CUDA and cuDNN paths</h3>
+      {([
+        ["CUDA Toolkit bin", "cudaBinFolder", cudaFolderLabel],
+        ["cuDNN bin", "cudnnBinFolder", cudnnFolderLabel],
+      ] as const).map(([label, key, path]) => (
+        <div className="settings-folder-row" key={key}>
+          <div><h3>{label}</h3><code>{path || "No folder selected"}</code></div>
+          <SecondaryButton type="button" aria-label={`Choose folder for ${label}`} onClick={() => onChooseRuntimeFolder(key)}>Choose folder…</SecondaryButton>
+        </div>
+      ))}
+      <div className="runtime-library-check">
+        <span role="status">{checking ? "Checking libraries…" : error || (result
+          ? [result[0] ? "CUDA 12 found" : "CUDA 12 missing", result[1] ? "cuDNN 9 found" : "cuDNN 9 missing"].join(" · ")
+          : ready ? "Ready to check" : "Waiting for paths")}</span>
+        <SecondaryButton type="button" disabled={!ready || checking} onClick={() => void checkLibraries()}>Check libraries</SecondaryButton>
+      </div>
+      {result && (!result[0] || !result[1]) && <div className="catalog-tool-details">
+        {!result[0] && <SecondaryButton onClick={() => onOpenExternalDownload(cudaDownloadUrl)}>Download CUDA</SecondaryButton>}
+        {!result[1] && <SecondaryButton onClick={() => onOpenExternalDownload(cudnnDownloadUrl)}>Download cuDNN</SecondaryButton>}
+      </div>}
+    </section>
   );
 }

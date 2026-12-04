@@ -1,8 +1,8 @@
+import { cudaDeviceOptions } from "@/lib/model-devices";
 import { FormRow, RangeControl, SelectControl, SwitchRow } from "@/components/app-controls";
-import { Button } from "@/components/ui/button";
+import { VideoOrientationControl } from "@/components/generative-controls";
 import { Input } from "@/components/ui/input";
 import type { RealEsrganDevice } from "@/components/sidebars/video-actions/types";
-import { RectangleHorizontal, RectangleVertical } from "lucide-react";
 
 type Wan21SettingsProps = {
   orientation: string;
@@ -47,40 +47,25 @@ export function Wan21Settings({
   onSetOffloadModel,
   onSetT5Cpu,
 }: Wan21SettingsProps) {
-  const deviceOptions = [
-    { value: "", label: preferredModelDevice ? "Use preferred GPU" : "Auto" },
-    ...devices.map((device) => ({ value: device.id, label: `GPU ${device.id} - ${device.name}` })),
-    { value: "cpu", label: "CPU" },
-  ];
+  const deviceOptions = cudaDeviceOptions(devices, preferredModelDevice);
   const frameNumber = normalizedWanFrameCount(frameCount);
   const durationSeconds = frameNumber / 16;
 
   return (
     <>
-      <FormRow label="Orientation" help="Wan2.1 T2V-1.3B supports the 480p horizontal and vertical presets used here.">
-        <div className="dither-mode-switch" role="radiogroup" aria-label="Wan2.1 orientation">
-          <Button type="button" className={orientation === "horizontal" ? "active" : ""} onClick={() => onSetOrientation("horizontal")} aria-pressed={orientation === "horizontal"}>
-            <RectangleHorizontal className="app-icon" />
-            Horizontal
-          </Button>
-          <Button type="button" className={orientation === "vertical" ? "active" : ""} onClick={() => onSetOrientation("vertical")} aria-pressed={orientation === "vertical"}>
-            <RectangleVertical className="app-icon" />
-            Vertical
-          </Button>
-        </div>
-      </FormRow>
+      <VideoOrientationControl value={orientation} onChange={onSetOrientation} help="Wan2.1 T2V-1.3B supports the 480p horizontal and vertical presets used here." />
 
-      <p className="settings-note">Output size: {size}</p>
+      <p className="generation-dimensions">{size.replace("*", " × ")} · 16 fps</p>
 
       <div className="settings-grid compact-settings">
         <RangeControl
-          label="Duration"
+          label={`Duration · ${frameNumber} frames`}
           help="Wan2.1 T2V-1.3B saves at 16 fps and requires frame counts in a 4n+1 pattern. This slider chooses valid frame counts and shows the approximate time."
           value={frameNumber}
           min={9}
           max={129}
           step={4}
-          displayValue={`${durationSeconds.toFixed(1)}s (${frameNumber} frames)`}
+          displayValue={`${durationSeconds.toFixed(1)} s`}
           onChange={onSetFrameCount} />
         <FormRow label="Steps" help="Sampling steps. Higher values can improve quality but are much slower.">
           <Input type="number" min="1" max="50" step="1" value={steps} onChange={(event) => onSetSteps(event.currentTarget.value)} />
@@ -89,11 +74,11 @@ export function Wan21Settings({
           <Input type="number" min="0" max="20" step="0.1" value={guidance} onChange={(event) => onSetGuidance(event.currentTarget.value)} />
         </FormRow>
         <FormRow label="Seed" help="Leave empty for Wan to choose a random seed.">
-          <Input value={seed} onChange={(event) => onSetSeed(event.currentTarget.value)} placeholder="Random" />
+          <Input inputMode="numeric" value={seed} onChange={(event) => onSetSeed(event.currentTarget.value)} placeholder="Random" />
         </FormRow>
       </div>
 
-      <FormRow label="GPU" help="Uses the preferred GPU by default. CPU is available only as a diagnostic fallback.">
+      <FormRow label="GPU" help="Uses an NVIDIA GPU with CUDA. Auto lets the runtime choose.">
         <SelectControl value={selectedDevice} onChange={onSetSelectedDevice} options={deviceOptions} />
       </FormRow>
 

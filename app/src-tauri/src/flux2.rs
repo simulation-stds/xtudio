@@ -1,0 +1,96 @@
+//! Native Linux FLUX.2 runtime and profile-aware model cache.
+use crate::{
+    linux_runtimes::{self, Runtime},
+    run_stage_with_heartbeat, JobResult, CANCEL_UPSCALE, FLUX2_MODEL_ID, FLUX2_RUNNER_SCRIPT,
+    FLUX2_STATUS_SCRIPT,
+};
+use sha2::{Digest, Sha256};
+use std::{
+    fs,
+    path::{Path, PathBuf},
+    process::Command,
+    time::Duration,
+};
+
+const REQUIREMENTS: &str = include_str!("../flux2/requirements.txt");
+
+fn runtime() -> Result<Runtime, String> {
+    let recipe = format!(
+        "{}\n{REQUIREMENTS}\n{FLUX2_RUNNER_SCRIPT}\n{FLUX2_STATUS_SCRIPT}",
+        linux_runtimes::cuda_python_recipe()
+    );
+    Runtime::new("flux2", &format!("{:x}", Sha256::digest(recipe)))
+}
+
+pub(crate) fn root() -> Result<PathBuf, String> {
+    Ok(runtime()?.selected(&linux_runtimes::store()?.join("uninstalled/flux2")))
+}
+
+pub(crate) fn cache() -> Result<PathBuf, String> {
+    if linux_runtimes::staging() {
+        linux_runtimes::profile_data("flux2-cache", FLUX2_MODEL_ID)
+    } else {
+        Ok(linux_runtimes::store()?.join("assets/flux2"))
+    }
+}
+
+fn python(root: &Path) -> PathBuf {
+    root.join("env/bin/python")
+}
+
+pub(crate) fn ready(root: &Path) -> bool {
+    root.join(".verified").is_file() && python(root).is_file()
+}
+
+fn worker(root: &Path, script: &str) -> Result<Command, String> {
+    let mut command = Command::new(python(root));
+    command
+        .arg(root.join(script))
+        .env("HF_HOME", cache()?)
+        .env("HF_XET_NUM_CONCURRENT_RANGE_GETS", "4")
+        .env("HF_HUB_DOWNLOAD_TIMEOUT", "90")
+        .env("PYTHONNOUSERSITE", "1")
+        .env("PYTHONUNBUFFERED", "1")
+        .env("CUDA_DEVICE_ORDER", "PCI_BUS_ID")
+        .env_remove("PYTHONPATH")
+        .env_remove("PYTHONHOME")
+        .env_remove("CUDA_VISIBLE_DEVICES")
+        .env_remove("HF_HUB_CACHE")
+        .env_remove("TRANSFORMERS_CACHE");
+    Ok(command)
+}
+
+pub(crate) fn command(root: &Path, script: &str) -> Result<Command, String> {
+    if !ready(root) {
+        return Err("Install the FLUX.2 Linux runtime in Settings first.".into());
+    }
+    worker(root, script)
+}
+
+pub(crate) fn install(app: &tauri::AppHandle) -> Result<JobResult, String> {
+    let installation = runtime()?.begin()?;
+    let root = installation.path();
+    crate::jobs::reset_legacy(&CANCEL_UPSCALE);
+    for (name, contents) in [
+        ("run_flux2.py", FLUX2_RUNNER_SCRIPT),
+        ("check_flux2.py", FLUX2_STATUS_SCRIPT),
+        ("requirements.txt", REQUIREMENTS),
+    ] {
+        fs::write(root.join(name), contents.trim_start()).map_err(|error| error.to_string())?;
+    }
+    let mut log = String::new();
+    linux_runtimes::install_cuda_python(app, root, "FLUX.2", &mut log)?;
+    run_stage_with_heartbeat(
+        app,
+        "FLUX.2 verification",
+        &mut worker(root, "check_flux2.py")?,
+        None,
+        None,
+        &mut log,
+        Some(Duration::from_secs(15)),
+        None,
+    )?;
+    linux_runtimes::require_probe(&log, &["ready", "pipelineReady"])?;
+    let output_path = installation.publish()?.display().to_string();
+    Ok(JobResult { output_path, log })
+}

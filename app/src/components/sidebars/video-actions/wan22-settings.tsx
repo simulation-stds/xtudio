@@ -1,13 +1,10 @@
-import type { DragEvent } from "react";
-import { FormRow, PathButton, RangeControl, SelectControl, SwitchRow } from "@/components/app-controls";
-import { Button } from "@/components/ui/button";
+import { cudaDeviceOptions } from "@/lib/model-devices";
+import { FormRow, RangeControl, SelectControl, SwitchRow } from "@/components/app-controls";
+import { VideoOrientationControl } from "@/components/generative-controls";
 import { Input } from "@/components/ui/input";
 import type { RealEsrganDevice } from "@/components/sidebars/video-actions/types";
-import { fileName } from "@/lib/media-utils";
-import { ImagePlus, RectangleHorizontal, RectangleVertical, X } from "lucide-react";
 
 type Wan22SettingsProps = {
-  referencePath: string;
   orientation: string;
   size: string;
   frameCount: string;
@@ -20,9 +17,6 @@ type Wan22SettingsProps = {
   offloadModel: boolean;
   convertModelDtype: boolean;
   t5Cpu: boolean;
-  onChooseReference: () => void;
-  onSetReference: (path: string) => void;
-  onClearReference: () => void;
   onSetOrientation: (value: string) => void;
   onSetFrameCount: (value: string) => void;
   onSetSteps: (value: string) => void;
@@ -35,7 +29,6 @@ type Wan22SettingsProps = {
 };
 
 export function Wan22Settings({
-  referencePath,
   orientation,
   size,
   frameCount,
@@ -48,9 +41,6 @@ export function Wan22Settings({
   offloadModel,
   convertModelDtype,
   t5Cpu,
-  onChooseReference,
-  onSetReference,
-  onClearReference,
   onSetOrientation,
   onSetFrameCount,
   onSetSteps,
@@ -61,77 +51,25 @@ export function Wan22Settings({
   onSetConvertModelDtype,
   onSetT5Cpu,
 }: Wan22SettingsProps) {
-  const deviceOptions = [
-    { value: "", label: preferredModelDevice ? "Use preferred GPU" : "Auto" },
-    ...devices.map((device) => ({ value: device.id, label: `GPU ${device.id} - ${device.name}` })),
-    { value: "cpu", label: "CPU" },
-  ];
+  const deviceOptions = cudaDeviceOptions(devices, preferredModelDevice);
   const frameNumber = normalizedWanFrameCount(frameCount);
   const durationSeconds = frameNumber / 24;
 
-  function handleReferenceDrop(event: DragEvent<HTMLButtonElement>) {
-    event.preventDefault();
-    const file = event.dataTransfer.files[0] as (File & { path?: string }) | undefined;
-    if (file?.path && /\.(png|jpe?g|webp|bmp)$/i.test(file.name)) {
-      onSetReference(file.path);
-    }
-  }
-
   return (
     <>
-      <FormRow label="Reference image" help="Optional image-to-video reference. Leave empty for text-to-video generation.">
-        <div className="source-preview-stack">
-          <PathButton
-            className="source-preview-button"
-            type="button"
-            onClick={onChooseReference}
-            onDrop={handleReferenceDrop}
-            onDragOver={(event) => event.preventDefault()}
-            aria-label={referencePath || "Choose Wan2.2 reference image"}
-          >
-            {referencePath ? (
-              <span>{fileName(referencePath)}</span>
-            ) : (
-              <>
-                <ImagePlus className="app-icon" />
-                Choose image
-              </>
-            )}
-          </PathButton>
-          {referencePath && (
-            <Button type="button" variant="outline" className="icon-button" title="Clear reference image" onClick={onClearReference}>
-              <X className="app-icon" />
-            </Button>
-          )}
-        </div>
-      </FormRow>
+      <VideoOrientationControl value={orientation} onChange={onSetOrientation} help="Wan2.2 TI2V-5B supports the 720p horizontal and vertical presets used here." />
 
-      <FormRow label="Orientation" help="Wan2.2 TI2V-5B supports the 720p horizontal and vertical presets used here.">
-        <div className="dither-mode-switch" role="radiogroup" aria-label="Wan2.2 orientation">
-          <Button type="button" className={orientation === "horizontal" ? "active" : ""} onClick={() => onSetOrientation("horizontal")} aria-pressed={orientation === "horizontal"}>
-            <RectangleHorizontal className="app-icon" />
-            Horizontal
-          </Button>
-          <Button type="button" className={orientation === "vertical" ? "active" : ""} onClick={() => onSetOrientation("vertical")} aria-pressed={orientation === "vertical"}>
-            <RectangleVertical className="app-icon" />
-            Vertical
-          </Button>
-        </div>
-      </FormRow>
-
-      <p className="settings-note">
-        Output size: {size}
-      </p>
+      <p className="generation-dimensions">{size.replace("*", " × ")} · 24 fps</p>
 
       <div className="settings-grid compact-settings">
         <RangeControl
-          label="Duration"
+          label={`Duration · ${frameNumber} frames`}
           help="Wan2.2 TI2V-5B generates at 24 fps and requires frame counts in a 4n+1 pattern. This slider chooses valid frame counts and shows the approximate time: 25 frames is about 1 second, 241 frames is about 10 seconds."
           value={frameNumber}
           min={25}
           max={241}
           step={4}
-          displayValue={`${durationSeconds.toFixed(1)}s (${frameNumber} frames)`}
+          displayValue={`${durationSeconds.toFixed(1)} s`}
           onChange={onSetFrameCount} />
         <FormRow label="Steps" help="Sampling steps. Higher values can improve quality but are much slower.">
           <Input type="number" min="1" max="80" step="1" value={steps} onChange={(event) => onSetSteps(event.currentTarget.value)} />
@@ -140,11 +78,11 @@ export function Wan22Settings({
           <Input type="number" min="0" max="20" step="0.1" value={guidance} onChange={(event) => onSetGuidance(event.currentTarget.value)} />
         </FormRow>
         <FormRow label="Seed" help="Leave empty for Wan to choose a random seed.">
-          <Input value={seed} onChange={(event) => onSetSeed(event.currentTarget.value)} placeholder="Random" />
+          <Input inputMode="numeric" value={seed} onChange={(event) => onSetSeed(event.currentTarget.value)} placeholder="Random" />
         </FormRow>
       </div>
 
-      <FormRow label="GPU" help="Uses the preferred GPU by default. CPU is available only as a diagnostic fallback.">
+      <FormRow label="GPU" help="Uses an NVIDIA GPU with CUDA. Auto lets the runtime choose.">
         <SelectControl value={selectedDevice} onChange={onSetSelectedDevice} options={deviceOptions} />
       </FormRow>
 

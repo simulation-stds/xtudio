@@ -1,0 +1,355 @@
+.video-workspace .video-preview-stack {
+  gap: var(--app-space-2);
+  padding: var(--app-space-2);
+}
+
+.video-preview {
+  min-height: 0;
+  grid-template-rows: minmax(0, 1fr) 88px;
+  gap: var(--app-space-2);
+}
+
+.video-shell {
+  min-height: 0;
+  border: 0;
+  background: var(--app-canvas);
+}
+
+.video-shell video {
+  background: transparent;
+}
+
+.video-result-compare,
+.video-result-original {
+  position: absolute;
+  inset: 0;
+}
+
+.video-result-compare {
+  touch-action: none;
+}
+
+.video-result-original {
+  pointer-events: none;
+}
+
+.video-comparison-status {
+  position: absolute;
+  top: var(--app-space-3);
+  left: var(--app-space-3);
+  padding: var(--app-space-2);
+  background: var(--app-preview-overlay);
+  font-size: 12px;
+}
+
+.video-shell:has(.video-result-compare, .video-rendered-compare) .video-controls-overlay {
+  z-index: 4;
+}
+
+.video-preview-empty {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  margin: 0;
+  color: var(--muted-foreground);
+  pointer-events: none;
+}
+
+.video-shell .video-controls-overlay {
+  inset: auto auto var(--app-space-4) 50%;
+  transform: translateX(-50%);
+  min-width: 299px;
+  gap: var(--app-space-2);
+  padding: var(--app-space-1) var(--app-space-2);
+  border: 1px solid var(--app-control-line);
+  background: var(--app-preview-overlay);
+}
+
+/* Match the pixel snapping used by the floating popover at odd viewport widths. */
+@supports (left: round(nearest, 50%, 1px)) {
+  .video-shell .video-controls-overlay {
+    left: round(nearest, 50%, 1px);
+    transform: translateX(round(nearest, -50%, 1px));
+  }
+}
+
+.video-shell .video-controls-overlay > button {
+  width: var(--app-control-height);
+  height: var(--app-control-height);
+  border: 0;
+  border-radius: var(--app-control-radius);
+  background: transparent;
+  box-shadow: none;
+}
+
+.video-shell .video-controls-overlay > button:hover:not(:disabled),
+.video-shell .video-control-settings[data-state="open"] {
+  background: var(--app-selected);
+}
+
+.video-shell .video-controls-overlay > button:focus-visible,
+.video-timeline .timeline-ruler:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: -2px;
+}
+
+.video-shell .video-controls-overlay > button:disabled {
+  color: var(--muted-foreground);
+  opacity: .5;
+}
+
+.video-shell .video-controls-overlay > button .app-icon {
+  width: 16px;
+  height: 16px;
+}
+
+.video-shell .video-controls-overlay .video-timecode {
+  height: 16px;
+  padding: 0 0 0 var(--app-space-2);
+  border-left: 1px solid var(--app-control-line);
+  border-radius: 0;
+  color: var(--foreground);
+  background: transparent;
+  box-shadow: none;
+  font-size: 12px;
+}
+
+.video-preview-settings {
+  width: min(296px, calc(100vw - 32px));
+  padding: var(--app-space-4);
+  border-radius: var(--app-control-radius);
+}
+.video-playback-popover {
+  width: var(--radix-popover-trigger-width);
+}
+.video-preview-settings .inspector-popover-heading { margin: 0; }
+.video-preview-settings .switch-row { grid-template-columns: minmax(0, 1fr) auto; }
+.video-preview-settings .switch-row [role="switch"] { order: 1; }
+.video-preview-settings .inspector-popover-heading button {
+  display: grid;
+  width: 32px;
+  height: 32px;
+  place-items: center;
+}
+
+.video-timeline {
+  grid-template-rows: 20px 56px;
+  gap: var(--app-space-1);
+  padding: 0;
+}
+
+.video-timeline .timeline-ruler {
+  display: block;
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.video-timeline .timeline-ruler span {
+  position: absolute;
+  left: var(--time-position);
+  transform: translateX(calc(-1 * var(--time-position)));
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.video-timeline .timeline-ruler span::after {
+  content: none;
+}
+
+.video-timeline .timeline-ruler .timeline-hover,
+.video-timeline .video-current-time {
+  top: 0;
+  display: inline-flex;
+  align-items: center;
+  height: 20px;
+  padding-inline: var(--app-space-2);
+  border-radius: 0;
+}
+
+.video-timeline .timeline-ruler .timeline-hover {
+  transform: translateX(calc(-1 * var(--hover-position)));
+  color: var(--foreground);
+  background: var(--app-selected);
+  font-size: 12px;
+}
+
+.video-timeline .video-current-time {
+  z-index: 7;
+  color: var(--primary-foreground);
+  background: var(--primary);
+}
+
+.video-timeline .thumbnail-strip {
+  height: 56px;
+  border: 0;
+  border-radius: 0;
+  background: var(--app-canvas);
+}
+
+.video-timeline .thumbnail-grid {
+  display: flex;
+  gap: 0;
+  justify-content: center;
+  align-items: center;
+}
+
+.video-timeline .thumbnail-strip span {
+  color: var(--muted-foreground);
+  font-size: 12px;
+}
+
+.video-timeline .thumbnail-cell {
+  flex: 1 1 0;
+  border-radius: 0;
+}
+
+.video-timeline :is(.selection-fill, .trim-excluded) {
+  position: absolute;
+  inset-block: 0;
+  z-index: 3;
+  pointer-events: none;
+}
+
+.video-timeline .video-waveform-overlay { z-index: 2; }
+.video-timeline .trim-excluded { background: rgb(0 0 0 / 60%); }
+
+.video-timeline .selection-fill {
+  border: 0;
+  border-inline: 1px solid var(--primary);
+  background: color-mix(in srgb, var(--primary) 28%, transparent);
+}
+
+.video-timeline .playhead {
+  left: clamp(1px, var(--time-position, 0%), 100% - 1px);
+  background: var(--primary);
+}
+
+.video-timeline .trim-handle {
+  left: var(--time-position);
+  display: grid;
+  width: 24px;
+  place-items: center;
+  touch-action: none;
+}
+
+.video-timeline .trim-handle[data-edge="start"] {
+  justify-items: start;
+  transform: none;
+}
+
+.video-timeline .trim-handle[data-edge="end"] {
+  justify-items: end;
+  transform: translateX(-100%);
+}
+
+.video-timeline .trim-handle::before {
+  left: calc(50% - 1px);
+  width: 3px;
+  height: 18px;
+}
+
+.video-timeline .trim-handle[data-edge="start"]::before {
+  left: 0;
+}
+
+.video-timeline .trim-handle[data-edge="end"]::before {
+  right: 0;
+  left: auto;
+}
+
+.video-timeline .trim-handle::after {
+  content: none;
+}
+
+.video-trim-settings, .video-tool-settings {
+  display: grid;
+  gap: var(--app-space-3);
+}
+
+.video-workspace .workspace-inspector-settings {
+  scrollbar-gutter: auto;
+  scrollbar-width: thin;
+}
+
+.video-trim-settings h3 {
+  font-size: 16px;
+  font-weight: 500;
+  line-height: 22px;
+}
+
+.video-generation-settings {
+  display: grid;
+  gap: var(--app-space-3);
+}
+
+.video-trim-field label,
+.video-trim-duration {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--app-space-2);
+  color: var(--muted-foreground);
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.video-trim-field input {
+  width: 108px;
+  padding-inline: var(--app-space-3);
+  color: var(--foreground);
+  font-family: var(--app-mono-font);
+  font-size: 14px;
+}
+
+.video-trim-duration code {
+  color: var(--foreground);
+}
+
+.video-output-disclosure summary {
+  color: var(--muted-foreground);
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.video-trim-settings .timecode-field-error {
+  margin-top: var(--app-space-1);
+  color: var(--destructive);
+}
+
+.video-output-disclosure summary {
+  padding-block: var(--app-space-2);
+  cursor: pointer;
+}
+
+.video-output-disclosure .form-row {
+  margin-top: var(--app-space-1);
+}
+
+.face-attachment[data-slot="button"] {
+  display: grid;
+  width: 96px;
+  height: 120px;
+  padding: 7px;
+  gap: var(--app-space-2);
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: 80px 16px;
+  justify-items: start;
+  text-align: left;
+}
+.face-attachment > span:last-child {
+  width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 12px;
+}
+.face-attachment-empty { display: grid; width: 100%; height: 100%; place-items: center; background: var(--app-canvas); }
+
+.generation-orientation > div {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  margin-top: var(--app-space-2);
+}
+.generation-orientation [aria-pressed="true"] { background: var(--app-selected); }
+.video-workspace .workspace-inspector-actions > .primary { width: auto; flex: 0 1 auto; }
+.video-tool-settings small { color: var(--muted-foreground); font-size: 12px; }

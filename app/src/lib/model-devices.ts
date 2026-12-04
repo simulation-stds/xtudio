@@ -47,3 +47,36 @@ export function modelDeviceOptions(devices: ModelDevice[], preferredModelDevice:
 
   return options;
 }
+
+export function matchingDevice(device: ModelDevice, others: ModelDevice[]) {
+  // Vulkan and CUDA can enumerate the same physical GPU in different orders.
+  const matches = others.filter(item => item.name.trim().toLowerCase() === device.name.trim().toLowerCase());
+  return matches.length === 1 ? matches[0] : undefined;
+}
+
+export function cudaPreference(preferred: string, vulkan: ModelDevice[], cuda: ModelDevice[]) {
+  if (cuda.some(device => device.id === preferred)) return preferred;
+  const legacy = vulkan.find(device => device.id === preferred);
+  if (!legacy) return "";
+  const match = matchingDevice(legacy, cuda);
+  return match && matchingDevice(match, vulkan) ? match.id : "";
+}
+
+export function vulkanPreference(preferred: string, vulkan: ModelDevice[], cuda: ModelDevice[]) {
+  if (!preferred.startsWith("GPU-")) return preferred;
+  const selected = cuda.find(device => device.id === preferred);
+  if (!selected) return "";
+  const match = matchingDevice(selected, vulkan);
+  return match && matchingDevice(match, cuda) ? match.id : "";
+}
+
+export function cudaDeviceOptions(devices: ModelDevice[], preferred: string, includeCpu = false): SelectOption[] {
+  const preferredDevice = devices.find(device => device.id === preferred);
+  const options = [
+    { value: "", label: "Auto" },
+    { value: "favorite", label: preferredDevice ? `Preferred GPU - ${preferredDevice.name}` : "Use default device" },
+    ...devices.map(device => ({ value: device.id, label: device.name })),
+  ];
+  if (includeCpu) options.push({ value: "-1", label: "CPU" });
+  return options;
+}

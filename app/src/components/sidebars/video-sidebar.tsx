@@ -1,12 +1,15 @@
-import { VideoEffectsControls } from "./video-effects-controls";
+import { WorkspaceInspector } from "@/components/workspace-inspector";
+import { SidebarAlert } from "@/components/sidebar-alert";
+import { faceFusionUnavailable, faceFusionUnavailableMessage, workspaceTool } from "@/lib/workspace-tools";
+import { VideoEffectsControls, VideoEffectsExport } from "./video-effects-controls";
 import type { Transcription } from "@/hooks/use-transcription";
-import { SubtitleOptions, TranscriptionTools } from "@/components/transcription-tools";
-import { useEffect, useRef, useState } from "react";
-import { isTauri } from "@tauri-apps/api/core";
-import { getCurrentWebview } from "@tauri-apps/api/webview";
-import { FormRow, PrimaryButton, SecondaryButton, SelectControl } from "@/components/app-controls";
+import { SubtitleOptions, SubtitleSettingsActions, TranscriptionTools } from "@/components/transcription-tools";
+import { useEffect, useId, type ReactNode } from "react";
+import { PrimaryButton, SecondaryButton } from "@/components/app-controls";
 import { VideoActionSettings } from "@/components/sidebars/video-action-settings";
-import { Input } from "@/components/ui/input";
+import { VideoTrimSettings } from "@/components/sidebars/video-trim-settings";
+import { VideoJobAlert } from "@/components/sidebars/video-job-alert";
+import { Button } from "@/components/ui/button";
 import type { useDerivedUiState } from "@/hooks/use-derived-ui-state";
 import type { useFilePickers } from "@/hooks/use-file-pickers";
 import type { useModelCompare } from "@/hooks/use-model-compare";
@@ -15,10 +18,8 @@ import type { useVideoForm } from "@/hooks/use-video-form";
 import type { getVideoSelectionMetrics, useVideoInteractionState } from "@/hooks/use-video-interaction-state";
 import type { useVideoJobs } from "@/hooks/use-video-jobs";
 import type { useVideoMedia } from "@/hooks/use-video-media";
-import { actions } from "@/lib/app-options";
 import { validContactSheetFrameCount } from "@/lib/contact-sheet";
-import { baseName, fileName, formatTime, localAssetSrc } from "@/lib/media-utils";
-import { FolderOpen, Upload } from "lucide-react";
+import { fileName, formatTimecode, localAssetSrc } from "@/lib/media-utils";
 
 type VideoSidebarProps = {
   transcription: Transcription;
@@ -32,6 +33,16 @@ type VideoSidebarProps = {
   modelCompare: ReturnType<typeof useModelCompare>;
   derivedState: ReturnType<typeof useDerivedUiState>;
   preferredModelDevice: string;
+  onTrimStart: (seconds: number) => void;
+  onTrimEnd: (seconds: number) => void;
+  onOpenUpscaleSetup: () => void;
+  onOpenFonts: () => void;
+  generationStatus: ReactNode;
+  generationResult: ReactNode;
+  reviewingUpscale: boolean;
+  upscaleReviewActions: ReactNode;
+  jobProgress: number;
+  jobStep: string;
 };
 
 export function VideoSidebar({
@@ -46,159 +57,130 @@ export function VideoSidebar({
   modelCompare,
   derivedState,
   preferredModelDevice,
+  onTrimStart,
+  onTrimEnd,
+  onOpenUpscaleSetup,
+  onOpenFonts,
+  generationStatus,
+  generationResult,
+  reviewingUpscale,
+  upscaleReviewActions,
+  jobProgress,
+  jobStep,
 }: VideoSidebarProps) {
-  const dropZoneRef = useRef<HTMLElement>(null);
-  const mediaRef = useRef(videoMedia);
-  mediaRef.current = videoMedia;
-  const [isDraggingVideo, setIsDraggingVideo] = useState(false);
-
-  useEffect(() => {
-    if (!isTauri()) return;
-    let disposed = false;
-    const listener = getCurrentWebview().onDragDropEvent(({ payload }) => {
-      if (disposed) return;
-      if (payload.type === "leave") {
-        setIsDraggingVideo(false);
-        return;
-      }
-
-      // Native drop coordinates are physical pixels; DOM hit testing uses CSS pixels.
-      const position = payload.position.toLogical(window.devicePixelRatio);
-      const target = document.elementFromPoint(position.x, position.y);
-      const inside = !!target && !!dropZoneRef.current?.contains(target);
-      setIsDraggingVideo(inside && payload.type !== "drop" && !mediaRef.current.isLoading);
-      if (payload.type === "drop" && inside && !mediaRef.current.isLoading) {
-        void mediaRef.current.loadDroppedVideo(payload.paths);
-      }
-    });
-    void listener.catch((error) => console.error("Video drop listener failed:", error));
-
-    return () => {
-      disposed = true;
-      void listener.then((unlisten) => unlisten()).catch(() => {});
-    };
-  }, []);
-
   useEffect(() => { transcription.videoEffects.update({enabled:videoForm.action === "video_effects"}); }, [videoForm.action,videoMedia.inputPath]);
-  const inputName = baseName(videoMedia.inputPath);
   const faceFusionSourceSrc = localAssetSrc(filePickers.faceFusionSourcePath);
   const faceFusionSourceName = fileName(filePickers.faceFusionSourcePath);
   const selectedFramesLabel = videoMetrics.selectedFrames ? `${videoMetrics.selectedFrames.toLocaleString()} frames` : "No frames yet";
-  const hasSetup = !["trim_mp4", "extract_frame", "video_effects"].includes(videoForm.action);
+  const isTrim = videoForm.action === "trim_mp4";
+  const isCaptionTool = videoForm.action === "transcribe";
+  const captionSettings = isCaptionTool && Boolean(transcription.project && transcription.duration);
+  const groupingFormId = useId();
+  const hasSetup = !isTrim && !["extract_frame", "video_effects"].includes(videoForm.action);
   const isWan21 = videoForm.action === "wan21_generate";
   const isWan22 = videoForm.action === "wan22_generate";
   const isGenerativeVideo = isWan21 || isWan22;
-  const runDisabled = videoForm.isRunning
-    || (!isGenerativeVideo && !videoMedia.metadata)
+  const isUpscale = videoForm.action === "realesrgan_upscale";
+  const missingUpscaleModel = isUpscale && (!toolState.tools?.realesrgan || !toolState.models.some(model => model.name === videoForm.selectedModel));
+  const isRife = videoForm.action === "rife_interpolate";
+  const missingRifeModel = isRife && (!toolState.tools?.rife || !toolState.rifeModels.some(model => model.name === videoForm.selectedRifeModel));
+  const needsUpscaleSetup = (missingUpscaleModel && toolState.checks.realesrgan === "checked" ||
+    missingRifeModel && toolState.checks.rife === "checked") && !!videoMedia.metadata;
+  const setupModel = isRife ? videoForm.selectedRifeModel : videoForm.selectedModel;
+  const unavailable = videoForm.action === "facefusion" && faceFusionUnavailable();
+  const runDisabled = unavailable || videoJobs.isRunning
+    || (!isGenerativeVideo && (!videoMedia.metadata || videoMedia.isLoading))
+    || (isTrim && videoMetrics.selectedDuration <= 0)
     || (videoForm.action === "contact_sheet" && (
       !validContactSheetFrameCount(Number(videoForm.contactSheetFrameCount))
       || videoInteraction.trimEnd <= videoInteraction.trimStart
     ))
-    || (videoForm.action === "realesrgan_upscale" && (!toolState.tools?.realesrgan || !toolState.models.some(model => model.name === videoForm.selectedModel)))
+    || missingUpscaleModel
+    || missingRifeModel
     || (videoForm.action === "facefusion" && !filePickers.faceFusionSourcePath.trim())
     || (isWan21 && !videoForm.wan21Prompt.trim())
     || (isWan22 && !videoForm.wan22Prompt.trim());
 
+  const selectedTool = workspaceTool("video", videoForm.action);
+  const actionLabel = isGenerativeVideo ? "Generate video"
+    : videoForm.action === "trim_mp4" ? "Export trimmed video"
+    : videoForm.action === "facefusion" ? "Process selection" : selectedTool?.label ?? "Run action";
+  const currentJob = videoJobs.currentJob;
+  const status = unavailable ? <SidebarAlert severity="setup" title={faceFusionUnavailableMessage}>
+    <p>FaceFusion setup and processing are unavailable in the Linux build of Xtudio.</p>
+  </SidebarAlert> : generationStatus || (!reviewingUpscale && needsUpscaleSetup && currentJob?.kind !== "running" ? (
+    <SidebarAlert severity="setup" title={isRife ? "Interpolation model missing" : "Upscale model missing"}
+      detail={[isRife ? "RIFE" : "Real-ESRGAN", setupModel].filter(Boolean).join(" · ")}
+      actions={<Button type="button" onClick={onOpenUpscaleSetup}>Set up model</Button>}>
+      <p>Set up the selected model to process this video.</p>
+    </SidebarAlert>
+  ) : currentJob ? (
+    <VideoJobAlert key={currentJob.kind === "saved" ? currentJob.outputPath : currentJob.kind}
+      job={currentJob}
+      cancelLabel={isGenerativeVideo ? "Cancel generation" : "Cancel"} step={currentJob.kind === "running" ? currentJob.step : jobStep} progress={currentJob.kind === "running" ? currentJob.progress : jobProgress}
+      successTitle={isUpscale ? "Video saved" : undefined}
+      onCancel={videoJobs.cancel} onRetry={videoJobs.runJob} retryDisabled={runDisabled} />
+  ) : null);
+
+  const showRunAction = !unavailable && !needsUpscaleSetup && (!currentJob || currentJob.kind === "saved");
+  const runAction = showRunAction && (
+    <PrimaryButton type="button" disabled={runDisabled} onClick={videoJobs.runJob}>
+      {actionLabel}
+    </PrimaryButton>
+  );
+  const actionSettings = !unavailable && !generationResult && !reviewingUpscale && videoForm.action !== "transcribe" && hasSetup && (
+    <VideoActionSettings
+      videoForm={videoForm}
+      videoMedia={videoMedia}
+      toolState={toolState}
+      filePickers={filePickers}
+      derivedState={derivedState}
+      faceFusionSourceSrc={faceFusionSourceSrc}
+      faceFusionSourceName={faceFusionSourceName}
+      preferredModelDevice={preferredModelDevice}
+      isComparingModels={modelCompare.isComparingModels}
+      hasCurrentVideoComparison={modelCompare.hasCurrentVideoComparison}
+      onCompareModels={modelCompare.compareModels}
+      onViewLastComparison={modelCompare.viewLastComparison} />
+  );
+
   return (
-    <aside className="sidebar">
-      <section
-        ref={dropZoneRef}
-        className={`drop-zone${isDraggingVideo ? " is-dragging" : ""}`}
-        aria-label="Video file drop zone"
-        aria-busy={videoMedia.isLoading}
-        onDrop={videoMedia.handleDrop}
-        onDragOver={(event) => event.preventDefault()}
-      >
-        <Upload className="app-icon" />
-        <strong>{videoMedia.inputPath ? inputName : "Choose a video"}</strong>
-        {!videoMedia.inputPath && <p>Drop a video here or browse from Explorer.</p>}
-        <PrimaryButton type="button" disabled={videoMedia.isLoading} onClick={videoMedia.chooseInputVideo}>
-          <FolderOpen className="app-icon" />
-          Browse Video
-        </PrimaryButton>
-        <SecondaryButton type="button" disabled={transcription.busy || transcription.blocked || transcription.isGroupingPreview || !transcription.source} onClick={() => void transcription.importProject()}>
-          Open subtitle project
-        </SecondaryButton>
-      </section>
-
-      <div className="panel">
-        <h2>Action</h2>
-        <SelectControl
-          value={videoForm.action}
-          onChange={videoForm.setAction}
-          options={actions.map((item) => ({ value: item.id, label: item.label }))} />
-      </div>
-
-      {videoForm.action === "transcribe" && <TranscriptionTools tools={transcription} />}
-      {videoForm.action === "video_effects" && <VideoEffectsControls tools={transcription} />}
-      <SubtitleOptions tools={transcription} />
-      {videoForm.action !== "transcribe" && hasSetup && (
-        <div className="panel">
-          <h2>Setup</h2>
-          <VideoActionSettings
-            videoForm={videoForm}
-            videoMedia={videoMedia}
-            toolState={toolState}
-            filePickers={filePickers}
-            derivedState={derivedState}
-            faceFusionSourceSrc={faceFusionSourceSrc}
-            faceFusionSourceName={faceFusionSourceName}
-            preferredModelDevice={preferredModelDevice}
-            isComparingModels={modelCompare.isComparingModels}
-            hasCurrentVideoComparison={modelCompare.hasCurrentVideoComparison}
-            onCompareModels={modelCompare.compareModels}
-            onViewLastComparison={modelCompare.viewLastComparison} />
-        </div>
+    <WorkspaceInspector title={generationResult ? "Generated video" : isGenerativeVideo ? "WAN" : isTrim ? "Trim" : captionSettings ? "Subtitle settings" : selectedTool?.label ?? "Video"} status={status}
+      fileName={(reviewingUpscale || generationResult) && currentJob?.kind === "saved" ? fileName(currentJob.outputPath) : videoForm.outputName}
+      fileNameLocked={Boolean(reviewingUpscale || generationResult || videoJobs.isRunning || (isCaptionTool && transcription.busy))}
+      onFileNameChange={videoForm.setOutputName} description={selectedTool?.description}
+      actions={captionSettings ? <SubtitleSettingsActions tools={transcription} formId={groupingFormId} onOpenFonts={onOpenFonts} />
+        : videoForm.action === "video_effects" ? <VideoEffectsExport tools={transcription} />
+        : reviewingUpscale ? upscaleReviewActions : !isGenerativeVideo && videoForm.action !== "transcribe" && (
+        <>{!unavailable && videoForm.action === "facefusion" && <SecondaryButton type="button" disabled={videoJobs.isRunning} onClick={filePickers.chooseFaceFusionSource}>
+          {filePickers.faceFusionSourcePath ? "Replace image" : "Choose image"}
+        </SecondaryButton>}{upscaleReviewActions}{runAction}</>
+      )}>
+      {isTrim && (
+        <VideoTrimSettings start={videoInteraction.trimStart} end={videoInteraction.trimEnd} duration={videoMetrics.duration}
+            disabled={!videoMedia.metadata || videoMedia.isLoading} onStart={onTrimStart} onEnd={onTrimEnd} />
       )}
 
-      {videoForm.action !== "transcribe" && videoForm.action !== "video_effects" && <div className="panel">
-        <h2>Output</h2>
-        <FormRow label="Name">
-          <Input value={videoForm.outputName} onChange={(event) => videoForm.setOutputName(event.currentTarget.value)} />
-        </FormRow>
-        <PrimaryButton
-          type="button"
-          disabled={runDisabled || transcription.busy}
-          onClick={videoJobs.runJob}
-        >
-          {isGenerativeVideo ? "Generate Video" : "Run Action"}
-        </PrimaryButton>
-        {videoForm.action === "realesrgan_upscale" && (
-          <SecondaryButton type="button" className="danger-action" disabled={!videoForm.isRunning} onClick={videoJobs.cancelUpscale}>Cancel</SecondaryButton>
-        )}
-        {videoForm.action === "rife_interpolate" && (
-          <SecondaryButton type="button" className="danger-action" disabled={!videoForm.isRunning} onClick={videoJobs.cancelUpscale}>Cancel</SecondaryButton>
-        )}
-        {videoForm.action === "facefusion" && (
-          <SecondaryButton type="button" className="danger-action" disabled={!videoForm.isRunning} onClick={videoJobs.cancelFaceFusion}>Cancel</SecondaryButton>
-        )}
-        {isWan22 && (
-          <SecondaryButton type="button" className="danger-action" disabled={!videoForm.isRunning} onClick={videoJobs.cancelWan22}>Cancel</SecondaryButton>
-        )}
-        {isWan21 && (
-          <SecondaryButton type="button" className="danger-action" disabled={!videoForm.isRunning} onClick={videoJobs.cancelWan21}>Cancel</SecondaryButton>
-        )}
-      </div>
+      {generationResult}
 
-      }
-      <div className="panel">
-        <h2>Selection</h2>
-        <p className="selection-time">{formatTime(videoInteraction.trimStart)} - {formatTime(videoInteraction.trimEnd)}</p>
-        <p>{selectedFramesLabel}</p>
-      </div>
+      {isCaptionTool && <SubtitleOptions tools={transcription} groupingFormId={captionSettings ? groupingFormId : undefined} />}
+      {isCaptionTool && (captionSettings ? (
+        <details className="video-output-disclosure"><summary>Transcription setup</summary><TranscriptionTools tools={transcription} /></details>
+      ) : <TranscriptionTools tools={transcription} />)}
+      {videoForm.action === "video_effects" && <VideoEffectsControls tools={transcription} />}
+      {actionSettings && (isGenerativeVideo ? (
+        <fieldset className="video-generation-settings" aria-label="Generation settings" disabled={videoJobs.isRunning}>
+          {actionSettings}
+        </fieldset>
+      ) : <div className="video-tool-settings">{actionSettings}</div>)}
 
-      <div className="panel">
-        <h2>Metadata</h2>
-        {videoMedia.metadata ? (
-          <>
-            <p>{videoMedia.metadata.width}x{videoMedia.metadata.height}</p>
-            <p>{videoMedia.metadata.fps.toFixed(3)} fps</p>
-            <p>{videoMedia.metadata.codec}</p>
-          </>
-        ) : (
-          <p>No video loaded</p>
-        )}
-      </div>
-    </aside>
+      {!isTrim && !reviewingUpscale && !isGenerativeVideo && !["facefusion", "contact_sheet", "video_effects"].includes(videoForm.action) && videoMedia.metadata && (
+        <div className="panel">
+          <h2>Selection</h2>
+          <p className="selection-time">{formatTimecode(videoInteraction.trimStart)} – {formatTimecode(videoInteraction.trimEnd)}</p>
+          <p>{selectedFramesLabel}</p>
+        </div>
+      )}
+    </WorkspaceInspector>
   );
 }

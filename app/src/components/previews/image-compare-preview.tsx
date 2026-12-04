@@ -1,7 +1,8 @@
-import { useState } from "react";
-import { SecondaryButton } from "@/components/app-controls";
+import { useState, type CSSProperties } from "react";
+import { CompareDivider } from "@/components/previews/compare-divider";
+import { RangeControl } from "@/components/app-controls";
+import { Button } from "@/components/ui/button";
 import { useModelCompareInteraction } from "@/hooks/use-model-compare-interaction";
-import { Columns2, ZoomIn, ZoomOut } from "lucide-react";
 
 type ImageComparePreviewProps = {
   beforeSrc: string;
@@ -11,6 +12,8 @@ type ImageComparePreviewProps = {
   afterOpacity?: number;
   crossfade?: boolean;
   className?: string;
+  stageLabels?: boolean;
+  onExitCompare?: () => void;
 };
 
 export function ImageComparePreview({
@@ -21,46 +24,48 @@ export function ImageComparePreview({
   afterOpacity = 1,
   crossfade = false,
   className = "",
+  stageLabels = false,
+  onExitCompare,
 }: ImageComparePreviewProps) {
   const [failedAfterSrc, setFailedAfterSrc] = useState<string | null>(null);
+  const [aspectRatio, setAspectRatio] = useState(1);
   const {
     compareViewRef,
     compareSplit,
     compareZoom,
     compareTransform,
     compareDragMode,
+    setCompareSplit,
     setCompareZoom,
-    resetCompareInteraction,
+    setComparePan,
     startCompareInteraction,
     updateCompareInteraction,
     stopCompareInteraction,
     scrollCompare,
   } = useModelCompareInteraction();
 
+  const labels = <>
+    <span className="compare-label compare-label-left">{beforeLabel}</span>
+    <span className="compare-label compare-label-right">{afterLabel}</span>
+  </>;
   return (
-    <div className="image-compare-wrap">
-      <div className="supir-compare-controls">
-        <SecondaryButton type="button" title="Zoom out" onClick={() => setCompareZoom((value) => Math.max(1, Number((value - 0.25).toFixed(2))))}>
-          <ZoomOut className="app-icon" />
-        </SecondaryButton>
-        <SecondaryButton type="button" title="Reset zoom" onClick={resetCompareInteraction}>
-          {Math.round(compareZoom * 100)}%
-        </SecondaryButton>
-        <SecondaryButton type="button" title="Zoom in" onClick={() => setCompareZoom((value) => Math.min(10, Number((value + 0.25).toFixed(2))))}>
-          <ZoomIn className="app-icon" />
-        </SecondaryButton>
-      </div>
+    <div className={`image-compare-wrap${stageLabels ? " image-compare-stage-labels" : ""}`}
+      style={{ "--compare-aspect": aspectRatio } as CSSProperties}>
       <div
         ref={compareViewRef}
         className={`compare-view image-compare-preview ${className} ${compareDragMode === "pan" ? "is-panning" : ""}`}
-        onPointerDown={startCompareInteraction}
+        onPointerDown={event => startCompareInteraction(event, stageLabels)}
         onPointerMove={updateCompareInteraction}
         onPointerUp={stopCompareInteraction}
         onPointerCancel={stopCompareInteraction}
-        onWheel={scrollCompare}
+        onWheel={stageLabels ? undefined : scrollCompare}
       >
         <div className="compare-underlay" style={{ clipPath: crossfade ? `inset(0 ${100 - compareSplit}% 0 0)` : undefined }}>
           <img className="compare-image compare-base" src={beforeSrc} alt={beforeLabel} draggable={false}
+            onLoad={event => {
+              const { naturalWidth, naturalHeight } = event.currentTarget;
+              if (naturalHeight > 0) setAspectRatio(naturalWidth / naturalHeight);
+            }}
             onDragStart={(event) => event.preventDefault()} style={{ transform: compareTransform }} />
         </div>
         <div className="compare-overlay" style={{ clipPath: `inset(0 0 0 ${compareSplit}%)`, isolation: crossfade ? "isolate" : undefined }}>
@@ -74,12 +79,18 @@ export function ImageComparePreview({
         {failedAfterSrc === afterSrc && (
           <p className="compare-right-empty" role="alert">The result preview could not be loaded. Your saved image is still available.</p>
         )}
-        <div className="compare-divider" style={{ left: `${compareSplit}%` }}>
-          <Columns2 className="app-icon" />
-        </div>
-        <span className="compare-label compare-label-left">{beforeLabel}</span>
-        <span className="compare-label compare-label-right">{afterLabel}</span>
+        <CompareDivider split={compareSplit} onChange={setCompareSplit} beforeLabel={beforeLabel} />
+        {!stageLabels && labels}
       </div>
+      {stageLabels ? labels : <div className="image-preview-controls image-comparison-controls" role="group" aria-label="Comparison controls">
+        <RangeControl label="Comparison zoom" min={100} max={1000} step={1} value={Math.round(compareZoom * 100)}
+          displayValue={`${Math.round(compareZoom * 100)}%`} onChange={value => {
+            const zoom = Number(value) / 100;
+            setCompareZoom(zoom);
+            if (zoom === 1) setComparePan({ x: 0, y: 0 });
+          }} />
+        {onExitCompare && <Button type="button" variant="ghost" onClick={onExitCompare}>Show result</Button>}
+      </div>}
     </div>
   );
 }

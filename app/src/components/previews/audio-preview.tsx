@@ -1,45 +1,64 @@
 import type { Transcription } from "@/hooks/use-transcription";
-import { SubtitleCaption } from "@/components/transcription-tools";
+import { SubtitleCaption, SubtitleTimeline } from "@/components/transcription-tools";
 import { AudioTimeRuler } from "@/components/previews/audio-time-ruler";
 import { AudioStemTracks } from "@/components/previews/audio-stem-tracks";
+import { AudioTransport } from "@/components/previews/audio-transport";
+import { AudioOutputBar } from "@/components/previews/audio-output-bar";
 import { drawWaveform } from "@/lib/audio-waveform";
-import { useEffect, useRef, useState, type PointerEvent } from "react";
+import { useEffect, useRef, useState, type Ref, type PointerEvent } from "react";
 import type { useAudioTools } from "@/hooks/use-audio-tools";
-import { formatTime, getPreviewRangeState } from "@/lib/media-utils";
-import { FormRow, SelectControl, SwitchRow } from "@/components/app-controls";
-import { PreviewControls, PreviewRangeActions } from "@/components/previews/video-player-shell";
+import { getPreviewRangeState } from "@/lib/media-utils";
+import { AudioPlaybackPreferences, AudioPlaybackSpeed } from "@/components/audio-playback-preferences";
+import { SwitchRow } from "@/components/app-controls";
+import { PreviewRangeActions } from "@/components/previews/video-player-shell";
 
 type AudioPreviewProps = {
+  startInput: Ref<HTMLInputElement>;
   transcription: Transcription;
   audioTools: ReturnType<typeof useAudioTools>;
 };
 
-export function AudioPreview({ transcription, audioTools }: AudioPreviewProps) {
-  const [speed, setSpeed] = useState(1);
+export function AudioPreview({ transcription, audioTools, startInput }: AudioPreviewProps) {
+  const { playbackSpeed: speed, setPlaybackSpeed: setSpeed } = audioTools;
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const timelineRef = useRef<HTMLDivElement | null>(null);
+  const playerRef = useRef<HTMLDivElement | null>(null);
   const [dragKind, setDragKind] = useState<"start" | "end" | null>(null);
   const [hoverTime, setHoverTime] = useState<number | null>(null);
   const duration = audioTools.metadata?.duration ?? 0;
   const visibleStart = Math.max(0, Math.min(audioTools.visibleStart, duration));
   const visibleEnd = Math.max(visibleStart, Math.min(audioTools.visibleEnd || duration, duration));
   const visibleDuration = Math.max(0.001, visibleEnd - visibleStart);
+  const trimStartPercent = visiblePercent(audioTools.trimStart, visibleStart, visibleDuration);
+  const trimEndPercent = visiblePercent(audioTools.trimEnd, visibleStart, visibleDuration);
+  const rangeMarked = audioTools.trimStart > 0.001 || audioTools.trimEnd < duration - 0.001;
 
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
-    const rect = canvas.getBoundingClientRect();
-    const scale = window.devicePixelRatio || 1;
-    canvas.width = Math.max(1, Math.floor(rect.width * scale));
-    canvas.height = Math.max(1, Math.floor(rect.height * scale));
-    const context = canvas.getContext("2d");
-    if (!context) return;
-    context.setTransform(scale, 0, 0, scale, 0, 0);
-    drawWaveform(context, rect.width, rect.height, audioTools.peaks, audioTools.showSeparateChannels, visibleStart, visibleEnd, duration);
-  }, [audioTools.peaks, audioTools.showSeparateChannels, audioTools.modelOutputs.length, visibleStart, visibleEnd, duration]);
-
-  const trimStartPercent = visiblePercent(audioTools.trimStart, visibleStart, visibleDuration);
-  const trimEndPercent = visiblePercent(audioTools.trimEnd || duration, visibleStart, visibleDuration);
+    const style = window.getComputedStyle(canvas);
+    const draw = () => {
+      const { width, height } = canvas.getBoundingClientRect();
+      const scale = window.devicePixelRatio || 1;
+      canvas.width = Math.max(1, Math.floor(width * scale));
+      canvas.height = Math.max(1, Math.floor(height * scale));
+      const context = canvas.getContext("2d");
+      if (!context) return;
+      context.setTransform(scale, 0, 0, scale, 0, 0);
+      drawWaveform(context, width, height, audioTools.peaks, audioTools.showSeparateChannels, visibleStart, visibleEnd, duration,
+        style.getPropertyValue("--app-text-muted").trim(), {
+          background: style.getPropertyValue("--app-canvas").trim(),
+          selectedColor: style.getPropertyValue("--app-accent").trim(),
+          selectionStart: width * trimStartPercent / 100,
+          selectionEnd: rangeMarked ? width * trimEndPercent / 100 : -1,
+        });
+    };
+    draw();
+    const observer = new ResizeObserver(draw);
+    observer.observe(canvas);
+    return () => observer.disconnect();
+  }, [audioTools.peaks, audioTools.showSeparateChannels, audioTools.modelOutputs.length, visibleStart, visibleEnd, duration,
+    trimStartPercent, trimEndPercent, rangeMarked]);
   const playheadPercent = visiblePercent(audioTools.currentTime, visibleStart, visibleDuration);
   const hoverPercent = hoverTime !== null ? visiblePercent(hoverTime, visibleStart, visibleDuration) : null;
 
@@ -104,20 +123,28 @@ export function AudioPreview({ transcription, audioTools }: AudioPreviewProps) {
     if (audioTools.audioRef.current) audioTools.audioRef.current.playbackRate = speed;
   }, [audioTools.audioRef, audioTools.audioSrc, audioTools.modelOutputs.length, speed]);
 
-  const selectedDuration = Math.max(0, (audioTools.trimEnd || duration) - audioTools.trimStart);
+  const seekStart = audioTools.shouldPlaySelection ? audioTools.trimStart : 0;
+  const seekEnd = audioTools.shouldPlaySelection ? audioTools.trimEnd : duration;
+  const playbackDuration = Math.max(0, seekEnd - seekStart);
+  const playbackTime = Math.max(0, Math.min(playbackDuration, audioTools.currentTime - seekStart));
+  function toggleFullScreen() {
+    if (document.fullscreenElement) void document.exitFullscreen().catch(() => {});
+    else void playerRef.current?.requestFullscreen().catch(() => {});
+  }
 
   return (
     <section className="preview">
       {audioTools.modelOutputs.length ? (
-        <AudioStemTracks outputs={audioTools.modelOutputs} onCleanDialogue={audioTools.prepareVoiceCleanup}
+        <AudioStemTracks outputs={audioTools.modelOutputs}
           key={audioTools.modelOutputs[0].path} speed={speed} onSpeedChange={setSpeed}
           renderSettings={(onChange) => <AudioPlaybackSpeed value={speed} onChange={onChange} />} />
       ) : audioTools.audioSrc ? (
         <>
           <div className="audio-preview-shell">
-            <AudioTimeRuler start={visibleStart} end={visibleEnd} hoverTime={hoverTime}
+            <AudioTimeRuler start={visibleStart} end={visibleEnd} hoverTime={hoverTime} currentTime={audioTools.currentTime}
+              onSeek={audioTools.seekTo}
               onPointerMove={updateWaveformHover} onPointerLeave={clearWaveformHover} onPointerDown={scrubWaveform} />
-            <div className="audio-player-shell">
+            <div className="audio-player-shell" ref={playerRef}>
               <div
                 ref={timelineRef}
                 className="audio-waveform"
@@ -125,8 +152,9 @@ export function AudioPreview({ transcription, audioTools }: AudioPreviewProps) {
                 onPointerLeave={clearWaveformHover}
                 onPointerDown={scrubWaveform}
               >
-                <canvas ref={canvasRef} />
-                <div className="audio-selection" style={{ left: `${trimStartPercent}%`, width: `${Math.max(0, trimEndPercent - trimStartPercent)}%` }} />
+                <canvas ref={canvasRef} aria-hidden="true" />
+                {!audioTools.peaks.length && <p className="audio-waveform-status" role="status">{audioTools.waveformStatus}</p>}
+                {rangeMarked && <div className="audio-selection" style={{ left: `${trimStartPercent}%`, width: `${Math.max(0, trimEndPercent - trimStartPercent)}%` }} />}
                 {hoverPercent !== null && <div className="hover-line" style={{ left: `${hoverPercent}%` }} />}
                 <button
                   className="trim-handle trim-handle-start"
@@ -147,16 +175,18 @@ export function AudioPreview({ transcription, audioTools }: AudioPreviewProps) {
                 <div className="audio-playhead" style={{ left: `${playheadPercent}%` }} />
                 <SubtitleCaption tools={transcription} />
               </div>
-              <PreviewControls
+              <AudioTransport
                 ready={duration > 0} playing={audioTools.isPlaying} muted={audioTools.isMuted}
-                currentTime={audioTools.currentTime} duration={duration} formatTime={formatTime}
-                onTogglePlayback={audioTools.togglePlayback} onToggleMute={audioTools.toggleMute}
-                previewSettings={<AudioPreviewSettings audioTools={audioTools} speed={speed} onSpeedChange={setSpeed} />} />
+                currentTime={playbackTime} duration={playbackDuration}
+                onToggle={audioTools.togglePlayback} onMute={audioTools.toggleMute}
+                onStart={() => audioTools.seekTo(seekStart)} onEnd={() => audioTools.seekTo(seekEnd)}
+                selection={audioTools.playSelectionOnly} onToggleSelection={rangeMarked ? () => audioTools.setPlaySelectionOnly(!audioTools.playSelectionOnly) : undefined}
+                onFullScreen={document.fullscreenEnabled ? toggleFullScreen : undefined}
+                floating={audioTools.action === "convert"}
+                settings={<AudioPreviewSettings audioTools={audioTools} />} />
             </div>
-            <div className="selection-summary">
-              <span>Selection: {formatTime(audioTools.trimStart)} - {formatTime(audioTools.trimEnd || duration)} ({formatTime(selectedDuration)})</span>
-              <span>{audioTools.showSeparateChannels ? "Separate channels" : "Combined waveform"}</span>
-            </div>
+            <SubtitleTimeline tools={transcription} visibleStart={visibleStart} visibleEnd={visibleEnd} />
+            {audioTools.action !== "transcribe" && <AudioOutputBar startInput={startInput} audio={audioTools} />}
             <audio
               ref={audioTools.audioRef}
               src={audioTools.audioSrc}
@@ -180,45 +210,19 @@ export function AudioPreview({ transcription, audioTools }: AudioPreviewProps) {
   );
 }
 
-function AudioPlaybackSpeed({ value, onChange }: { value: number; onChange: (value: number) => void }) {
-  return (
-    <FormRow label="Playback speed">
-      <SelectControl value={String(value)} onChange={(next) => onChange(Number(next))}
-        options={[0.5, 0.75, 1, 1.25, 1.5, 2].map((rate) => ({ value: String(rate), label: `${rate}×` }))} />
-    </FormRow>
-  );
-}
-
-function AudioPreviewSettings({ audioTools, speed, onSpeedChange }: Pick<AudioPreviewProps, "audioTools"> & {
-  speed: number;
-  onSpeedChange: (speed: number) => void;
-}) {
+function AudioPreviewSettings({ audioTools }: Pick<AudioPreviewProps, "audioTools">) {
   const duration = audioTools.metadata?.duration ?? 0;
   const { isPreviewFitted, canFitSelection } = getPreviewRangeState(
     duration, audioTools.visibleStart, audioTools.visibleEnd, audioTools.trimStart, audioTools.trimEnd,
   );
   return (
     <>
-      <AudioPlaybackSpeed value={speed} onChange={onSpeedChange} />
+      {audioTools.action !== "convert" && <AudioPlaybackPreferences audio={audioTools} />}
       <PreviewRangeActions
         medium="Audio" isFitted={isPreviewFitted} canFit={canFitSelection}
         isLoading={audioTools.isLoading} ready={Boolean(audioTools.metadata)}
         onFit={() => audioTools.setPreviewRange(audioTools.trimStart, audioTools.trimEnd)}
         onShowFull={() => audioTools.setPreviewRange(0, duration)} />
-      <SwitchRow
-        checked={audioTools.playSelectionOnly}
-        onCheckedChange={audioTools.setPlaySelectionOnly}
-        help="Start playback within the selection and stop at the trim end."
-      >
-        Play selection only
-      </SwitchRow>
-      <SwitchRow
-        checked={audioTools.loopPlayback}
-        onCheckedChange={audioTools.setLoopPlayback}
-        help="When enabled, playback restarts automatically when the preview reaches the end of the selected range or full file."
-      >
-        Play on loop
-      </SwitchRow>
       <SwitchRow
         checked={audioTools.showSeparateChannels}
         onCheckedChange={audioTools.setShowSeparateChannels}

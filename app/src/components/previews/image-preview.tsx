@@ -1,14 +1,13 @@
 import { useEffect, useRef, useState, type CSSProperties, type Dispatch, type PointerEvent, type RefObject, type SetStateAction, type WheelEvent } from "react";
-import { SecondaryButton } from "@/components/app-controls";
+import { RangeControl } from "@/components/app-controls";
+import { Button } from "@/components/ui/button";
 import { ImageComparePreview } from "@/components/previews/image-compare-preview";
 import { PaletteSection } from "@/components/palette-section";
 import type { PaletteResult } from "@/lib/app-options";
 import type { DitherViewport } from "@/lib/dither";
 import type { AnimatedImageFrame } from "@/hooks/use-image-render-effects";
-import type { CompressorSizeSummary } from "@/hooks/use-image-tools";
 import { localAssetSrc } from "@/lib/media-utils";
 import type { ColorFormat } from "@/lib/palette";
-import { ZoomIn, ZoomOut } from "lucide-react";
 
 type ImagePreviewProps = {
   imageAction: string;
@@ -20,7 +19,7 @@ type ImagePreviewProps = {
   ditherComparePreview: boolean;
   compressorComparePreview: boolean;
   compressorOutputPath: string;
-  compressorSizeSummary: CompressorSizeSummary | null;
+  onToggleDitherCompare: () => void;
   ditherViewport: DitherViewport;
   onSetDitherViewport: Dispatch<SetStateAction<DitherViewport>>;
   vosrOutputPath: string;
@@ -28,7 +27,8 @@ type ImagePreviewProps = {
   vosrDetailPath: string;
   vosrStrength: number;
   skinStrength: number;
-  flux2OutputPath: string;
+  skinPhotoResult: string;
+  savedSkinPath: string;
   paletteResult: PaletteResult | null;
   paletteColorFormat: ColorFormat;
   ditherCanvasRef: RefObject<HTMLCanvasElement | null>;
@@ -47,7 +47,7 @@ export function ImagePreview({
   ditherComparePreview,
   compressorComparePreview,
   compressorOutputPath,
-  compressorSizeSummary,
+  onToggleDitherCompare,
   ditherViewport,
   onSetDitherViewport,
   vosrOutputPath,
@@ -55,7 +55,8 @@ export function ImagePreview({
   vosrDetailPath,
   vosrStrength,
   skinStrength,
-  flux2OutputPath,
+  skinPhotoResult,
+  savedSkinPath,
   paletteResult,
   paletteColorFormat,
   ditherCanvasRef,
@@ -65,14 +66,15 @@ export function ImagePreview({
 }: ImagePreviewProps) {
   const detailSrc = localAssetSrc(vosrDetailPath);
   const restoreSrc = localAssetSrc(vosrOutputPath);
-  const restoreBeforeSrc = detailSrc ? restoreSrc : vosrBlendSource;
-  const flux2Src = localAssetSrc(flux2OutputPath);
+  const skinBaseSrc = detailSrc ? restoreSrc : imageSrc;
+  const skinResultSrc = detailSrc || localAssetSrc(skinPhotoResult);
   const compressorSrc = localAssetSrc(compressorOutputPath);
   const [ditherDataUrl, setDitherDataUrl] = useState("");
   const [ditherOriginalDataUrl, setDitherOriginalDataUrl] = useState("");
   const [gifFrameIndex, setGifFrameIndex] = useState(0);
   const [ditherDisplaySize, setDitherDisplaySize] = useState<{ width: number; height: number } | null>(null);
   const [isDitherPanning, setIsDitherPanning] = useState(false);
+  const [vosrSingleImage, setVosrSingleImage] = useState("");
   const ditherPanStartRef = useRef({ pointerX: 0, pointerY: 0, panX: 0, panY: 0 });
   const ditherShellRef = useRef<HTMLDivElement | null>(null);
   const isOriginalSizeDither = imageAction === "dither" && ditherFitMode === "original";
@@ -80,6 +82,9 @@ export function ImagePreview({
   const currentDitherGifFrame = ditherGifFrames[gifFrameIndex % Math.max(1, ditherGifFrames.length)];
   const currentSourceGifFrame = gifFrames[gifFrameIndex % Math.max(1, gifFrames.length)];
   const compressorInputSrc = gifFrames[0]?.dataUrl || imageSrc;
+  const canCompareDither = isDitherReady && (isAnimatedDither
+    ? Boolean(currentSourceGifFrame && currentDitherGifFrame)
+    : Boolean(ditherOriginalDataUrl && ditherDataUrl));
 
   useEffect(() => {
     if (isAnimatedDither || imageAction !== "dither" || !isDitherReady || !ditherCanvasRef.current) {
@@ -252,20 +257,23 @@ export function ImagePreview({
   }
 
   return (
-    <section className="preview">
+    <section className="preview image-preview">
       {imageAction === "dither" && (
         <>
           <div
             ref={ditherShellRef}
             className={`dither-preview-shell ${isOriginalSizeDither ? "is-original-size" : ""} ${ditherComparePreview && isDitherReady ? "is-compare" : ""} ${isDitherPanning ? "is-panning" : ""}`}
           >
-            {!isDitherReady && <div className="empty-state"><strong>Ready for an image</strong><p>Choose an image to render ordered dithering.</p></div>}
+            {!isDitherReady && (imageSrc
+              ? <img className="ai-preview-image" src={imageSrc} alt="Original image preview" />
+              : <p className="image-preview-note">Choose an image to start.</p>)}
             {ditherComparePreview && isAnimatedDither && currentSourceGifFrame && currentDitherGifFrame && (
               <ImageComparePreview
                 beforeSrc={currentSourceGifFrame.dataUrl}
                 afterSrc={currentDitherGifFrame.dataUrl}
                 beforeLabel="Original"
-                afterLabel="Dither"
+                afterLabel="Dither result"
+                onExitCompare={onToggleDitherCompare}
                 className="dither-inline-compare" />
             )}
             {ditherComparePreview && !isAnimatedDither && isDitherReady && ditherOriginalDataUrl && ditherDataUrl && (
@@ -273,7 +281,8 @@ export function ImagePreview({
                 beforeSrc={ditherOriginalDataUrl}
                 afterSrc={ditherDataUrl}
                 beforeLabel="Original"
-                afterLabel="Dither"
+                afterLabel="Dither result"
+                onExitCompare={onToggleDitherCompare}
                 className="dither-inline-compare" />
             )}
             {!ditherComparePreview && isAnimatedDither && currentDitherGifFrame && (
@@ -289,16 +298,18 @@ export function ImagePreview({
               onPointerUp={stopDitherPan}
               onPointerCancel={stopDitherPan} />
             {isOriginalSizeDither && !ditherComparePreview && isDitherReady && (
-              <div className="dither-floating-controls">
-                <SecondaryButton type="button" title="Zoom out" onClick={() => updateDitherZoom(ditherViewport.zoom - 0.25)}>
-                  <ZoomOut className="app-icon" />
-                </SecondaryButton>
-                <SecondaryButton type="button" title="Reset zoom" onClick={resetDitherViewport}>
-                  {Math.round(ditherViewport.zoom * 100)}%
-                </SecondaryButton>
-                <SecondaryButton type="button" title="Zoom in" onClick={() => updateDitherZoom(ditherViewport.zoom + 0.25)}>
-                  <ZoomIn className="app-icon" />
-                </SecondaryButton>
+              <div className="image-preview-controls image-comparison-controls" role="group" aria-label="Preview controls">
+                <RangeControl label="Image zoom" min={25} max={1000} step={1} value={Math.round(ditherViewport.zoom * 100)}
+                  displayValue={`${Math.round(ditherViewport.zoom * 100)}%`} onChange={value => {
+                    if (Number(value) === 100) resetDitherViewport();
+                    else updateDitherZoom(Number(value) / 100);
+                  }} />
+                <Button type="button" variant="ghost" disabled={!canCompareDither} onClick={onToggleDitherCompare}>Compare original</Button>
+              </div>
+            )}
+            {!isOriginalSizeDither && !ditherComparePreview && isDitherReady && (
+              <div className="image-preview-controls" role="group" aria-label="Preview controls">
+                <Button type="button" variant="ghost" disabled={!canCompareDither} onClick={onToggleDitherCompare}>Compare original</Button>
               </div>
             )}
           </div>
@@ -310,28 +321,29 @@ export function ImagePreview({
         <>
           <canvas ref={paletteCanvasRef} className="source-canvas" />
           <canvas ref={paletteSourceCanvasRef} className="source-canvas" />
-          <div className="palette-results-shell">
-            {!paletteResult ? (
-              <div className="empty-state"><strong>Ready for an image</strong><p>Choose an image to extract brand-ready colors.</p></div>
-            ) : (
+          <div className="dither-preview-shell image-stage-fit">
+            {imageSrc ? <img className="ai-preview-image" src={imageSrc} alt="Source image preview" />
+              : <p className="image-preview-note">Choose an image to extract colors.</p>}
+          </div>
+          {paletteResult && (
+            <section className="palette-results-shell" aria-label="Extracted palette">
               <div className="palette-results">
                 <PaletteSection title="Primary" colors={paletteResult.primary} format={paletteColorFormat} />
                 <PaletteSection title="Secondary" colors={paletteResult.secondary} format={paletteColorFormat} />
                 <PaletteSection title="Tertiary" colors={paletteResult.tertiary} format={paletteColorFormat} />
                 <div className="palette-section">
-                  <h3>Gradients</h3>
                   <div className="gradient-list">
                     {paletteResult.gradients.map((gradient) => (
-                      <div className="gradient-card" key={gradient.name}>
-                        <span style={{ background: `linear-gradient(135deg, ${gradient.colors[0].hex}, ${gradient.colors[1].hex})` }} />
-                        <code>{gradient.name}</code>
-                      </div>
+                      <figure className="gradient-card" key={gradient.name}>
+                        <figcaption className="gradient-name">{gradient.name}</figcaption>
+                        <span aria-hidden="true" style={{ background: `linear-gradient(135deg, ${gradient.colors[0].hex}, ${gradient.colors[1].hex})` }} />
+                      </figure>
                     ))}
                   </div>
                 </div>
               </div>
-            )}
-          </div>
+            </section>
+          )}
         </>
       )}
 
@@ -349,32 +361,52 @@ export function ImagePreview({
           ) : (
             <img className="ai-preview-image" src={compressorSrc || compressorInputSrc} alt={compressorSrc ? "Compressed image preview" : "Source image preview"} />
           )}
-          {compressorSizeSummary && (
-            <div className="compressor-size-badges" aria-label="Compression disk size">
-              <span>Before <code>{compressorSizeSummary.before}</code></span>
-              <span>After <code>{compressorSizeSummary.after}</code></span>
-              <span>{compressorSizeSummary.saved}</span>
-            </div>
-          )}
         </div>
       )}
 
-      {imageAction === "vosr" && (
+      {(imageAction === "skin-enhance" || detailSrc) && skinBaseSrc && (
+        <div className="dither-preview-shell image-stage-fit">
+          {savedSkinPath ? (
+            <img className="ai-preview-image" src={localAssetSrc(savedSkinPath)} alt="Saved enhanced image" />
+          ) : skinResultSrc ? (
+            <div className="supir-preview-wrap">
+              <ImageComparePreview
+                key={skinResultSrc}
+                beforeSrc={skinBaseSrc}
+                afterSrc={skinResultSrc}
+                beforeLabel={detailSrc ? "VOSR result" : "Original"}
+                afterLabel="Enhanced skin"
+                afterOpacity={skinStrength / 100}
+                crossfade
+                stageLabels />
+            </div>
+          ) : <img className="ai-preview-image" src={imageSrc} alt="Original photo" />}
+        </div>
+      )}
+
+      {imageAction === "vosr" && !detailSrc && (
         <>
-          <div className="dither-preview-shell">
-            {restoreBeforeSrc && restoreSrc ? (
+          <div className="dither-preview-shell image-stage-fit">
+            {vosrBlendSource && restoreSrc && vosrSingleImage !== restoreSrc ? (
               <div className="supir-preview-wrap">
                 <ImageComparePreview
-                  beforeSrc={restoreBeforeSrc}
-                  afterSrc={detailSrc || restoreSrc}
-                  beforeLabel={detailSrc ? "VOSR 2.0" : "Original"}
-                  afterLabel={detailSrc ? `${skinStrength}% skin detail` : `${vosrStrength}% VOSR`}
-                  afterOpacity={(detailSrc ? skinStrength : vosrStrength) / 100}
-                  crossfade={Boolean(detailSrc)}
+                  beforeSrc={vosrBlendSource}
+                  afterSrc={restoreSrc}
+                  beforeLabel="Original"
+                  afterLabel={`${vosrStrength}% VOSR`}
+                  afterOpacity={vosrStrength / 100}
+                  onExitCompare={() => setVosrSingleImage(restoreSrc)}
                   className="supir-inline-compare" />
               </div>
             ) : restoreSrc || imageSrc ? (
-              <img className="ai-preview-image" src={restoreSrc || imageSrc} alt={restoreSrc ? "VOSR result" : ""} />
+              <>
+                <img className="ai-preview-image" src={restoreSrc || imageSrc} alt={restoreSrc ? "VOSR result" : "Source image preview"} />
+                {vosrBlendSource && restoreSrc && (
+                  <div className="image-preview-controls" role="group" aria-label="Preview controls">
+                    <Button type="button" variant="ghost" onClick={() => setVosrSingleImage("")}>Compare</Button>
+                  </div>
+                )}
+              </>
             ) : (
               <div className="empty-state"><strong>Ready for an image</strong><p>Choose an image to restore with VOSR 2.0.</p></div>
             )}
@@ -382,15 +414,6 @@ export function ImagePreview({
         </>
       )}
 
-      {imageAction === "flux2" && (
-        <div className="dither-preview-shell">
-          {flux2Src ? (
-            <img className="ai-preview-image" src={flux2Src} alt="Flux.2 generated image" />
-          ) : (
-            <div className="empty-state"><strong>Ready for a prompt</strong><p>Describe an image below and generate it locally.</p></div>
-          )}
-        </div>
-      )}
     </section>
   );
 }

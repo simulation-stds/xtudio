@@ -3,7 +3,7 @@ use serde::Deserialize;
 use serde_json::json;
 use std::{
     fs,
-    io::{BufRead, BufReader, Write},
+    io::{BufRead, BufReader},
     path::{Path, PathBuf},
     process::{Command, Stdio},
     sync::{
@@ -38,6 +38,7 @@ pub(crate) struct Sidecar {
 }
 struct Stage {
     id: String,
+    job: Option<crate::jobs::Job>,
     temp: tempfile::TempDir,
     options: ExportOptions,
     frames: usize,
@@ -95,10 +96,23 @@ fn validate(options: &ExportOptions) -> Result<(), String> {
 #[tauri::command]
 pub(crate) fn begin_caption_export(
     app: tauri::AppHandle,
-    options: ExportOptions,
+    mut options: ExportOptions,
+    tool: Option<String>,
+    job_id: Option<String>,
 ) -> Result<String, String> {
+    if let Some(tool) = tool {
+        let folder = match tool.as_str() {
+            "captions" => "captions",
+            "effects" => "effects",
+            _ => return Err("Unknown video export tool.".into()),
+        };
+        options.path = crate::output_dir_for(crate::OutputKind::Video, folder)?
+            .join(crate::safe_output_filename(&options.path, "video.mp4"))
+            .to_string_lossy().into_owned();
+    }
     validate(&options)?;
     let palette_cache = crate::video_effects::palette_cache(&app)?;
+    let job = crate::jobs::Job::register(job_id)?;
     if ACTIVE
         .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
         .is_err()
@@ -115,14 +129,14 @@ pub(crate) fn begin_caption_export(
             .prefix(".caption-export-")
             .tempdir_in(parent)
             .map_err(|e| e.to_string())?;
-        let id = temp
-            .path()
-            .file_name()
-            .unwrap()
-            .to_string_lossy()
-            .into_owned();
+        let id = match &job {
+            Some(job) => job.id().to_owned(),
+            None => temp.path().file_name().ok_or("Missing caption export directory.")?
+                .to_string_lossy().into_owned(),
+        };
         *STAGE.lock().map_err(|e| e.to_string())? = Some(Stage {
             id: id.clone(),
+            job,
             temp,
             options,
             frames: 0,
@@ -153,9 +167,6 @@ pub(crate) async fn append_caption_frame(
     duration: f64,
 ) -> Result<(), String> {
     tauri::async_runtime::spawn_blocking(move || {
-        if CANCEL.load(Ordering::SeqCst) {
-            return Err("Caption export cancelled.".into());
-        }
         if !duration.is_finite() || duration <= 0.0 || png.len() > 48_000_000 {
             return Err("Invalid caption frame.".into());
         }
@@ -164,6 +175,11 @@ pub(crate) async fn append_caption_frame(
             .as_mut()
             .filter(|s| s.id == id)
             .ok_or("Caption export session expired")?;
+        if stage.job.as_ref().map_or_else(
+            || CANCEL.load(Ordering::SeqCst), crate::jobs::Job::is_cancelled
+        ) {
+            return Err("Caption export cancelled.".into());
+        }
         if stage.frames >= 100_000 || stage.duration + duration > stage.options.duration + 0.01 {
             return Err("Caption timeline exceeds the export range.".into());
         }
@@ -184,19 +200,19 @@ pub(crate) async fn append_caption_frame(
 }
 #[tauri::command]
 pub(crate) fn cancel_caption_export(id: Option<String>) -> Result<(), String> {
-    CANCEL.store(true, Ordering::SeqCst);
     let mut stage = STAGE.lock().map_err(|e| e.to_string())?;
-    if stage
-        .as_ref()
-        .is_some_and(|s| id.as_ref().is_none_or(|id| id == &s.id))
-    {
+    if stage.as_ref().is_some_and(|stage| id.as_ref().is_none_or(|id| &stage.id == id)) {
         *stage = None;
         ACTIVE.store(false, Ordering::SeqCst);
+    } else if let Some(id) = id {
+        let _ = crate::jobs::cancel_job(id)?;
+    } else {
+        CANCEL.store(true, Ordering::SeqCst);
     }
     Ok(())
 }
-fn encode(stage: &Stage, report: impl Fn(f64) + Send + 'static) -> Result<(), String> {
-    if CANCEL.load(Ordering::SeqCst) {
+fn encode(stage: &Stage, report: impl Fn(f64) + Send + 'static) -> Result<PathBuf, String> {
+    if crate::jobs::cancelled(&CANCEL) {
         return Err("Caption export cancelled.".into());
     }
     if stage.frames == 0 || (stage.duration - stage.options.duration).abs() > 0.01 {
@@ -235,14 +251,14 @@ fn encode(stage: &Stage, report: impl Fn(f64) + Send + 'static) -> Result<(), St
             stage.options.height,
             Path::new(&stage.options.source),
             &stage.palette_cache,
-            &|| CANCEL.load(Ordering::SeqCst),
+            &|| crate::jobs::cancelled(&CANCEL),
         )?;
         command.args(["-i", "palette.bmp"]);
         if effects.dither == "blue_noise" {
             command.args(["-i", "blue-noise.bmp"]);
         }
     }
-    if CANCEL.load(Ordering::SeqCst) {
+    if crate::jobs::cancelled(&CANCEL) {
         return Err("Video export cancelled".into());
     }
     let graph = if effects.enabled && effects.affect_subtitles {
@@ -284,6 +300,7 @@ fn encode(stage: &Stage, report: impl Fn(f64) + Send + 'static) -> Result<(), St
         use std::os::windows::process::CommandExt;
         command.creation_flags(0x08000000);
     }
+    crate::jobs::isolate_process(&mut command);
     let mut child = command
         .spawn()
         .map_err(|e| format!("Could not start video export: {e}"))?;
@@ -317,9 +334,8 @@ fn encode(stage: &Stage, report: impl Fn(f64) + Send + 'static) -> Result<(), St
         tail
     });
     let status = loop {
-        if CANCEL.load(Ordering::SeqCst) {
-            let _ = child.kill();
-            let _ = child.wait();
+        if crate::jobs::cancelled(&CANCEL) {
+            crate::jobs::stop_process(&mut child);
             break Err("Caption export cancelled.".into());
         }
         match child.try_wait() {
@@ -338,52 +354,46 @@ fn encode(stage: &Stage, report: impl Fn(f64) + Send + 'static) -> Result<(), St
     if !status.success() {
         return Err(format!("Video export failed: {error}"));
     }
-    if CANCEL.load(Ordering::SeqCst) {
+    if crate::jobs::cancelled(&CANCEL) {
         return Err("Caption export cancelled.".into());
     }
     // Publish only a complete encode. The source remains untouched on failure/cancel.
     let output = stage.temp.path().join("output.mp4");
-    let sidecar = if let Some(sidecar) = &stage.options.sidecar {
-        let path = PathBuf::from(&stage.options.path).with_extension(&sidecar.extension);
-        let mut file = tempfile::NamedTempFile::new_in(path.parent().unwrap_or(Path::new(".")))
-            .map_err(|e| e.to_string())?;
-        file.write_all(sidecar.text.as_bytes())
-            .map_err(|e| e.to_string())?;
-        Some((file, path))
-    } else {
-        None
-    };
-    fs::rename(output, &stage.options.path).map_err(|e| e.to_string())?;
-    if let Some((file, path)) = sidecar {
-        file.persist(path)
-            .map_err(|e| format!("Video saved, but the subtitle file could not be saved: {e}"))?;
+    let destination = Path::new(&stage.options.path);
+    match &stage.options.sidecar {
+        Some(sidecar) => crate::exports::publish_pair(
+            &output, destination, &sidecar.extension, sidecar.text.as_bytes(),
+        ),
+        None => crate::exports::copy(&output, destination.to_path_buf()),
     }
-    Ok(())
 }
+
 #[tauri::command]
-pub(crate) async fn finish_caption_export(app: tauri::AppHandle, id: String) -> Result<(), String> {
-    let stage = {
+pub(crate) async fn finish_caption_export(app: tauri::AppHandle, id: String) -> Result<String, String> {
+    let mut stage = {
         let mut lock = STAGE.lock().map_err(|e| e.to_string())?;
         if lock.as_ref().is_none_or(|s| s.id != id) {
             return Err("Caption export session expired".into());
         }
         lock.take().unwrap()
     };
-    tauri::async_runtime::spawn_blocking(move || {
+    let job = stage.job.take();
+    tauri::async_runtime::spawn_blocking(move || crate::jobs::scoped(job, || {
         let _guard = ActiveGuard;
+        let job_id = crate::jobs::current_id();
         if stage.options.effects.needs_palette() && stage.options.effects.palette == "custom" {
             let _ = app.emit(
                 "caption-export-progress",
-                json!({"progress":0.0,"message":"Analyzing source colors"}),
+                json!({"jobId":job_id,"progress":0.0,"message":"Analyzing source colors"}),
             );
         }
         encode(&stage, move |progress| {
             let _ = app.emit(
                 "caption-export-progress",
-                json!({"progress":progress,"message":"Encoding captioned video"}),
+                json!({"jobId":job_id,"progress":progress,"message":"Encoding captioned video"}),
             );
-        })
-    })
+        }).map(|path| path.to_string_lossy().into_owned())
+    }))
     .await
     .map_err(|e| e.to_string())?
 }
@@ -469,7 +479,7 @@ mod tests {
                 .success());
         }
         let output = directory.path().join("captioned.mp4");
-        let mut stage=Stage{palette_cache:directory.path().join("palette-cache"),id:"test".into(),temp,options:ExportOptions{source:source.to_string_lossy().into(),path:output.to_string_lossy().into(),width:320,height:180,duration:3.0,effects:Default::default(),start:0.0,sidecar:Some(Sidecar{extension:"srt".into(),text:"test subtitles".into()})},frames:3,duration:3.0,manifest:"ffconcat version 1.0\nfile 'frame-000000.png'\noption framerate 1000\nduration 1.0\nfile 'frame-000001.png'\noption framerate 1000\nduration 1.0\nfile 'frame-000002.png'\noption framerate 1000\nduration 1.0\n".into()};
+        let mut stage=Stage{job:None,palette_cache:directory.path().join("palette-cache"),id:"test".into(),temp,options:ExportOptions{source:source.to_string_lossy().into(),path:output.to_string_lossy().into(),width:320,height:180,duration:3.0,effects:Default::default(),start:0.0,sidecar:Some(Sidecar{extension:"srt".into(),text:"test subtitles".into()})},frames:3,duration:3.0,manifest:"ffconcat version 1.0\nfile 'frame-000000.png'\noption framerate 1000\nduration 1.0\nfile 'frame-000001.png'\noption framerate 1000\nduration 1.0\nfile 'frame-000002.png'\noption framerate 1000\nduration 1.0\n".into()};
         CANCEL.store(false, Ordering::SeqCst);
         encode(&stage, |_| {}).unwrap();
         assert!(output.is_file());
@@ -516,9 +526,12 @@ mod tests {
             palette: "mono".into(),
             ..Default::default()
         };
-        for affect in [false, true] {
+        let original = fs::read(&output).unwrap();
+        for (index, affect) in [false, true].into_iter().enumerate() {
             stage.options.effects.affect_subtitles = affect;
-            encode(&stage, |_| {}).unwrap();
+            let output = encode(&stage, |_| {}).unwrap();
+            assert_eq!(output.file_name().unwrap(), format!("captioned_{:03}.mp4", index + 1).as_str());
+            assert_eq!(fs::read_to_string(output.with_extension("srt")).unwrap(), "test subtitles");
             let result = Command::new(&ffmpeg)
                 .args(["-v", "error", "-ss", "0.5", "-i"])
                 .arg(&output)
@@ -551,11 +564,13 @@ mod tests {
         stage.options.effects.color_count = 23;
         stage.options.effects.custom_colors =
             vec!["#112233".into(), "#ff8800".into(), "#ffffff".into()];
-        encode(&stage, |_| {}).unwrap();
-        let prior = fs::read(&output).unwrap();
+        let latest = encode(&stage, |_| {}).unwrap();
+        let prior = fs::read(&latest).unwrap();
         CANCEL.store(true, Ordering::SeqCst);
         assert!(encode(&stage, |_| {}).unwrap_err().contains("cancelled"));
         CANCEL.store(false, Ordering::SeqCst);
-        assert_eq!(fs::read(&output).unwrap(), prior);
+        assert_eq!(fs::read(&output).unwrap(), original);
+        assert_eq!(fs::read(latest).unwrap(), prior);
+        assert!(!directory.path().join("captioned_004.mp4").exists());
     }
 }

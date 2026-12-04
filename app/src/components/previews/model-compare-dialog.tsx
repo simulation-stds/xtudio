@@ -1,7 +1,11 @@
-import { IconButton, SecondaryButton, SelectControl } from "@/components/app-controls";
+import { IconButton, SecondaryButton } from "@/components/app-controls";
+import { ModelPicker } from "@/components/generative-controls";
+import { CompareDivider } from "@/components/previews/compare-divider";
+import { SidebarAlert } from "@/components/sidebar-alert";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import type { useModelCompare } from "@/hooks/use-model-compare";
-import { Columns2, X, ZoomIn, ZoomOut } from "lucide-react";
+import { installModelCatalog } from "@/lib/app-options";
+import { X, ZoomIn, ZoomOut } from "lucide-react";
 
 type ModelPreview = {
   model: string;
@@ -16,11 +20,16 @@ type ModelCompareDialogProps = {
   imageSource: (item: ModelPreview) => string;
 };
 
+function modelLabel(preview: ModelPreview) {
+  return installModelCatalog.realesrgan.find(model => model.name === preview.model)?.label ?? `${preview.model} (${preview.scale}x)`;
+}
+
 export function ModelCompareDialog({
   modelCompare,
   formatTime,
   imageSource,
 }: ModelCompareDialogProps) {
+  const cancelled = /\bcancell?ed\b/i.test(modelCompare.compareError);
   return (
     <Dialog open={modelCompare.isCompareOpen} onOpenChange={(open) => modelCompare.setIsCompareOpen(open)}>
       <DialogContent className="compare-modal" showCloseButton={false}>
@@ -39,20 +48,30 @@ export function ModelCompareDialog({
             <SecondaryButton type="button" title="Zoom in" onClick={modelCompare.zoomInCompare}>
               <ZoomIn className="app-icon" />
             </SecondaryButton>
-            <SelectControl
+            <ModelPicker
               value={modelCompare.selectedCompareModel}
               onChange={modelCompare.setSelectedCompareModel}
               disabled={!modelCompare.modelPreviews.length}
-              options={modelCompare.modelPreviews.length ? modelCompare.modelPreviews.map((preview) => ({ value: preview.model, label: `${preview.model} (${preview.scale}x)` })) : [{ value: "", label: "No preview yet", disabled: true }]} />
+              options={modelCompare.modelPreviews.map(preview => ({ value: preview.model, label: modelLabel(preview) }))} />
+            {modelCompare.activity && <SecondaryButton type="button" disabled={modelCompare.activity.cancelling}
+              onClick={modelCompare.cancel}>{modelCompare.activity.cancelling ? "Cancelling…" : "Cancel comparison"}</SecondaryButton>}
             <IconButton type="button" title="Close compare" onClick={() => modelCompare.setIsCompareOpen(false)}>
               <X className="app-icon" />
             </IconButton>
           </div>
         </header>
 
-        <div
+        {modelCompare.compareError ? (
+          <div className="model-compare-recovery">
+            <SidebarAlert severity={cancelled ? "cancelled" : "failure"}
+              title={cancelled ? "Comparison cancelled" : "Couldn’t generate model previews"}
+              actions={<SecondaryButton type="button" onClick={() => void modelCompare.compareModels()}>Retry</SecondaryButton>}>
+              <p>{modelCompare.compareError}</p>
+            </SidebarAlert>
+          </div>
+        ) : <div
           ref={modelCompare.compareViewRef}
-          className={`compare-view ${modelCompare.compareDragMode === "pan" ? "is-panning" : ""}`}
+          className={`compare-view model-compare-view ${modelCompare.compareDragMode === "pan" ? "is-panning" : ""}`}
           onPointerDown={modelCompare.startCompareInteraction}
           onPointerMove={modelCompare.updateCompareInteraction}
           onPointerUp={modelCompare.stopCompareInteraction}
@@ -83,14 +102,12 @@ export function ModelCompareDialog({
           ) : (
             <span className="compare-right-empty">{modelCompare.isComparingModels ? "Testing models..." : "No model preview"}</span>
           )}
-          <div className="compare-divider" style={{ left: `${modelCompare.compareSplit}%` }}>
-            <Columns2 className="app-icon" />
-          </div>
+          {modelCompare.selectedComparePreview && <CompareDivider split={modelCompare.compareSplit} onChange={modelCompare.setCompareSplit} />}
           <span className="compare-label compare-label-left">Original</span>
           <span className="compare-label compare-label-right">
-            {modelCompare.selectedComparePreview ? `${modelCompare.selectedComparePreview.model} (${modelCompare.selectedComparePreview.scale}x)` : "Model"}
+            {modelCompare.selectedComparePreview ? modelLabel(modelCompare.selectedComparePreview) : "Model"}
           </span>
-        </div>
+        </div>}
       </DialogContent>
     </Dialog>
   );

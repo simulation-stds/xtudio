@@ -28,7 +28,7 @@ export function useModelCompareInteraction() {
     setCompareSplit(Math.max(0, Math.min(100, value)));
   }
 
-  function startCompareInteraction(event: PointerEvent<HTMLDivElement>) {
+  function startCompareInteraction(event: PointerEvent<HTMLDivElement>, splitOnly = false) {
     const target = event.target as HTMLElement;
     if (target.closest("button, select")) return;
 
@@ -37,7 +37,7 @@ export function useModelCompareInteraction() {
     const nearDivider = Math.abs(event.clientX - splitX) <= 28;
     event.currentTarget.setPointerCapture(event.pointerId);
 
-    if (!nearDivider) {
+    if (!nearDivider && !splitOnly) {
       setCompareDragMode("pan");
       setComparePanStart({
         x: event.clientX,

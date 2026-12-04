@@ -1,11 +1,15 @@
 import { MustHaveEnvironmentsSection, MustHaveGpuSection, MustHaveToolsSection } from "@/components/settings/must-have-sections";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import type { FaceFusionStatus, ToolStatus, ToolStorage } from "@/hooks/use-tool-state";
-import { Box, MonitorCog, RefreshCw } from "lucide-react";
+
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+
+export type RuntimeTab = "environments" | "gpu";
 
 type MustHaveSettingsProps = {
   tools: ToolStatus | null;
-  tab: "tools" | "environments" | "gpu";
+  tab: "tools" | "runtimes";
+  runtimeTab: RuntimeTab;
+  onRuntimeTab: (tab: RuntimeTab) => void;
   expandedTool: string;
   isUpdatingFfmpeg: boolean;
   isUpdatingImageMagick: boolean;
@@ -14,20 +18,12 @@ type MustHaveSettingsProps = {
   hasImageMagickUpdate: boolean;
   hasMiniforgeUpdate: boolean;
   faceFusionStatus: FaceFusionStatus | null;
-  cudaStatusClass: "installed" | "update" | "missing";
-  cudaStatusLabel: string;
-  hasUsableCuda: boolean;
-  hasCudaWarning: boolean;
   cudaFolderLabel: string;
-  cudnnStatusClass: "installed" | "update" | "missing";
-  cudnnStatusLabel: string;
-  hasCudnn: boolean;
   cudnnFolderLabel: string;
   gitDownloadUrl: string;
   cudaDownloadUrl: string;
   cudnnDownloadUrl: string;
   storageFor: (key: string) => ToolStorage | undefined;
-  onSelectTab: (tab: "tools" | "environments" | "gpu") => void;
   onSetExpandedTool: (value: string) => void;
   onUpdateFfmpeg: () => void;
   onUpdateImageMagick: () => void;
@@ -39,7 +35,7 @@ type MustHaveSettingsProps = {
 
 export function MustHaveSettings({
   tools,
-  tab,
+  tab, runtimeTab, onRuntimeTab,
   expandedTool,
   isUpdatingFfmpeg,
   isUpdatingImageMagick,
@@ -48,20 +44,12 @@ export function MustHaveSettings({
   hasImageMagickUpdate,
   hasMiniforgeUpdate,
   faceFusionStatus,
-  cudaStatusClass,
-  cudaStatusLabel,
-  hasUsableCuda,
-  hasCudaWarning,
   cudaFolderLabel,
-  cudnnStatusClass,
-  cudnnStatusLabel,
-  hasCudnn,
   cudnnFolderLabel,
   gitDownloadUrl,
   cudaDownloadUrl,
   cudnnDownloadUrl,
   storageFor,
-  onSelectTab,
   onSetExpandedTool,
   onUpdateFfmpeg,
   onUpdateImageMagick,
@@ -70,41 +58,32 @@ export function MustHaveSettings({
   onChooseRuntimeFolder,
   onOpenExternalDownload,
 }: MustHaveSettingsProps) {
+  if (tab === "tools") {
+    return (
+      <MustHaveToolsSection
+        tools={tools}
+        expandedTool={expandedTool}
+        isUpdatingFfmpeg={isUpdatingFfmpeg}
+        isUpdatingImageMagick={isUpdatingImageMagick}
+        hasFfmpegUpdate={hasFfmpegUpdate}
+        hasImageMagickUpdate={hasImageMagickUpdate}
+        storageFor={storageFor}
+        onSetExpandedTool={onSetExpandedTool}
+        onUpdateFfmpeg={onUpdateFfmpeg}
+        onUpdateImageMagick={onUpdateImageMagick}
+        onDeleteImageMagick={onDeleteImageMagick} />
+    );
+  }
   return (
-    <>
-      <h2>Must haves</h2>
-      <Tabs value={tab} onValueChange={(value) => onSelectTab(value as "tools" | "environments" | "gpu")} className="settings-inner-tabs-wrap">
-        <TabsList variant="line" className="settings-inner-tabs" aria-label="Must haves sections">
-          <TabsTrigger value="tools">
-            <Box className="app-icon" />
-            Tools
-          </TabsTrigger>
-          <TabsTrigger value="environments">
-            <RefreshCw className="app-icon" />
-            Environments
-          </TabsTrigger>
-          <TabsTrigger value="gpu">
-            <MonitorCog className="app-icon" />
-            GPU Processing
-          </TabsTrigger>
+    <section className="runtime-page">
+      <h2>Runtimes</h2>
+      <Tabs className="gap-3" value={runtimeTab} onValueChange={value => onRuntimeTab(value as RuntimeTab)}>
+        <TabsList variant="line" className="settings-catalog-tabs" aria-label="Runtime categories">
+          <TabsTrigger value="environments">Environments</TabsTrigger><TabsTrigger value="gpu">GPU libraries</TabsTrigger>
         </TabsList>
-
-        <TabsContent value="tools" className="settings-tab-content">
-          <MustHaveToolsSection
-            tools={tools}
-            expandedTool={expandedTool}
-            isUpdatingFfmpeg={isUpdatingFfmpeg}
-            isUpdatingImageMagick={isUpdatingImageMagick}
-            hasFfmpegUpdate={hasFfmpegUpdate}
-            hasImageMagickUpdate={hasImageMagickUpdate}
-            storageFor={storageFor}
-            onSetExpandedTool={onSetExpandedTool}
-            onUpdateFfmpeg={onUpdateFfmpeg}
-            onUpdateImageMagick={onUpdateImageMagick}
-            onDeleteImageMagick={onDeleteImageMagick} />
-        </TabsContent>
-
-        <TabsContent value="environments" className="settings-tab-content">
+        <TabsContent value="environments" className="runtime-environments">
+          <h3>Environment tools</h3>
+          <p>Xtudio uses these tools to install and locate package environments.</p>
           <MustHaveEnvironmentsSection
             tools={tools}
             expandedTool={expandedTool}
@@ -117,26 +96,16 @@ export function MustHaveSettings({
             onUpdateMiniforge={onUpdateMiniforge}
             onOpenExternalDownload={onOpenExternalDownload} />
         </TabsContent>
-
-        <TabsContent value="gpu" className="settings-tab-content">
+        <TabsContent value="gpu">
           <MustHaveGpuSection
-            expandedTool={expandedTool}
-            cudaStatusClass={cudaStatusClass}
-            cudaStatusLabel={cudaStatusLabel}
-            hasUsableCuda={hasUsableCuda}
-            hasCudaWarning={hasCudaWarning}
             cudaFolderLabel={cudaFolderLabel}
-            cudnnStatusClass={cudnnStatusClass}
-            cudnnStatusLabel={cudnnStatusLabel}
-            hasCudnn={hasCudnn}
             cudnnFolderLabel={cudnnFolderLabel}
             cudaDownloadUrl={cudaDownloadUrl}
             cudnnDownloadUrl={cudnnDownloadUrl}
-            onSetExpandedTool={onSetExpandedTool}
             onChooseRuntimeFolder={onChooseRuntimeFolder}
             onOpenExternalDownload={onOpenExternalDownload} />
         </TabsContent>
       </Tabs>
-    </>
+    </section>
   );
 }

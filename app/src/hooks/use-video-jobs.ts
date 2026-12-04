@@ -1,6 +1,8 @@
-import { useCallback } from "react";
+import { useCallback, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { actions } from "@/lib/app-options";
+import { jobKey, type JobTracker, type RunningJob } from "@/hooks/use-running-jobs";
+import { workspaceTool } from "@/lib/workspace-tools";
+import { fileName } from "@/lib/media-utils";
 import type { RealEsrganDevice } from "@/hooks/use-tool-state";
 import type { useVideoForm } from "@/hooks/use-video-form";
 import type { useVideoInteractionState } from "@/hooks/use-video-interaction-state";
@@ -12,6 +14,13 @@ type JobResult = {
   outputPath: string;
   log: string;
 };
+
+type VideoJobStatus = { action: string; inputPath: string } & (
+  | ({ kind: "running" } & RunningJob)
+  | { kind: "saved"; outputPath: string; sourceStart: number; sourceEnd: number }
+  | { kind: "failed"; error: string }
+  | { kind: "cancelled" }
+);
 
 type VideoJobMetadata = {
   duration: number;
@@ -27,12 +36,15 @@ type UseVideoJobsArgs = {
   videoForm: ReturnType<typeof useVideoForm>;
   videoInteraction: ReturnType<typeof useVideoInteractionState>;
   preferredModelDevice: string;
+  preferredCudaDevice: string;
   devices: RealEsrganDevice[];
   faceFusionSourcePath: string;
   wan22ReferencePath: string;
   onVideoOutput: (path: string) => Promise<void>;
   appendLog: (message: string) => void;
-  resetJobProgress: () => void;
+  jobs: JobTracker;
+  activeJobs: RunningJob[];
+  visible: boolean;
 };
 
 function lastLogLines(log: string) {
@@ -46,13 +58,26 @@ export function useVideoJobs({
   videoForm,
   videoInteraction,
   preferredModelDevice,
+  preferredCudaDevice,
   devices,
   faceFusionSourcePath,
   wan22ReferencePath,
   onVideoOutput,
   appendLog,
-  resetJobProgress,
+  jobs,
+  activeJobs,
+  visible,
 }: UseVideoJobsArgs) {
+  const [results, setResults] = useState<Record<string, VideoJobStatus>>({});
+  const [generations, setGenerations] = useState<Record<string, { path: string; action: string; prompt: string; references: string[] }>>({});
+  const latest = useRef({ action: videoForm.action, inputPath, visible });
+  latest.current = { action: videoForm.action, inputPath, visible };
+  const action = videoForm.action;
+  const generating = action === "wan21_generate" || action === "wan22_generate";
+  const source = action === "wan22_generate" ? wan22ReferencePath : generating ? "" : inputPath;
+  const currentKey = jobKey("video", action, source);
+  const running = activeJobs.find(job => job.category === "video" && job.action === action && job.source === source);
+
   const runJob = useCallback(async () => {
     const isWan21 = videoForm.action === "wan21_generate";
     const isWan22 = videoForm.action === "wan22_generate";
@@ -70,9 +95,20 @@ export function useVideoJobs({
       return;
     }
 
-    videoForm.setIsRunning(true);
-    resetJobProgress();
-    appendLog(`Running ${actions.find((item) => item.id === videoForm.action)?.label ?? videoForm.action}...`);
+    const label = isWan22 ? "WAN 2.2" : isWan21 ? "WAN 2.1" : workspaceTool("video", action)?.label ?? action;
+    const localCancel = action === "contact_sheet" ? new AbortController() : null;
+    let id: string | null = null;
+    id = jobs.begin({
+      category: "video", action, source, label, sourceLabel: fileName(source) || "Text prompt",
+    }, localCancel ? async () => {
+      localCancel.abort();
+      await invoke("cancel_job", { jobId: id });
+      return true;
+    } : undefined);
+    if (!id) return;
+    const jobSource = { action, inputPath };
+    const saveStatus = (status: VideoJobStatus) => setResults(previous => ({ ...previous, [currentKey]: status }));
+    appendLog(`${label} started: ${fileName(source) || "Text prompt"}`);
     const startedAt = performance.now();
     const etaInput = buildVideoEtaInput({
       metadata,
@@ -83,7 +119,10 @@ export function useVideoJobs({
     });
     try {
       const effectiveSocialFps = videoForm.socialFps === "auto" ? String(metadata?.fps || 24) : videoForm.socialFps;
-      const effectiveDevice = resolveModelDevice(videoForm.selectedDevice, preferredModelDevice);
+      const request = (command: string, args: Record<string, unknown>) => invoke<JobResult>(command, { ...args, jobId: id });
+      const effectiveDevice = isGenerativeVideo
+        ? resolveModelDevice(videoForm.selectedCudaDevice, preferredCudaDevice)
+        : resolveModelDevice(videoForm.selectedDevice, preferredModelDevice);
       const result =
         videoForm.action === "contact_sheet"
           ? await exportContactSheet({
@@ -93,9 +132,9 @@ export function useVideoJobs({
               count: Number(videoForm.contactSheetFrameCount),
               tileWidth: Number(videoForm.contactSheetResolution),
               outputName: videoForm.outputName,
-            })
+            }, localCancel?.signal, id)
           : videoForm.action === "wan21_generate"
-          ? await invoke<JobResult>("run_wan21_video_job", {
+          ? await request("run_wan21_video_job", {
               options: {
                 prompt: videoForm.wan21Prompt,
                 outputName: videoForm.outputName,
@@ -111,7 +150,7 @@ export function useVideoJobs({
               },
             })
           : videoForm.action === "wan22_generate"
-          ? await invoke<JobResult>("run_wan22_video_job", {
+          ? await request("run_wan22_video_job", {
               options: {
                 prompt: videoForm.wan22Prompt,
                 imagePath: wan22ReferencePath.trim() || null,
@@ -129,7 +168,7 @@ export function useVideoJobs({
               },
             })
           : videoForm.action === "realesrgan_upscale"
-          ? await invoke<JobResult>("run_upscale_job", {
+          ? await request("run_upscale_job", {
               options: {
                 inputPath: inputPath.trim(),
                 outputName: videoForm.outputName,
@@ -145,7 +184,7 @@ export function useVideoJobs({
               },
             })
           : videoForm.action === "social_export"
-            ? await invoke<JobResult>("run_social_export_job", {
+            ? await request("run_social_export_job", {
                 options: {
                   inputPath: inputPath.trim(),
                   outputName: videoForm.outputName,
@@ -163,7 +202,7 @@ export function useVideoJobs({
                 },
               })
             : videoForm.action === "rife_interpolate"
-              ? await invoke<JobResult>("run_rife_job", {
+              ? await request("run_rife_job", {
                   options: {
                     inputPath: inputPath.trim(),
                     outputName: videoForm.outputName,
@@ -182,7 +221,7 @@ export function useVideoJobs({
                   },
                 })
               : videoForm.action === "facefusion"
-                ? await invoke<JobResult>("run_facefusion_job", {
+                ? await request("run_facefusion_job", {
                     options: {
                       inputPath: inputPath.trim(),
                       sourcePath: faceFusionSourcePath.trim(),
@@ -193,7 +232,7 @@ export function useVideoJobs({
                       trimEnd: videoInteraction.trimEnd,
                     },
                   })
-                : await invoke<JobResult>("run_ffmpeg_job", {
+                : await request("run_ffmpeg_job", {
                       options: {
                         inputPath: inputPath.trim(),
                         outputName: videoForm.outputName,
@@ -209,13 +248,28 @@ export function useVideoJobs({
       }
       recordVideoEtaRuntime(etaInput, performance.now() - startedAt);
       appendLog(`Done: ${result.outputPath}`);
+      saveStatus({ ...jobSource, kind: "saved", outputPath: result.outputPath,
+        sourceStart: videoInteraction.trimStart, sourceEnd: videoInteraction.trimEnd });
       if (isGenerativeVideo) {
-        await onVideoOutput(result.outputPath);
+        const generation = { path: result.outputPath, action,
+          prompt: isWan22 ? videoForm.wan22Prompt : videoForm.wan21Prompt,
+          references: isWan22 && wan22ReferencePath ? [wan22ReferencePath] : [] };
+        setGenerations(previous => ({ ...previous, [action]: generation }));
+        if (latest.current.visible && latest.current.action === action && latest.current.inputPath === inputPath) {
+          await onVideoOutput(result.outputPath);
+        }
       }
     } catch (error) {
-      appendLog(`Job failed: ${String(error).trim()}`);
+      const message = String(error).trim();
+      if (localCancel?.signal.aborted || /\bcancell?ed\b/i.test(message)) {
+        saveStatus({ ...jobSource, kind: "cancelled" });
+        appendLog(`${label} cancelled: ${fileName(source) || "Text prompt"}`);
+      } else {
+        saveStatus({ ...jobSource, kind: "failed", error: message });
+        appendLog(`Job failed: ${message}`);
+      }
     } finally {
-      videoForm.setIsRunning(false);
+      jobs.finish(id);
     }
   }, [
     appendLog,
@@ -226,33 +280,22 @@ export function useVideoJobs({
     inputPath,
     metadata,
     preferredModelDevice,
+    preferredCudaDevice,
     devices,
     videoForm,
     videoInteraction,
-    resetJobProgress,
+    action,
+    currentKey,
+    jobs,
+    source,
   ]);
 
-  const cancelUpscale = useCallback(async () => {
-    await invoke("cancel_upscale_job");
-    appendLog("Cancel requested.");
-  }, [appendLog]);
-
-  const cancelFaceFusion = useCallback(async () => {
-    await invoke("cancel_facefusion_job");
-    appendLog("FaceFusion cancel requested.");
-  }, [appendLog]);
-
-  const cancelWan22 = useCallback(async () => {
-    await invoke("cancel_wan22_video_job");
-    appendLog("Wan2.2 cancel requested.");
-  }, [appendLog]);
-
-  const cancelWan21 = useCallback(async () => {
-    await invoke("cancel_wan21_video_job");
-    appendLog("Wan2.1 cancel requested.");
-  }, [appendLog]);
-
-  return { runJob, cancelUpscale, cancelFaceFusion, cancelWan22, cancelWan21 };
+  const savedOutput = Object.values(results).find(status => status.action === action &&
+    status.kind === "saved" && status.outputPath === inputPath);
+  const currentJob = running ? { ...running, inputPath: running.source, kind: "running" as const }
+    : results[currentKey] ?? savedOutput ?? null;
+  const cancel = () => running ? jobs.cancel(running.id) : Promise.resolve();
+  return { runJob, cancel, currentJob, generatedVideo: generations[action] ?? null, isRunning: Boolean(running) };
 }
 
 function buildVideoEtaInput({

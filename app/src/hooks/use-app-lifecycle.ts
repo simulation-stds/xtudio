@@ -4,6 +4,7 @@ import { listen } from "@tauri-apps/api/event";
 import { formatProgressEvent } from "@/lib/media-utils";
 
 type ProgressEvent = {
+  jobId?: string | null;
   stage: string;
   message: string;
   progress?: number | null;
@@ -12,11 +13,12 @@ type ProgressEvent = {
 
 type UseAppLifecycleArgs = {
   appendLog: (message: string) => void;
+  updateJob: (id: string, progress: number | null, step: string) => void;
   setJobProgress: Dispatch<SetStateAction<number>>;
   setJobStep: Dispatch<SetStateAction<string>>;
 };
 
-export function useAppLifecycle({ appendLog, setJobProgress, setJobStep }: UseAppLifecycleArgs) {
+export function useAppLifecycle({ appendLog, setJobProgress, setJobStep, updateJob }: UseAppLifecycleArgs) {
   useEffect(() => {
     if (!(window as Window & { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__) {
       return;
@@ -25,10 +27,13 @@ export function useAppLifecycle({ appendLog, setJobProgress, setJobStep }: UseAp
     let cancelled = false;
     listen<ProgressEvent>("upscale-progress", (event) => {
       const progress = progressFromEvent(event.payload);
-      if (progress !== null) {
-        setJobProgress(progress);
+      const step = stepFromEvent(event.payload);
+      if (event.payload.jobId) {
+        updateJob(event.payload.jobId, progress, step);
+      } else {
+        if (progress !== null) setJobProgress(progress);
+        setJobStep(step);
       }
-      setJobStep(stepFromEvent(event.payload));
       appendLog(formatProgressEvent(event.payload));
     }).then((unlisten) => {
       if (cancelled) {
@@ -42,7 +47,7 @@ export function useAppLifecycle({ appendLog, setJobProgress, setJobStep }: UseAp
       cancelled = true;
       cleanup?.();
     };
-  }, [appendLog, setJobProgress, setJobStep]);
+  }, [appendLog, setJobProgress, setJobStep, updateJob]);
 }
 
 function progressFromEvent(event: ProgressEvent) {

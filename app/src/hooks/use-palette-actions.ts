@@ -64,6 +64,7 @@ export function usePaletteActions({
     const canvas = paletteCanvasRef.current;
     if (!canvas || !paletteResult) return;
     invoke<JobResult>("save_data_url_to_downloads", {
+      tool: "extract-palette",
       outputName: imageOutputName(outputName, imageName, "palette_sheet", "png"),
       dataUrl: canvas.toDataURL("image/png"),
     })

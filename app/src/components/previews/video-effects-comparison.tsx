@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type RefObject, type PointerEvent } from 'react';
 import { invoke, isTauri } from '@tauri-apps/api/core';
-import { Columns2 } from 'lucide-react';
+import { CompareDivider } from '@/components/previews/compare-divider';
 import type { Transcription } from '@/hooks/use-transcription';
 import { drawCaption } from '@/lib/caption-renderer';
 import { resolvedSubtitleStyle } from '@/lib/subtitles';
@@ -47,7 +47,7 @@ export function VideoEffectsComparison({tools:t,videoRef}:{tools:Transcription;v
  if(!valid)return <div className="video-effect-preview-status" role={error?'alert':'status'}>{error?`Effect preview failed: ${error}`:loading?(fx.settings.palette==='custom'?'Analyzing source colors / rendering effects…':'Rendering effects…'):'Preparing paused-frame preview…'}</div>;
  return <div ref={view} className="video-rendered-compare" aria-label="Rendered video effects preview" onPointerDown={event=>{if(!fx.showComparison)return;event.currentTarget.setPointerCapture(event.pointerId);move(event);}} onPointerMove={event=>{if(event.currentTarget.hasPointerCapture(event.pointerId))move(event);}} onPointerUp={event=>{if(event.currentTarget.hasPointerCapture(event.pointerId))event.currentTarget.releasePointerCapture(event.pointerId);}} onPointerCancel={event=>{if(event.currentTarget.hasPointerCapture(event.pointerId))event.currentTarget.releasePointerCapture(event.pointerId);}}>
   <img src={`data:image/png;base64,${fx.showComparison?frame.original:frame.effected}`} alt={fx.showComparison?'Original frame':'Effected frame'} draggable={false}/>
-  {fx.showComparison&&<><div className="compare-overlay" style={{clipPath:`inset(0 0 0 ${split}%)`}}><img src={`data:image/png;base64,${frame.effected}`} alt="Effected frame" draggable={false}/></div><div className="compare-divider" style={{left:`${split}%`}} role="slider" aria-label="Comparison divider" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(split)} tabIndex={0} onKeyDown={event=>{if(event.key==='ArrowLeft'||event.key==='ArrowRight'){event.preventDefault();setSplit(value=>Math.max(0,Math.min(100,value+(event.key==='ArrowLeft'?-1:1))));}}}><Columns2 className="app-icon"/></div><span className="compare-label compare-label-left">Original</span><span className="compare-label compare-label-right">Effects</span></>}
-  <span className="video-effect-frame-time">Paused frame · {formatTime(frame.time)}</span>
+  {fx.showComparison&&<><div className="compare-overlay" style={{clipPath:`inset(0 0 0 ${split}%)`}}><img src={`data:image/png;base64,${frame.effected}`} alt="Effected frame" draggable={false}/></div><CompareDivider split={split} onChange={setSplit} /><span className="compare-label compare-label-left">Original</span><span className="compare-label compare-label-right">Effects</span></>}
+  <span className="video-effect-frame-time">Paused frame · {formatTime(frame.time)} · Playback shows original</span>
  </div>;
 }

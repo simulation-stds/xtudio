@@ -1,3 +1,4 @@
+import { installModelCatalog } from "@/lib/app-options";
 import { FormRow, SecondaryButton, SelectControl } from "@/components/app-controls";
 import type { RealEsrganDevice, RealEsrganModel, SelectOption } from "@/components/sidebars/video-actions/types";
 import { modelDeviceOptions } from "@/lib/model-devices";
@@ -57,9 +58,14 @@ export function RealEsrganSettings({
   onCompareModels,
   onViewLastComparison,
 }: RealEsrganSettingsProps) {
+  const modelOptions = [
+    ...models.map(model => ({ value: model.name, label: installModelCatalog.realesrgan.find(entry => entry.name === model.name)?.label ?? model.name })),
+    ...installModelCatalog.realesrgan.filter(entry => !models.some(model => model.name === entry.name))
+      .map(model => ({ value: model.name, label: `${model.label} · Not installed` })),
+  ];
+
   return (
     <div className="settings-grid">
-      {!models.length && <p role="status">Install the runtime and a model in Settings → Video → Real-ESRGAN to enable upscaling.</p>}
       <SecondaryButton type="button" disabled={!canCompareModels} onClick={onCompareModels}>
         {isComparingModels ? "Show Running Compare" : "Generate Comparison"}
       </SecondaryButton>
@@ -67,7 +73,7 @@ export function RealEsrganSettings({
         View Last Comparison
       </SecondaryButton>
       <FormRow label="Model">
-        <SelectControl value={selectedModel} onChange={onSetSelectedModel} options={models.length ? models.map((item) => ({ value: item.name, label: `${item.name} (${item.scale}x)` })) : [{ value: "", label: "No models found", disabled: true }]} />
+        <SelectControl value={selectedModel} onChange={onSetSelectedModel} options={modelOptions} />
       </FormRow>
       <FormRow label="Device">
         <SelectControl value={selectedDevice} onChange={onSetSelectedDevice} options={modelDeviceOptions(devices, preferredModelDevice)} />

@@ -51,15 +51,13 @@ export function drawWaveform(
   visibleEnd: number,
   duration: number,
   color?: string,
+  theme?: { background: string; selectedColor: string; selectionStart: number; selectionEnd: number },
 ) {
   context.clearRect(0, 0, width, height);
-  context.fillStyle = "#101312";
+  context.fillStyle = theme?.background ?? "#101312";
   context.fillRect(0, 0, width, height);
 
   if (!peaks.length) {
-    context.fillStyle = "#5d6a62";
-    context.font = "14px sans-serif";
-    context.fillText("Waveform unavailable", 16, height / 2);
     return;
   }
 
@@ -71,11 +69,12 @@ export function drawWaveform(
     const top = channelIndex * (laneHeight + gap);
     const middle = top + laneHeight / 2;
     const barWidth = width / channel.length;
-    context.fillStyle = color ?? (channelIndex % 2 === 0 ? "#a7f06b" : "#7fd7c5");
+    const channelColor = color ?? (channelIndex % 2 === 0 ? "#a7f06b" : "#7fd7c5");
     for (let index = 0; index < channel.length; index += 1) {
       const peak = channel[index];
       const barHeight = Math.max(1, peak * laneHeight * 0.82);
       const x = index * barWidth;
+      context.fillStyle = theme && x >= theme.selectionStart && x <= theme.selectionEnd ? theme.selectedColor : channelColor;
       context.fillRect(x, middle - barHeight / 2, Math.max(1, barWidth * 0.72), barHeight);
     }
     if (separateChannels && channels.length > 1) {

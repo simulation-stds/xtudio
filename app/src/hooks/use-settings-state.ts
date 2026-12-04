@@ -1,22 +1,21 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 
-type MustHaveTab = "tools" | "environments" | "gpu";
+type MustHaveTab = "tools" | "runtimes";
 type GeneralTab = "folders" | "devices" | "interface";
-type ModelTab = "editing" | "generative";
 
 export function useSettingsState() {
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   const [settingsTab, setSettingsTab] = useState("general");
   const [mustHaveTab, setMustHaveTab] = useState<MustHaveTab>("tools");
-  const [generalTab, setGeneralTab] = useState<GeneralTab>("folders");
-  const [modelTab, setModelTab] = useState<ModelTab>("editing");
+  const [generalTab, setGeneralTab] = useState<GeneralTab>("interface");
   const [expandedTool, setExpandedTool] = useState("");
+  const [requestedTool, setRequestedTool] = useState<{ family: string; title: string } | null>(null);
 
-  useEffect(() => {
-    if (isSettingsOpen) {
-      setExpandedTool("");
-    }
-  }, [isSettingsOpen, settingsTab]);
+  function openToolSettings(tab: string, family: string, title: string) {
+    setSettingsTab(tab);
+    setIsSettingsOpen(true);
+    setRequestedTool({ family, title });
+  }
 
   function selectMustHaveTab(tab: MustHaveTab) {
     setMustHaveTab(tab);
@@ -27,23 +26,19 @@ export function useSettingsState() {
     setGeneralTab(tab);
   }
 
-  function selectModelTab(tab: ModelTab) {
-    setModelTab(tab);
-    setExpandedTool("");
-  }
-
   return {
     isSettingsOpen,
     settingsTab,
     mustHaveTab,
     generalTab,
-    modelTab,
     expandedTool,
     setIsSettingsOpen,
     setSettingsTab,
     setExpandedTool,
     selectGeneralTab,
+    requestedTool,
+    setRequestedTool,
+    openToolSettings,
     selectMustHaveTab,
-    selectModelTab,
   };
 }

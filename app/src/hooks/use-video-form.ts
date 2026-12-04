@@ -1,3 +1,4 @@
+import { basicModelByTool, installModelCatalog } from "@/lib/app-options";
 import { useEffect, useState } from "react";
 import { useOutputName } from "@/hooks/use-output-name";
 import type { RealEsrganModel, RifeModel } from "@/hooks/use-tool-state";
@@ -22,9 +23,10 @@ export function useVideoForm({ inputPath, models, rifeModels }: UseVideoFormArgs
   const [socialQuality, setSocialQuality] = useState("90");
   const [socialPreset, setSocialPreset] = useState("veryslow");
   const [socialIncludeAudio, setSocialIncludeAudio] = useState(false);
-  const [selectedModel, setSelectedModel] = useState("");
-  const [selectedRifeModel, setSelectedRifeModel] = useState("");
+  const [selectedModel, setSelectedModel] = useState(basicModelByTool.realesrgan);
+  const [selectedRifeModel, setSelectedRifeModel] = useState(basicModelByTool.rife);
   const [selectedDevice, setSelectedDevice] = useState("");
+  const [selectedCudaDevice, setSelectedCudaDevice] = useState("");
   const [rifeMultiplier, setRifeMultiplier] = useState("2");
   const [crf, setCrf] = useState("18");
   const [encoderPreset, setEncoderPreset] = useState("medium");
@@ -56,14 +58,13 @@ export function useVideoForm({ inputPath, models, rifeModels }: UseVideoFormArgs
   const [wan22ConvertModelDtype, setWan22ConvertModelDtype] = useState(true);
   const [wan22T5Cpu, setWan22T5Cpu] = useState(true);
   const [outputName, setOutputName] = useState("");
-  const [isRunning, setIsRunning] = useState(false);
 
   useEffect(() => {
-    setSelectedModel((current) => models.some(model => model.name === current) ? current : models.find(model => model.name === "realesr-animevideov3-x2")?.name || models[0]?.name || "");
+    setSelectedModel((current) => [...models, ...installModelCatalog.realesrgan].some(model => model.name === current) ? current : models.find(model => model.name === "realesr-animevideov3-x2")?.name || models[0]?.name || "");
   }, [models]);
 
   useEffect(() => {
-    setSelectedRifeModel((current) => current || rifeModels.find((item) => item.name === "rife-v4.6")?.name || rifeModels[0]?.name || "");
+    setSelectedRifeModel((current) => [...rifeModels, ...installModelCatalog.rife].some(model => model.name === current) ? current : rifeModels.find((item) => item.name === "rife-v4.6")?.name || rifeModels[0]?.name || "");
   }, [rifeModels]);
 
   useOutputName({
@@ -104,6 +105,7 @@ export function useVideoForm({ inputPath, models, rifeModels }: UseVideoFormArgs
     selectedModel,
     selectedRifeModel,
     selectedDevice,
+    selectedCudaDevice,
     rifeMultiplier,
     crf,
     encoderPreset,
@@ -135,7 +137,6 @@ export function useVideoForm({ inputPath, models, rifeModels }: UseVideoFormArgs
     wan22ConvertModelDtype,
     wan22T5Cpu,
     outputName,
-    isRunning,
     setAction,
     setAudioFormat,
     setSocialFormat,
@@ -150,6 +151,7 @@ export function useVideoForm({ inputPath, models, rifeModels }: UseVideoFormArgs
     setSelectedModel,
     setSelectedRifeModel,
     setSelectedDevice,
+    setSelectedCudaDevice,
     setRifeMultiplier,
     setCrf,
     setEncoderPreset,
@@ -181,6 +183,5 @@ export function useVideoForm({ inputPath, models, rifeModels }: UseVideoFormArgs
     setWan22ConvertModelDtype,
     setWan22T5Cpu,
     setOutputName,
-    setIsRunning,
   };
 }

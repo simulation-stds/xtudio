@@ -27,6 +27,7 @@ export function useToolManagement({
   const [isUpdatingEsrgan, setIsUpdatingEsrgan] = useState(false);
   const [isUpdatingRife, setIsUpdatingRife] = useState(false);
   const [isUpdatingFaceFusion, setIsUpdatingFaceFusion] = useState(false);
+  const [faceFusionUpdateError, setFaceFusionUpdateError] = useState("");
   const [isInstallingVosr, setIsInstallingVosr] = useState(false);
   const [isUpdatingFlux2, setIsUpdatingFlux2] = useState(false);
   const [isUpdatingWan21, setIsUpdatingWan21] = useState(false);
@@ -36,16 +37,21 @@ export function useToolManagement({
   const [isUpdatingMiniforge, setIsUpdatingMiniforge] = useState(false);
   const [updatingImageCodecTool, setUpdatingImageCodecTool] = useState<ImageCodecTool | "">("");
 
+  const [modelSetupErrors, setModelSetupErrors] = useState<Record<string, string>>({});
+
   const updateRealEsrgan = useCallback(
-    async (selectedModels: string[] = []) => {
+    async (model?: string) => {
+      const key = model ?? "realesrgan-runtime";
+      setModelSetupErrors(errors => ({ ...errors, [key]: "" }));
       setIsUpdatingEsrgan(true);
       appendLog("Starting Real-ESRGAN update...");
       try {
-        const result = await invoke<JobResult>("update_realesrgan", { selectedModels });
+        const result = await invoke<JobResult>("update_realesrgan", { selectedModels: model ? [model] : [] });
         appendTailLog(appendLog, result.log);
         appendLog(`Real-ESRGAN ready: ${result.outputPath}`);
         await refreshToolState(["realesrgan", "devices"]);
       } catch (error) {
+        setModelSetupErrors(errors => ({ ...errors, [key]: String(error).trim() }));
         appendLog(`Real-ESRGAN update failed: ${String(error).trim()}`);
       } finally {
         setIsUpdatingEsrgan(false);
@@ -55,15 +61,17 @@ export function useToolManagement({
   );
 
   const updateRife = useCallback(
-    async (selectedModels: string[] = []) => {
+    async (model: string) => {
+      setModelSetupErrors(errors => ({ ...errors, [model]: "" }));
       setIsUpdatingRife(true);
       appendLog("Starting RIFE update...");
       try {
-        const result = await invoke<JobResult>("update_rife", { selectedModels });
+        const result = await invoke<JobResult>("update_rife", { selectedModels: [model] });
         appendTailLog(appendLog, result.log);
         appendLog(`RIFE ready: ${result.outputPath}`);
         await refreshToolState(["rife"]);
       } catch (error) {
+        setModelSetupErrors(errors => ({ ...errors, [model]: String(error).trim() }));
         appendLog(`RIFE update failed: ${String(error).trim()}`);
       } finally {
         setIsUpdatingRife(false);
@@ -74,14 +82,19 @@ export function useToolManagement({
 
   const updateFaceFusion = useCallback(async () => {
     setIsUpdatingFaceFusion(true);
+    setFaceFusionUpdateError("");
     appendLog(`Starting FaceFusion install/update (${faceFusionRuntime})...`);
     try {
       const result = await invoke<JobResult>("install_or_update_facefusion", { onnxruntime: faceFusionRuntime });
       appendTailLog(appendLog, result.log);
       appendLog(`FaceFusion ready: ${result.outputPath}`);
       await refreshToolState(["facefusion"]);
+      return true;
     } catch (error) {
-      appendLog(`FaceFusion update failed: ${String(error).trim()}`);
+      const message = String(error).trim();
+      setFaceFusionUpdateError(message);
+      appendLog(`FaceFusion update failed: ${message}`);
+      return false;
     } finally {
       setIsUpdatingFaceFusion(false);
     }
@@ -103,6 +116,7 @@ export function useToolManagement({
 
   const updateFlux2 = useCallback(async () => {
     setIsUpdatingFlux2(true);
+    setModelSetupErrors(errors => ({ ...errors, flux2: "" }));
     appendLog("Starting Flux.2 install/update...");
     try {
       const result = await invoke<JobResult>("install_or_update_flux2");
@@ -110,7 +124,9 @@ export function useToolManagement({
       appendLog(`Flux.2 ready: ${result.outputPath}`);
       await refreshToolState(["flux2"]);
     } catch (error) {
-      appendLog(`Flux.2 update failed: ${String(error).trim()}`);
+      const message = String(error).trim();
+      setModelSetupErrors(errors => ({ ...errors, flux2: message }));
+      appendLog(`Flux.2 update failed: ${message}`);
     } finally {
       setIsUpdatingFlux2(false);
     }
@@ -118,6 +134,7 @@ export function useToolManagement({
 
   const updateWan22 = useCallback(async () => {
     setIsUpdatingWan22(true);
+    setModelSetupErrors(errors => ({ ...errors, wan22: "" }));
     appendLog("Starting Wan2.2 install/update...");
     try {
       const result = await invoke<JobResult>("install_or_update_wan22");
@@ -125,7 +142,9 @@ export function useToolManagement({
       appendLog(`Wan2.2 ready: ${result.outputPath}`);
       await refreshToolState(["wan22"]);
     } catch (error) {
-      appendLog(`Wan2.2 update failed: ${String(error).trim()}`);
+      const message = String(error).trim();
+      setModelSetupErrors(errors => ({ ...errors, wan22: message }));
+      appendLog(`Wan2.2 update failed: ${message}`);
     } finally {
       setIsUpdatingWan22(false);
     }
@@ -133,6 +152,7 @@ export function useToolManagement({
 
   const updateWan21 = useCallback(async () => {
     setIsUpdatingWan21(true);
+    setModelSetupErrors(errors => ({ ...errors, wan21: "" }));
     appendLog("Starting Wan2.1 install/update...");
     try {
       const result = await invoke<JobResult>("install_or_update_wan21");
@@ -140,7 +160,9 @@ export function useToolManagement({
       appendLog(`Wan2.1 ready: ${result.outputPath}`);
       await refreshToolState(["wan21"]);
     } catch (error) {
-      appendLog(`Wan2.1 update failed: ${String(error).trim()}`);
+      const message = String(error).trim();
+      setModelSetupErrors(errors => ({ ...errors, wan21: message }));
+      appendLog(`Wan2.1 update failed: ${message}`);
     } finally {
       setIsUpdatingWan21(false);
     }
@@ -148,6 +170,7 @@ export function useToolManagement({
 
   const deleteWan22 = useCallback(async () => {
     setIsUpdatingWan22(true);
+    setModelSetupErrors(errors => ({ ...errors, wan22: "" }));
     appendLog("Removing Wan2.2...");
     try {
       const result = await invoke<JobResult>("delete_wan22");
@@ -298,6 +321,7 @@ export function useToolManagement({
     isUpdatingEsrgan,
     isUpdatingRife,
     isUpdatingFaceFusion,
+    faceFusionUpdateError,
     isInstallingVosr,
     installVosr,
     isUpdatingFlux2,
@@ -309,6 +333,7 @@ export function useToolManagement({
     updatingImageCodecTool,
     updateRealEsrgan,
     updateRife,
+    modelSetupErrors,
     updateFaceFusion,
     updateFlux2,
     updateWan21,

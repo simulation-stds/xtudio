@@ -1,7 +1,6 @@
 import { useEffect, useState, type DragEvent, type MutableRefObject, type RefObject } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
-import { defaultPath } from "@/lib/app-options";
 import { formatTime, localAssetSrc } from "@/lib/media-utils";
 
 export type VideoMetadata = {
@@ -40,7 +39,7 @@ export function useVideoMedia({
   setTrimStart,
   setTrimEnd,
 }: UseVideoMediaArgs) {
-  const [inputPath, setInputPath] = useState(defaultPath);
+  const [inputPath, setInputPath] = useState("");
   const [previewSrc, setPreviewSrc] = useState("");
   const [metadata, setMetadata] = useState<VideoMetadata | null>(null);
   const [thumbnails, setThumbnails] = useState<Thumbnail[]>([]);

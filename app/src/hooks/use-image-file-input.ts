@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState, type DragEvent } from "react";
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
-import { baseName, localAssetSrc } from "@/lib/media-utils";
+import { baseName, fileName, localAssetSrc } from "@/lib/media-utils";
 
 export type ImageDimensions = {
   width: number;
@@ -13,6 +13,8 @@ type UseImageFileInputArgs = {
   onImageLoaded: (loadedLabel: string) => void;
 };
 
+const imageExtension = /\.(png|jpe?g|gif|bmp|webp|avif|apng)$/i;
+
 export function useImageFileInput({
   appendLog,
   resetJobProgress,
@@ -20,7 +22,8 @@ export function useImageFileInput({
 }: UseImageFileInputArgs) {
   const [imagePath, setImagePath] = useState("");
   const [imageObjectUrl, setImageObjectUrl] = useState("");
-  const [imageName, setImageName] = useState("");
+  const [imageFileName, setImageFileName] = useState("");
+  const imageName = imageFileName ? baseName(imageFileName) : "";
   const [imageDimensions, setImageDimensions] = useState<ImageDimensions | null>(null);
   const [isAnimatedGif, setIsAnimatedGif] = useState(false);
 
@@ -60,6 +63,22 @@ export function useImageFileInput({
     };
   }, [imageSrc]);
 
+  function loadImagePath(path: string) {
+    resetJobProgress();
+    setImagePath(path);
+    setImageObjectUrl("");
+    setImageFileName(fileName(path));
+    setIsAnimatedGif(/\.gif$/i.test(path));
+    onImageLoaded(path);
+    appendLog(`Image: loaded ${path}`);
+  }
+
+  function loadDroppedImage(paths: string[]) {
+    const path = paths.find(candidate => imageExtension.test(candidate));
+    if (path) loadImagePath(path);
+    else appendLog("Dropped file is not an image.");
+  }
+
   async function chooseInputImage() {
     const selected = await openDialog({
       multiple: false,
@@ -72,15 +91,7 @@ export function useImageFileInput({
       ],
     });
 
-    if (typeof selected === "string") {
-      resetJobProgress();
-      setImagePath(selected);
-      setImageObjectUrl("");
-      setImageName(baseName(selected));
-      setIsAnimatedGif(/\.gif$/i.test(selected));
-      onImageLoaded(selected);
-      appendLog(`Image: loaded ${selected}`);
-    }
+    if (typeof selected === "string") loadImagePath(selected);
   }
 
   async function handleImageDrop(event: DragEvent<HTMLElement>) {
@@ -88,7 +99,7 @@ export function useImageFileInput({
     const file = event.dataTransfer.files[0] as (File & { path?: string }) | undefined;
     if (!file) return;
 
-    if (!file.type.startsWith("image/") && !/\.(png|jpe?g|gif|bmp|webp|avif|apng)$/i.test(file.name)) {
+    if (!file.type.startsWith("image/") && !imageExtension.test(file.name)) {
       appendLog("Dropped file is not an image.");
       return;
     }
@@ -100,7 +111,7 @@ export function useImageFileInput({
       return objectUrl;
     });
     setImagePath(file.path || "");
-    setImageName(baseName(file.path || file.name));
+    setImageFileName(fileName(file.path || file.name));
     setIsAnimatedGif(/\.gif$/i.test(file.name));
     onImageLoaded(file.name);
     appendLog(`Image: loaded ${file.name}`);
@@ -111,9 +122,11 @@ export function useImageFileInput({
     imageSrc,
     imageObjectUrl,
     imageName,
+    imageFileName,
     imageDimensions,
     isAnimatedGif,
     chooseInputImage,
+    loadDroppedImage,
     handleImageDrop,
   };
 }

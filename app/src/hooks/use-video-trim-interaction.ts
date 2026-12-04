@@ -4,11 +4,9 @@ type UseVideoTrimInteractionArgs = {
   duration: number;
   trimStart: number;
   trimEnd: number;
-  currentTime: number;
   previewStart: number;
   previewEnd: number;
   timelineTimeFromClientX: (clientX: number) => number;
-  seek: (seconds: number) => void;
   setTrimStart: Dispatch<SetStateAction<number>>;
   setTrimEnd: Dispatch<SetStateAction<number>>;
   setPreviewStart: Dispatch<SetStateAction<number>>;
@@ -19,11 +17,9 @@ export function useVideoTrimInteraction({
   duration,
   trimStart,
   trimEnd,
-  currentTime,
   previewStart,
   previewEnd,
   timelineTimeFromClientX,
-  seek,
   setTrimStart,
   setTrimEnd,
   setPreviewStart,
@@ -33,30 +29,32 @@ export function useVideoTrimInteraction({
 
   const setStart = useCallback(
     (value: number) => {
-      const start = Math.min(value, trimEnd);
+      const start = Math.max(0, Math.min(value, trimEnd));
       setTrimStart(start);
-      if (currentTime < start) seek(start);
       if (previewEnd && start < previewStart) setPreviewStart(start);
     },
-    [currentTime, previewEnd, previewStart, seek, setPreviewStart, setTrimStart, trimEnd],
+    [previewEnd, previewStart, setPreviewStart, setTrimStart, trimEnd],
   );
 
   const setEnd = useCallback(
     (value: number) => {
-      const end = Math.max(value, trimStart);
+      const end = Math.max(trimStart, Math.min(value, duration));
       setTrimEnd(end);
-      if (currentTime > end) seek(end);
       if (end > previewEnd) setPreviewEnd(end);
     },
-    [currentTime, previewEnd, seek, setPreviewEnd, setTrimEnd, trimStart],
+    [duration, previewEnd, setPreviewEnd, setTrimEnd, trimStart],
   );
 
   const startTrimDrag = useCallback((kind: "start" | "end", event: PointerEvent<HTMLButtonElement>) => {
     event.preventDefault();
     event.stopPropagation();
+    if (!duration) return;
+    const time = timelineTimeFromClientX(event.clientX);
+    if (kind === "start") setStart(time);
+    else setEnd(time);
     setTrimDrag(kind);
     event.currentTarget.setPointerCapture(event.pointerId);
-  }, []);
+  }, [duration, setStart, setEnd, timelineTimeFromClientX]);
 
   const updateTrimDrag = useCallback(
     (event: PointerEvent<HTMLButtonElement>) => {

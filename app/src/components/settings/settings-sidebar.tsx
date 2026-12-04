@@ -1,41 +1,33 @@
-import { SecondaryButton } from "@/components/app-controls";
-import { TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { ClipboardList, Film, Image, Music, RefreshCw, SlidersHorizontal } from "lucide-react";
+import { Box, FolderOpen, Info, Monitor, SlidersHorizontal, Terminal, Type } from "lucide-react";
+import { Button } from "@/components/ui/button";
 
-type SettingsSidebarProps = {
-  onCheckUpdates: () => void;
+const sections = {
+  interface: { label: "Preferences", icon: SlidersHorizontal },
+  folders: { label: "Folders", icon: FolderOpen },
+  devices: { label: "Devices", icon: Monitor },
+  catalog: { label: "Tool catalog", icon: Box },
+  fonts: { label: "Fonts", icon: Type },
+  runtimes: { label: "Runtimes", icon: Terminal },
+  about: { label: "About", icon: Info },
 };
 
-export function SettingsSidebar({ onCheckUpdates }: SettingsSidebarProps) {
+export type SettingsSection = keyof typeof sections;
+
+export function SettingsSidebar({ current, onSelect }: {
+  current: SettingsSection;
+  onSelect: (section: SettingsSection) => void;
+}) {
   return (
-    <div className="settings-sidebar">
-      <TabsList className="settings-tabs" aria-label="Settings sections">
-        <TabsTrigger value="general">
-          <SlidersHorizontal className="app-icon" />
-          General
-        </TabsTrigger>
-        <TabsTrigger value="must">
-          <ClipboardList className="app-icon" />
-          Must haves
-        </TabsTrigger>
-        <TabsTrigger value="video">
-          <Film className="app-icon" />
-          Video
-        </TabsTrigger>
-        <TabsTrigger value="image">
-          <Image className="app-icon" />
-          Image
-        </TabsTrigger>
-        <TabsTrigger value="fonts">Fonts</TabsTrigger>
-        <TabsTrigger value="audio">
-          <Music className="app-icon" />
-          Audio
-        </TabsTrigger>
-      </TabsList>
-      <SecondaryButton className="settings-check-button" onClick={onCheckUpdates}>
-        <RefreshCw className="app-icon" />
-        Check Updates
-      </SecondaryButton>
-    </div>
+    <nav className="settings-sidebar" aria-label="Settings sections">
+      {(Object.keys(sections) as SettingsSection[]).map(section => {
+        const { label, icon: Icon } = sections[section];
+        return (
+          <Button key={section} type="button" variant="ghost" aria-current={current === section ? "page" : undefined}
+            onClick={() => onSelect(section)}>
+            <Icon aria-hidden="true" />{label}
+          </Button>
+        );
+      })}
+    </nav>
   );
 }
