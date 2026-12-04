@@ -62,7 +62,7 @@ videomaxxxing/
 
 The intended MVP experience is that non-technical users install a packaged Simulation Studio build and manage tools from the app settings.
 
-Users should not need to install Python manually. Tools that need Python, such as FaceFusion, use a managed Miniforge/Conda environment under `tools/`.
+Users should not need to install Python manually. Linux FaceFusion uses an isolated Python environment in the shared runtime store; Windows retains its managed Miniforge/Conda environment.
 
 ### Windows requirements
 
@@ -111,8 +111,8 @@ Open Settings in the app and use the tool sections to install or detect dependen
 ### Local Video AI
 
 - **Real-ESRGAN ncnn Vulkan**: shared per-user runtime and models, managed in Settings. Linux installation starts with the lightweight x2 model. See [installation and usage](docs/REALESRGAN.md).
-- **RIFE ncnn Vulkan**: local frame interpolation. First-time install should keep `rife-v4.6` as the basic default.
-- **FaceFusion**: local face swap/enhance. Uses a managed Conda environment and keeps FaceFusion's own model downloads/cache behavior.
+- **RIFE ncnn Vulkan**: Linux runtime and model management in Settings, with `rife-v4.6` as the default. See [Linux video tools](docs/LINUX_VIDEO_TOOLS.md).
+- **FaceFusion**: local face swap/enhance. Linux uses managed Python with CPU, CUDA or OpenVINO; Windows retains Conda. See [Linux video tools](docs/LINUX_VIDEO_TOOLS.md).
 
 ### Optional NVIDIA CUDA Path
 

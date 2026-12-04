@@ -47,7 +47,7 @@ export function FaceFusionSettings({
             { value: "face_enhance", label: "Face Enhance Only" },
           ]} />
       </FormRow>
-      <FormRow label="Detected provider" help="Only providers detected inside the FaceFusion Conda environment are shown after install. CUDA only appears when ONNX Runtime can actually load the CUDA DLLs.">
+      <FormRow label="Detected provider" help="Only providers verified in the installed FaceFusion environment are shown. Manage providers in Settings.">
         <SelectControl value={faceFusionProvider} onChange={onSetFaceFusionProvider} options={faceFusionProviders} />
       </FormRow>
       <p>{faceFusionStatus?.message || "FaceFusion status has not been scanned yet."}</p>

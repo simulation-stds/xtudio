@@ -1,3 +1,6 @@
+mod interpolation;
+#[cfg(target_os = "linux")]
+mod linux_video_tools;
 mod jobs;
 mod scratch;
 mod exports;
@@ -784,7 +787,6 @@ fn default_true() -> bool {
     true
 }
 
-const FACEFUSION_UNAVAILABLE: &str = "FaceFusion is unavailable on Linux.";
 const DEFAULT_OUTPUT_FOLDER: &str = "output";
 
 impl Default for AppSettings {
@@ -1340,8 +1342,8 @@ fn check_tool_updates_blocking() -> Result<UpdateAvailability, String> {
     let facefusion = if cfg!(target_os = "linux") {
         ToolUpdateCheck {
             tool: "facefusion",
-            status: ToolUpdateStatus::Unavailable,
-            message: Some(FACEFUSION_UNAVAILABLE.into()),
+            status: ToolUpdateStatus::Current,
+            message: Some("Linux FaceFusion uses a pinned, verified runtime. Repair it in Settings.".into()),
         }
     } else {
         check_repo_update("facefusion", git.as_deref(), &facefusion_repo_dir())
@@ -1781,7 +1783,7 @@ fn detect_realesrgan_devices() -> Result<Vec<RealEsrganDevice>, String> {
 
 #[tauri::command]
 fn list_rife_models() -> Result<Vec<RifeModel>, String> {
-    let executable = find_tool("rife-ncnn-vulkan").ok_or("RIFE was not found.")?;
+    let Some(executable) = find_tool("rife-ncnn-vulkan") else { return Ok(Vec::new()); };
     let tool_dir = executable_parent(&executable)?;
     let candidates = [tool_dir.join("models"), tool_dir.clone()];
 
@@ -1882,7 +1884,7 @@ fn tool_storage(selected: Option<&str>) -> Vec<ToolStorage> {
         (
             "rife",
             "RIFE",
-            root.join("rife-ncnn-vulkan"),
+            { #[cfg(target_os = "linux")] { linux_video_tools::root("rife").unwrap_or_else(|_|root.join("rife-ncnn-vulkan")) } #[cfg(not(target_os = "linux"))] {root.join("rife-ncnn-vulkan")} },
             "~180-800 MB depending on models",
         ),
         (
@@ -1912,7 +1914,7 @@ fn tool_storage(selected: Option<&str>) -> Vec<ToolStorage> {
         (
             "facefusion",
             "FaceFusion",
-            root.join("facefusion"),
+            { #[cfg(target_os = "linux")] { linux_video_tools::root("facefusion").unwrap_or_else(|_|root.join("facefusion")) } #[cfg(not(target_os = "linux"))] {root.join("facefusion")} },
             "~2-8 GB depending on runtime and models",
         ),
         (
@@ -4052,8 +4054,9 @@ async fn install_or_update_facefusion(
     app: tauri::AppHandle,
     onnxruntime: String,
 ) -> Result<JobResult, String> {
+    #[cfg(target_os = "linux")]
     if cfg!(target_os = "linux") {
-        return Err(FACEFUSION_UNAVAILABLE.into());
+        return tauri::async_runtime::spawn_blocking(move || linux_video_tools::install_face(app, onnxruntime)).await.map_err(|e| e.to_string())?;
     }
     tauri::async_runtime::spawn_blocking(move || {
         install_or_update_facefusion_blocking(app, onnxruntime)
@@ -4161,8 +4164,9 @@ async fn update_rife(
     app: tauri::AppHandle,
     selected_models: Option<Vec<String>>,
 ) -> Result<JobResult, String> {
+    #[cfg(target_os = "linux")]
     if cfg!(target_os = "linux") {
-        return Err("Use a native RIFE binary on PATH or in the Xtudio runtime store bin folder.".into());
+        return tauri::async_runtime::spawn_blocking(move || linux_video_tools::install_rife(app, selected_models)).await.map_err(|e| e.to_string())?;
     }
     tauri::async_runtime::spawn_blocking(move || update_rife_blocking(app, selected_models))
         .await
@@ -5473,9 +5477,13 @@ async fn run_rife_job(
 }
 
 fn run_rife_job_blocking(app: tauri::AppHandle, options: RifeOptions) -> Result<JobResult, String> {
+    interpolation::validate(&options)?;
+    #[cfg(target_os = "linux")]
+    let _operation=linux_video_tools::operation("rife")?;
     jobs::reset_legacy(&CANCEL_UPSCALE);
     let ffmpeg = find_tool("ffmpeg").ok_or("FFmpeg was not found.")?;
     let rife = find_tool("rife-ncnn-vulkan").ok_or("RIFE was not found.")?;
+    let model_path = rife_model_path(&rife, &options.model)?;
     let input_path = PathBuf::from(&options.input_path);
     if !input_path.exists() {
         return Err("Input video does not exist.".into());
@@ -5488,10 +5496,8 @@ fn run_rife_job_blocking(app: tauri::AppHandle, options: RifeOptions) -> Result<
     let output_name = safe_output_filename(&output_name, "rife.mp4");
     let output = exports::ExportFile::new(output_dir_for(OutputKind::Video, "interpolate")?.join(output_name))?;
     let output_path = output.path();
-    let temp_dir = workspace_root()
-        .join("temp")
-        .join("jobs")
-        .join(format!("tauri_rife_{}", timestamp_id()));
+    let temp = tempfile::Builder::new().prefix("xtudio-rife-").tempdir().map_err(|e|e.to_string())?;
+    let temp_dir = temp.path();
     let frames_dir = temp_dir.join("frames");
     fs::create_dir_all(&frames_dir).map_err(|err| err.to_string())?;
 
@@ -5530,9 +5536,9 @@ fn run_rife_job_blocking(app: tauri::AppHandle, options: RifeOptions) -> Result<
         Some("Extracting frames"),
     );
 
-    let multiplier = options.multiplier.clamp(2, 8);
+    interpolation::sequence(&frames_dir,"frame_",1,extracted_frames)?;
+    let multiplier = options.multiplier;
     let passes = multiplier.ilog2().max(1);
-    let model_path = rife_model_path(&rife, &options.model)?;
     let mut source_dir = frames_dir.clone();
     let mut source_count = extracted_frames;
 
@@ -5579,6 +5585,7 @@ fn run_rife_job_blocking(app: tauri::AppHandle, options: RifeOptions) -> Result<
             &mut full_log,
             JobProgressRange::new(pass_start, pass_end, "Interpolating frames"),
         )?;
+        interpolation::sequence(&pass_dir,"",1,target_frames)?;
         source_dir = pass_dir;
         source_count = count_files_with_extension(&source_dir, "png")?;
         emit_progress_detail(
@@ -5596,7 +5603,7 @@ fn run_rife_job_blocking(app: tauri::AppHandle, options: RifeOptions) -> Result<
         .arg("-hide_banner")
         .arg("-y")
         .arg("-framerate")
-        .arg(format!("{:.3}", (options.fps * multiplier as f64).max(1.0)))
+        .arg((options.fps * multiplier as f64).to_string())
         .arg("-i")
         .arg(&interpolated_pattern);
     add_trim_args(&mut assemble, options.trim_start, options.trim_end);
@@ -5607,8 +5614,9 @@ fn run_rife_job_blocking(app: tauri::AppHandle, options: RifeOptions) -> Result<
         .arg(default_if_empty(&options.crf, "18"))
         .arg("-preset")
         .arg(default_if_empty(&options.encoder_preset, "medium"))
-        .args(["-pix_fmt", "yuv420p", "-c:a", "copy", "-shortest"])
-        .arg(&output_path);
+        ;
+    interpolation::audio_and_video_options(&mut assemble);
+    assemble.arg(&output_path);
     run_stage_progress(
         &app,
         "Reassemble video",
@@ -5621,9 +5629,7 @@ fn run_rife_job_blocking(app: tauri::AppHandle, options: RifeOptions) -> Result<
 
     jobs::check_cancelled(&CANCEL_UPSCALE)?;
     let output_path = output.finish()?;
-    if output_path.exists() {
-        fs::remove_dir_all(&temp_dir).ok();
-    }
+
     emit_progress_detail(
         &app,
         "Done",
@@ -5650,9 +5656,8 @@ fn run_facefusion_job_blocking(
     app: tauri::AppHandle,
     options: FaceFusionOptions,
 ) -> Result<JobResult, String> {
-    if cfg!(target_os = "linux") {
-        return Err(FACEFUSION_UNAVAILABLE.into());
-    }
+    #[cfg(target_os = "linux")]
+    if cfg!(target_os = "linux") { return linux_video_tools::face_job(app, options); }
     jobs::reset_legacy(&CANCEL_UPSCALE);
     let ffmpeg = find_tool("ffmpeg").ok_or("FFmpeg was not found.")?;
     let conda = find_tool("conda").ok_or("Conda was not found in PATH.")?;
@@ -8015,6 +8020,8 @@ fn facefusion_tool_dir() -> PathBuf {
 }
 
 fn facefusion_repo_dir() -> PathBuf {
+    #[cfg(target_os = "linux")]
+    if cfg!(target_os = "linux") { return linux_video_tools::root("facefusion").unwrap_or_default().join("repo"); }
     facefusion_tool_dir().join("repo")
 }
 
@@ -8033,6 +8040,8 @@ fn find_conda_in_dir(dir: &Path) -> Option<PathBuf> {
 }
 
 fn facefusion_repo_ready() -> bool {
+    #[cfg(target_os = "linux")]
+    if cfg!(target_os = "linux") { return linux_video_tools::status("facefusion").is_ok_and(|s|s.installed); }
     !cfg!(target_os = "linux") && facefusion_repo_dir().join("facefusion.py").exists()
 }
 
@@ -8569,19 +8578,8 @@ SDXL_CLIP2_CKPT_PTH = None
 }
 
 fn facefusion_status() -> FaceFusionStatus {
-    if cfg!(target_os = "linux") {
-        return FaceFusionStatus {
-            state: "unavailable".into(),
-            repo_path: String::new(),
-            env_name: String::new(),
-            current_size_label: String::new(),
-            estimated_install_label: String::new(),
-            available_providers: Vec::new(),
-            runtime_label: String::new(),
-            provider_warning: String::new(),
-            message: FACEFUSION_UNAVAILABLE.into(),
-        };
-    }
+    #[cfg(target_os = "linux")]
+    if cfg!(target_os = "linux") { return linux_video_tools::face_status(); }
     let repo_path = facefusion_repo_dir();
     let current_bytes = dir_size(&facefusion_tool_dir());
     let estimated_install_label = "~2-8 GB depending on runtime and models".to_string();
@@ -8804,6 +8802,8 @@ impl StringifyTools for ToolStatus {
 }
 
 fn find_tool(name: &str) -> Option<String> {
+    #[cfg(target_os = "linux")]
+    if name == "rife-ncnn-vulkan" { if let Some(path)=linux_video_tools::rife_executable() { return Some(path.to_string_lossy().into()); } }
     if name == "realesrgan-ncnn-vulkan" {
         return realesrgan::executable().map(|p|p.to_string_lossy().into());
     }
@@ -9026,6 +9026,9 @@ fn delete_realesrgan_model(model: &str) -> Result<(), String> {
 }
 
 fn delete_rife_model(model: &str) -> Result<(), String> {
+    #[cfg(target_os = "linux")]
+    if cfg!(target_os = "linux") { return linux_video_tools::remove_rife_model(model); }
+    if !interpolation::valid_model(model) {return Err("Invalid model name".into());}
     for dir in rife_model_dirs()? {
         let path = dir.join(model);
         if path.is_dir() {
@@ -9434,12 +9437,15 @@ fn copy_dir_all(source: &Path, destination: &Path) -> Result<(), String> {
 }
 
 fn rife_model_ready(path: &Path) -> bool {
-    ["flownet.param", "flownet.bin"].iter().all(|name| {
+    let name=path.file_name().and_then(|n|n.to_str()).unwrap_or_default();
+    let files: &[&str]=if name.starts_with("rife-v4") { &["flownet.param","flownet.bin"] } else { &["flownet.param","flownet.bin","contextnet.param","contextnet.bin","fusionnet.param","fusionnet.bin"] };
+    files.iter().all(|name| {
         fs::metadata(path.join(name)).is_ok_and(|metadata| metadata.is_file() && metadata.len() > 0)
     })
 }
 
 fn rife_model_path(executable: &str, model: &str) -> Result<PathBuf, String> {
+    if !interpolation::valid_model(model) { return Err("Invalid RIFE model name".into()); }
     let tool_dir = executable_parent(executable)?;
     let direct = tool_dir.join(model);
     if rife_model_ready(&direct) {
@@ -9829,6 +9835,10 @@ pub fn run() {
             realesrgan::check_realesrgan,
             realesrgan::uninstall_realesrgan,
             update_rife,
+            #[cfg(target_os = "linux")]
+            linux_video_tools::linux_video_runtime,
+            #[cfg(target_os = "linux")]
+            linux_video_tools::check_linux_video_runtime,
             compare_realesrgan_models
         ])
         .run(tauri::generate_context!())

@@ -1,4 +1,4 @@
-import { faceFusionUnavailable, faceFusionUnavailableMessage } from "@/lib/workspace-tools";
+import { LinuxVideoRuntimeSettings } from "./linux-video-runtime-settings";
 import { SettingsPath } from "./settings-path";
 import { useContext } from "react";
 import { CatalogFamily, CatalogNavigation, CatalogRow, CatalogToolRow } from "./catalog-tool-row";
@@ -31,7 +31,7 @@ export function ModelFamilySection({ tool, tools, rows, basicModel, hasModels, i
   onDeleteModel, onDeleteAllModels, onInstallModel, errors, onRepairRuntime,
 }: ModelToolSectionProps & { tool: ModelTool }) {
   const title = tool === "rife" ? "RIFE" : "Real-ESRGAN";
-  const canInstall = tool !== "rife" || /Windows/i.test(navigator.userAgent);
+  const canInstall = tool !== "rife" || /Windows|Linux/i.test(navigator.userAgent);
   const modelActions = <>
     {tool === "rife" && hasModels && <SecondaryButton className="danger-action" disabled={isUpdating} onClick={() => onDeleteAllModels(tool)}>Remove all models</SecondaryButton>}
   </>;
@@ -44,7 +44,8 @@ export function ModelFamilySection({ tool, tools, rows, basicModel, hasModels, i
           <p>{errors["realesrgan-runtime"]}</p>
         </SidebarAlert>}
         {tool === "realesrgan" && <RealEsrganRuntimeSettings modelActions={modelActions} models={rows} installing={isUpdating} onRepair={onRepairRuntime ?? (() => {})} />}
-        {tool === "rife" && tools?.[tool] && <code>{tools[tool]}</code>}
+        {tool === "rife" && /Linux/i.test(navigator.userAgent) && <LinuxVideoRuntimeSettings tool="rife" />}
+        {tool === "rife" && !/Linux/i.test(navigator.userAgent) && tools?.[tool] && <code>{tools[tool]}</code>}
         {storageFor(tool)?.currentLabel && <p>Storage · {storageFor(tool)?.currentLabel}</p>}
     </CatalogRow>
   </CatalogFamily>;
@@ -68,10 +69,16 @@ export function FaceFusionToolSection({
   onSetFaceFusionRuntime: (runtime: string) => void;
 }) {
   const navigation = useContext(CatalogNavigation);
-  if (faceFusionUnavailable()) {
-    return <CatalogRow title="FaceFusion" description="Face swap and enhancement"
-      storageKey="facefusion" installed={false} status={faceFusionUnavailableMessage}>
-      <p>FaceFusion setup and processing are unavailable in the Linux build of Xtudio.</p>
+  if (/Linux/i.test(navigator.userAgent)) {
+    return <CatalogRow storageKey="facefusion" title="FaceFusion" description="Face swap and enhancement" installed={faceFusionStatus?.state === "installed"}
+      status={faceFusionStatus?.state === "installed" ? "Installed" : "Not installed"} fact="Linux · Managed Python · ONNX Runtime">
+      <label><FieldLabel>Execution provider</FieldLabel>
+        <Select value={faceFusionRuntime} onValueChange={onSetFaceFusionRuntime}>
+          <SelectTrigger className="settings-select-trigger"><SelectValue /></SelectTrigger>
+          <SelectContent><SelectItem value="default">CPU</SelectItem><SelectItem value="cuda">CUDA · NVIDIA</SelectItem><SelectItem value="openvino">OpenVINO · Intel</SelectItem></SelectContent>
+        </Select>
+      </label>
+      <LinuxVideoRuntimeSettings tool="facefusion" provider={faceFusionRuntime} onProviderChange={onSetFaceFusionRuntime} />
     </CatalogRow>;
   }
   const faceFusionInstalled = faceFusionStatus?.state === "installed";

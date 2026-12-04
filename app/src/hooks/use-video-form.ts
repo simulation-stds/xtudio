@@ -36,8 +36,8 @@ export function useVideoForm({ inputPath, models, rifeModels }: UseVideoFormArgs
   const [rifeTtaTemporal, setRifeTtaTemporal] = useState(false);
   const [rifeUhd, setRifeUhd] = useState(false);
   const [faceFusionProcessor, setFaceFusionProcessor] = useState("swap_enhance");
-  const [faceFusionProvider, setFaceFusionProvider] = useState("directml");
-  const [faceFusionRuntime, setFaceFusionRuntime] = useState("directml");
+  const [faceFusionProvider, setFaceFusionProvider] = useState(/Linux/i.test(navigator.userAgent) ? "default" : "directml");
+  const [faceFusionRuntime, setFaceFusionRuntime] = useState(/Linux/i.test(navigator.userAgent) ? "default" : "directml");
   const [wan21Prompt, setWan21Prompt] = useState("");
   const [wan21Orientation, setWan21Orientation] = useState("horizontal");
   const [wan21Size, setWan21Size] = useState("832*480");
