@@ -104,7 +104,7 @@ export function useVideoMedia({
         end: info.duration,
       });
       setThumbnails(thumbs);
-      appendLog(thumbs.length ? `Generated ${thumbs.length} thumbnails.` : "No thumbnails were generated for this file.");
+      appendLog(thumbs.length ? `Loaded ${thumbs.length} thumbnails.` : "No thumbnails were available for this file.");
     } catch (error) {
       appendLog(`Load failed: ${String(error)}`);
     } finally {
@@ -137,7 +137,7 @@ export function useVideoMedia({
       setPreviewStart(nextStart);
       setPreviewEnd(nextEnd);
       setThumbnails(thumbs);
-      appendLog(thumbs.length ? `Generated ${thumbs.length} preview thumbnails.` : "No thumbnails were generated for this range.");
+      appendLog(thumbs.length ? `Loaded ${thumbs.length} preview thumbnails.` : "No thumbnails were available for this range.");
       setCurrentTime(nextStart);
       if (videoRef.current) {
         videoRef.current.currentTime = nextStart;
