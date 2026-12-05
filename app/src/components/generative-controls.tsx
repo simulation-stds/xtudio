@@ -78,6 +78,7 @@ type GenerativePromptBoxProps = {
   isRunning: boolean;
   disabled?: boolean;
   modelPicker: ReactNode;
+  utilities?: ReactNode;
   attachments?: {
     references: GenerativeReferenceItem[];
     onChoose: () => void;
@@ -94,10 +95,11 @@ type GenerativePromptBoxProps = {
   onCancel: () => void;
 };
 
-export function ModelPicker({ value, options, onChange, disabled }: {
+export function ModelPicker({ value, options, onChange, disabled, onManage }: {
   value: string;
   options: { value: string; label: string }[];
   onChange?: (value: string) => void;
+  onManage?: () => void;
   disabled?: boolean;
 }) {
   const label = options.find(option => option.value === value)?.label || "Choose model";
@@ -113,6 +115,7 @@ export function ModelPicker({ value, options, onChange, disabled }: {
           <DropdownMenu.RadioGroup value={value} onValueChange={onChange}>
             {options.map(option => <DropdownMenu.RadioItem key={option.value} value={option.value}>{option.label}</DropdownMenu.RadioItem>)}
           </DropdownMenu.RadioGroup>
+          {onManage && <DropdownMenu.Item onSelect={onManage}>Manage model…</DropdownMenu.Item>}
         </DropdownMenu.Content>
       </DropdownMenu.Portal>
     </DropdownMenu.Root>
@@ -127,6 +130,7 @@ export function GenerativePromptBox({
   disabled,
   modelPicker,
   attachments,
+  utilities,
   onPromptChange,
   onSubmit,
   onCancel,
@@ -180,6 +184,7 @@ export function GenerativePromptBox({
         disabled={isRunning} />
       <div className="generative-prompt-actions">
         <div className="generation-attachment-actions">
+          {utilities}
           {attachments && (
             <TooltipProvider delayDuration={350}>
               <Tooltip>

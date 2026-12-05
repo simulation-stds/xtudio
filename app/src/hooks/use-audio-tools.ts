@@ -485,6 +485,7 @@ export function useAudioTools({ appendLog, resetJobProgress, jobs, activeJobs }:
 
   return {
     audioRef,
+    loadAudio,
     audioPath,
     audioName,
     audioFileName,
