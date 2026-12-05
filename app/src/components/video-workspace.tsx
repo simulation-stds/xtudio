@@ -107,9 +107,9 @@ export function VideoWorkspace({
     videoPlayback.seek(stepVideoFrame(video.currentTime, direction, videoMedia.metadata.fps, videoMedia.metadata.duration));
   }
   const comparisonControls = reviewingInterpolation && <>
-    <FormRow label="Comparison view"><SelectControl value={comparisonView} onChange={value => setComparisonView(value as typeof comparisonView)}
+    <FormRow label="Comparison view" help="Choose how the processed video and original are displayed during comparison."><SelectControl value={comparisonView} onChange={value => setComparisonView(value as typeof comparisonView)}
       options={[{ value: "split", label: "Before / After" }, { value: "before", label: "Before only" }, { value: "after", label: "After only" }]} /></FormRow>
-    <FormRow label="Playback speed"><SelectControl value={comparisonSpeed} onChange={setComparisonSpeed}
+    <FormRow label="Playback speed" help="Changes preview playback speed without changing the saved video."><SelectControl value={comparisonSpeed} onChange={setComparisonSpeed}
       options={[{ value: "0.25", label: "0.25× · Slow motion" }, { value: "0.5", label: "0.5× · Slow motion" }, { value: "1", label: "1× · Normal" }]} /></FormRow>
     <p className="audio-settings-note">Step through the interpolated frames using the arrows beside Play. The original holds its source frames.</p>
   </>;
@@ -303,7 +303,7 @@ export function VideoWorkspace({
                   isLoading={videoMedia.isLoading} ready={Boolean(videoMedia.metadata)}
                   onFit={fitRange} onShowFull={showFullRange} />
                 {!reviewingResult && !isTrim && (
-                  <SwitchRow checked={editRange} onCheckedChange={setEditRange}>
+                  <SwitchRow help="Show or hide the timeline handles used to mark the export range." checked={editRange} onCheckedChange={setEditRange}>
                     Show trim handles
                   </SwitchRow>
                 )}

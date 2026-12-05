@@ -14,7 +14,7 @@ export function SkinEnhanceControls({ tools, showingSaved }: SkinProps) {
       <h3>{fromVosr ? "VOSR" : "Original"} vs. enhanced skin</h3>
       <div className="skin-strength">
         <div aria-hidden="true">Skin strength <code>{tools.skinStrength}%</code></div>
-        <RangeControl label="Skin strength" min={0} max={100} step={1} value={tools.skinStrength}
+        <RangeControl label="Skin strength" help="Sets how much enhanced detail is blended into the original image inside the mask." min={0} max={100} step={1} value={tools.skinStrength}
           onChange={value => tools.setSkinStrength(Number(value))} />
       </div>
       <div className="skin-strength-presets" role="group" aria-label="Skin strength presets">

@@ -299,7 +299,7 @@ export function ImagePreview({
               onPointerCancel={stopDitherPan} />
             {isOriginalSizeDither && !ditherComparePreview && isDitherReady && (
               <div className="image-preview-controls image-comparison-controls" role="group" aria-label="Preview controls">
-                <RangeControl label="Image zoom" min={25} max={1000} step={1} value={Math.round(ditherViewport.zoom * 100)}
+                <RangeControl label="Image zoom" help="Magnifies the preview for inspection. Export dimensions come from the canvas settings." min={25} max={1000} step={1} value={Math.round(ditherViewport.zoom * 100)}
                   displayValue={`${Math.round(ditherViewport.zoom * 100)}%`} onChange={value => {
                     if (Number(value) === 100) resetDitherViewport();
                     else updateDitherZoom(Number(value) / 100);

@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import { SecondaryButton } from "@/components/app-controls";
+import { FieldLabel, SecondaryButton } from "@/components/app-controls";
 import { SidebarAlert } from "@/components/sidebar-alert";
 import { Button } from "@/components/ui/button";
 
@@ -52,7 +52,7 @@ export function PreviewCacheSettings({ folder, savedFolder, defaultFolder, canBr
   return (
     <>
       <div className="settings-folder-row">
-        <div><h3>Preview cache</h3><code>{folder || defaultFolder || "preview-cache"}</code></div>
+        <div><h3><FieldLabel help="Stores timeline thumbnails so they can be reused when you reopen a video.">Preview cache</FieldLabel></h3><code>{folder || defaultFolder || "preview-cache"}</code></div>
         {canBrowse && <SecondaryButton type="button" aria-label="Browse preview cache folder" onClick={onBrowse}>Browse…</SecondaryButton>}
       </div>
       <p className="settings-note" role="status">Timeline thumbnails · {size}</p>

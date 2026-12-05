@@ -144,15 +144,15 @@ export function AudioSidebar({ onSetTrimRange, transcription, audioTools, modelR
               {!usesModel && (
                 <>
                   <div className="audio-format-fields">
-                    <FormRow label="Format"><SelectControl value={audioTools.outputFormat} onChange={audioTools.setOutputFormat} options={formatOptions} /></FormRow>
-                    {lossyFormat && <FormRow label="Bitrate"><SelectControl value={audioTools.bitrate} onChange={audioTools.setBitrate} options={bitrateOptions} /></FormRow>}
+                    <FormRow label="Format" help="Choose the audio file type. It controls which encoding options are available."><SelectControl value={audioTools.outputFormat} onChange={audioTools.setOutputFormat} options={formatOptions} /></FormRow>
+                    {lossyFormat && <FormRow label="Bitrate" help="Higher bitrates retain more detail in lossy audio and make larger files."><SelectControl value={audioTools.bitrate} onChange={audioTools.setBitrate} options={bitrateOptions} /></FormRow>}
                   </div>
                 </>
               )}
               {!usesModel && (
                 <InspectorPopover label="Sample rate & channels">
-                  <FormRow label="Sample rate"><SelectControl value={audioTools.sampleRate} onChange={audioTools.setSampleRate} options={sampleRateOptions} /></FormRow>
-                  <FormRow label="Channels"><SelectControl value={audioTools.channels} onChange={audioTools.setChannels} options={channelOptions} /></FormRow>
+                  <FormRow label="Sample rate" help="Number of audio samples per second. Keep the source rate to avoid resampling."><SelectControl value={audioTools.sampleRate} onChange={audioTools.setSampleRate} options={sampleRateOptions} /></FormRow>
+                  <FormRow label="Channels" help="Keep the original channel layout or mix the export to mono or stereo."><SelectControl value={audioTools.channels} onChange={audioTools.setChannels} options={channelOptions} /></FormRow>
                 </InspectorPopover>
               )}
             </section>

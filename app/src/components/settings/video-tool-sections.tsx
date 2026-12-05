@@ -72,7 +72,7 @@ export function FaceFusionToolSection({
   if (/Linux/i.test(navigator.userAgent)) {
     return <CatalogRow storageKey="facefusion" title="FaceFusion" description="Face swap and enhancement" installed={faceFusionStatus?.state === "installed"}
       status={faceFusionStatus?.state === "installed" ? "Installed" : "Not installed"} fact="Linux · Managed Python · ONNX Runtime">
-      <label><FieldLabel>Execution provider</FieldLabel>
+      <label><FieldLabel help="Choose which verified runtime backend processes faces on this system.">Execution provider</FieldLabel>
         <Select value={faceFusionRuntime} onValueChange={onSetFaceFusionRuntime}>
           <SelectTrigger className="settings-select-trigger"><SelectValue /></SelectTrigger>
           <SelectContent><SelectItem value="default">CPU</SelectItem><SelectItem value="cuda">CUDA · NVIDIA</SelectItem><SelectItem value="openvino">OpenVINO · Intel</SelectItem></SelectContent>

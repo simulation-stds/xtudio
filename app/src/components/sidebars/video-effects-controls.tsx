@@ -79,7 +79,7 @@ export function VideoEffectsControls({ tools }: { tools: Transcription }) {
               </FormRow>
               {settings.dither !== "none" && (
                 <>
-                  <FormRow label="Palette">
+                  <FormRow label="Palette" help="Choose which palette supplies colors for the dither effect.">
                     <SelectControl value={settings.palette} options={palettes}
                       onChange={value => effects.update({ palette: value as typeof settings.palette })} />
                   </FormRow>
@@ -107,7 +107,7 @@ export function VideoEffectsControls({ tools }: { tools: Transcription }) {
                 value={settings.contrast} min={0} max={3} step={0.01} onChange={contrast => effects.update({ contrast })} />
               <EffectRange label="Saturation" help="Adjust the intensity of colors."
                 value={settings.saturation} min={0} max={3} step={0.01} onChange={saturation => effects.update({ saturation })} />
-              <SwitchRow checked={settings.monochrome} onCheckedChange={monochrome => effects.update({ monochrome })}>Monochrome</SwitchRow>
+              <SwitchRow help="Converts the image to grayscale before applying the color treatment." checked={settings.monochrome} onCheckedChange={monochrome => effects.update({ monochrome })}>Monochrome</SwitchRow>
               <FormRow label="Posterization" help="Reduce the number of tonal levels in each color channel.">
                 <SelectControl value={String(settings.posterize)} options={posterization}
                   onChange={value => effects.update({ posterize: Number(value) })} />
@@ -128,14 +128,14 @@ export function VideoEffectsControls({ tools }: { tools: Transcription }) {
             </section>
             <section>
               <h3>Preview and export</h3>
-              <SwitchRow checked={effects.showComparison} onCheckedChange={effects.setShowComparison}>Compare original</SwitchRow>
-              <SwitchRow checked={effects.selectionOnly} onCheckedChange={effects.setSelectionOnly}>Export selection only</SwitchRow>
+              <SwitchRow help="Shows the source and effects preview side by side for inspection." checked={effects.showComparison} onCheckedChange={effects.setShowComparison}>Compare original</SwitchRow>
+              <SwitchRow help="Export the marked timeline range instead of the full video." checked={effects.selectionOnly} onCheckedChange={effects.setSelectionOnly}>Export selection only</SwitchRow>
               <SwitchRow checked={settings.affectSubtitles} onCheckedChange={affectSubtitles => effects.update({ affectSubtitles })}
                 help="Apply the effect after composing subtitles so the text is styled too.">
                 Apply effects to subtitles too
               </SwitchRow>
               {tools.project && (
-                <SwitchRow checked={effects.includeCaptions} onCheckedChange={effects.setIncludeCaptions}>
+                <SwitchRow help="Include the current subtitle project in the comparison and burn its captions into the exported MP4." checked={effects.includeCaptions} onCheckedChange={effects.setIncludeCaptions}>
                   Include subtitles in comparison and MP4
                 </SwitchRow>
               )}

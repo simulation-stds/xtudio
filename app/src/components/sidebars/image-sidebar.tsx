@@ -3,7 +3,7 @@ import { SavedOutputAlert } from "@/components/saved-output-alert";
 import { InspectorPopover } from "@/components/inspector-popover";
 import { workspaceTool } from "@/lib/workspace-tools";
 import type { ReactNode } from "react";
-import { FormRow, PrimaryButton, RangeControl, SecondaryButton, SelectControl, SwitchRow, type SelectOption } from "@/components/app-controls";
+import { FieldLabel, FormRow, PrimaryButton, RangeControl, SecondaryButton, SelectControl, SwitchRow, type SelectOption } from "@/components/app-controls";
 import { GenerativeSizeControls } from "@/components/generative-controls";
 import { DitherControls } from "@/components/sidebars/dither-controls";
 import { PaletteControls } from "@/components/sidebars/palette-controls";
@@ -301,7 +301,7 @@ function ImageCompressorControls({
   return (
     <section className="image-compressor-settings">
       <fieldset className="image-format-options">
-        <legend>Format</legend>
+        <legend><FieldLabel help="Choose the type of image file to create. The available formats depend on whether the source is animated.">Format</FieldLabel></legend>
         {formatOptions.map(option => (
           <Button key={option.value} type="button" data-selected={settings.format === option.value}
             variant={settings.format === option.value ? "default" : "outline"} aria-pressed={settings.format === option.value}
@@ -319,7 +319,7 @@ function ImageCompressorControls({
           displayValue={`${settings.quality}%`}
           onChange={(value) => onUpdate({ quality: Number(value) })} />
       )}
-      <SwitchRow checked={settings.compareOriginal} onCheckedChange={checked => onUpdate({ compareOriginal: checked })}>
+      <SwitchRow help="Shows the source and compressed preview together to reveal visible differences." checked={settings.compareOriginal} onCheckedChange={checked => onUpdate({ compareOriginal: checked })}>
         Compare original
       </SwitchRow>
       {canLossless && (

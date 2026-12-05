@@ -41,7 +41,8 @@ export function InfoTooltip({ text }: { text: string }) {
   return (
     <Tooltip>
       <TooltipTrigger asChild>
-        <Info className="app-icon help-icon" aria-label={text} tabIndex={0} />
+        <Info className="app-icon help-icon" role="img" aria-label={text} tabIndex={0}
+          onClick={event => event.preventDefault()} />
       </TooltipTrigger>
       <TooltipContent side="top" className="max-w-[280px]">
         {text}
@@ -57,7 +58,7 @@ export function HelpIcon({ text }: { text: string }) {
 export function FieldLabel({ children, help }: { children: ReactNode; help?: string }) {
   return (
     <span className="setting-label">
-      {children}
+      <span className="setting-label-text">{children}</span>
       {help && <InfoTooltip text={help} />}
     </span>
   );
@@ -141,6 +142,7 @@ export function RangeControl({
       <span className="range-control-value">
         <input
           type="range"
+          aria-label={label}
           min={min}
           max={max}
           step={step}

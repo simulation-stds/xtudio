@@ -310,7 +310,25 @@
   padding-inline: var(--app-space-2);
 }
 
-.image-comparison-controls .range-control > .setting-label {
+.image-comparison-controls .range-control,
+.skin-mask-size .range-control,
+.skin-strength .range-control {
+  display: flex;
+  align-items: center;
+}
+
+.image-comparison-controls .range-control-value,
+.skin-mask-size .range-control-value,
+.skin-strength .range-control-value {
+  flex: 1;
+  min-width: 0;
+}
+
+:is(.image-comparison-controls, .skin-mask-size, .skin-strength) .range-control > .setting-label:not(:has(> .help-icon)) {
+  display: none;
+}
+
+:is(.image-comparison-controls, .skin-mask-size, .skin-strength) .range-control .setting-label-text {
   position: absolute;
   width: 1px;
   height: 1px;
@@ -525,16 +543,6 @@
 .skin-mask-coverage-icon {
   display: grid;
   place-items: center;
-}
-
-.skin-mask-size .range-control > .setting-label,
-.skin-strength .range-control > .setting-label {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip-path: inset(50%);
-  white-space: nowrap;
 }
 
 .skin-mask-settings fieldset:disabled .range-control-value {
