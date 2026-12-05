@@ -55,6 +55,10 @@ function progressFromEvent(event: ProgressEvent) {
     return Math.max(0, Math.min(100, event.progress));
   }
 
+  // Model Compare reports aggregate progress explicitly. Its subprocess logs
+  // describe individual variations and cannot complete or restart the batch.
+  if (event.stage === "Model Compare") return null;
+
   const normalized = `${event.stage} ${event.message}`.toLowerCase();
   if (normalized.includes("cancel") || normalized.includes("failed")) return 0;
   if (

@@ -8,7 +8,7 @@ use hyper::{
     Method, Request, Response, StatusCode,
 };
 use hyper_util::rt::TokioIo;
-use std::{convert::Infallible, io, path::PathBuf, sync::Arc};
+use std::{collections::VecDeque, convert::Infallible, io, path::PathBuf, sync::Arc};
 use tokio::{
     fs::File,
     io::{AsyncReadExt, AsyncSeekExt, SeekFrom},
@@ -19,7 +19,10 @@ use tokio_util::io::ReaderStream;
 use uuid::Uuid;
 
 type Body = UnsyncBoxBody<Bytes, io::Error>;
-type Selection = Arc<RwLock<Option<Preview>>>;
+// Comparison players must be able to issue independent range requests. Keep a
+// bounded LRU of routes instead of replacing the previously registered stream.
+const MAX_PREVIEWS: usize = 32;
+type Selection = Arc<RwLock<VecDeque<Preview>>>;
 
 #[derive(Clone)]
 struct Preview {
@@ -52,15 +55,26 @@ async fn register(path: PathBuf, kind: &str) -> io::Result<String> {
         ));
     }
     let server = SERVER.get_or_try_init(start_server).await?;
-    let route = format!("/{kind}/{}", Uuid::new_v4());
-    let url = format!("http://127.0.0.1:{}{route}", server.port);
     let selection = if kind == "audio" {
         &server.audio
     } else {
         &server.video
     };
-    *selection.write().await = Some(Preview { route, path });
-    Ok(url)
+    let preview = remember_preview(&mut *selection.write().await, path, kind);
+    Ok(format!("http://127.0.0.1:{}{}", server.port, preview.route))
+}
+
+fn remember_preview(previews: &mut VecDeque<Preview>, path: PathBuf, kind: &str) -> Preview {
+    let preview = if let Some(index) = previews.iter().position(|preview| preview.path == path) {
+        previews.remove(index).expect("registered preview")
+    } else {
+        Preview { route: format!("/{kind}/{}", Uuid::new_v4()), path }
+    };
+    previews.push_back(preview.clone());
+    while previews.len() > MAX_PREVIEWS {
+        previews.pop_front();
+    }
+    preview
 }
 
 async fn start_server() -> io::Result<PreviewServer> {
@@ -96,8 +110,8 @@ async fn serve(request: Request<Incoming>, selection: &Selection) -> Response<Bo
     let selected = selection
         .read()
         .await
-        .as_ref()
-        .filter(|preview| preview.route == request.uri().path())
+        .iter()
+        .find(|preview| preview.route == request.uri().path())
         .cloned();
     let Some(preview) = selected else {
         return empty(StatusCode::NOT_FOUND);
@@ -239,5 +253,54 @@ mod cors_tests {
         ] {
             assert!(!super::allowed_origin(origin));
         }
+    }
+}
+
+
+#[cfg(test)]
+mod comparison_tests {
+    use super::*;
+    use std::io::{Read, Write};
+
+    fn range_request(url: &str, range: &str) -> Vec<u8> {
+        let (host, route) = url.strip_prefix("http://").unwrap().split_once('/').unwrap();
+        let mut connection = std::net::TcpStream::connect(host).unwrap();
+        connection.set_read_timeout(Some(std::time::Duration::from_secs(5))).unwrap();
+        write!(connection, "GET /{route} HTTP/1.1\r\nHost: {host}\r\nRange: bytes={range}\r\nConnection: close\r\n\r\n").unwrap();
+        let mut response = Vec::new();
+        connection.read_to_end(&mut response).unwrap();
+        assert!(response.starts_with(b"HTTP/1.1 206"), "{}", String::from_utf8_lossy(&response));
+        response
+    }
+
+    #[test]
+    fn original_and_result_routes_remain_seekable_after_both_are_registered() {
+        let temp = tempfile::tempdir().unwrap();
+        let result = temp.path().join("result.mp4");
+        let source = temp.path().join("original.mp4");
+        std::fs::write(&result, b"RESULT-0123456789").unwrap();
+        std::fs::write(&source, b"SOURCE-abcdefghij").unwrap();
+        let result_url = tauri::async_runtime::block_on(preview_url(result.clone())).unwrap();
+        let source_url = tauri::async_runtime::block_on(preview_url(source)).unwrap();
+        assert!(range_request(&result_url, "7-9").ends_with(b"012"));
+        assert!(range_request(&source_url, "7-9").ends_with(b"abc"));
+        // A later seek on the result must still work after reading the original.
+        assert!(range_request(&result_url, "10-12").ends_with(b"345"));
+        assert_eq!(tauri::async_runtime::block_on(preview_url(result)).unwrap(), result_url);
+    }
+
+    #[test]
+    fn route_registry_reuses_paths_and_evicts_only_the_least_recently_registered() {
+        let mut previews = VecDeque::new();
+        let first = remember_preview(&mut previews, PathBuf::from("first.mp4"), "video");
+        for index in 1..MAX_PREVIEWS {
+            remember_preview(&mut previews, PathBuf::from(format!("{index}.mp4")), "video");
+        }
+        let same = remember_preview(&mut previews, PathBuf::from("first.mp4"), "video");
+        assert_eq!(first.route, same.route);
+        remember_preview(&mut previews, PathBuf::from("new.mp4"), "video");
+        assert_eq!(previews.len(), MAX_PREVIEWS);
+        assert!(previews.iter().any(|preview| preview.route == first.route));
+        assert!(!previews.iter().any(|preview| preview.path == PathBuf::from("1.mp4")));
     }
 }

@@ -1,11 +1,16 @@
-import { useEffect, useRef, useState, type RefObject } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { CompareDivider } from "@/components/previews/compare-divider";
 import { useModelCompareInteraction } from "@/hooks/use-model-compare-interaction";
+import { attachVideoComparison } from "@/lib/video-comparison";
 import { localAssetSrc } from "@/lib/media-utils";
 
-export function VideoResultCompare({ sourcePath, sourceStart, resultRef, resultSrc }: {
+export function VideoResultCompare({ sourcePath, sourceStart, resultRef, resultSrc, sourceFps = 30, beforeLabel = "Original", afterLabel = "Upscaled", view = "split" }: {
   sourcePath: string;
+  sourceFps?: number;
+  beforeLabel?: string;
+  afterLabel?: string;
+  view?: "split" | "before" | "after";
   sourceStart: number;
   resultRef: RefObject<HTMLVideoElement | null>;
   resultSrc: string;
@@ -15,9 +20,20 @@ export function VideoResultCompare({ sourcePath, sourceStart, resultRef, resultS
   const [ready, setReady] = useState(false);
   const [loadError, setLoadError] = useState(false);
   const split = useModelCompareInteraction();
+  const [viewport, setViewport] = useState({ width: 0, height: 0 });
+  useLayoutEffect(() => {
+    const view = split.compareViewRef.current;
+    if (!view) return;
+    const measure = () => setViewport({ width: view.clientWidth, height: view.clientHeight });
+    const observer = new ResizeObserver(measure);
+    observer.observe(view);
+    measure();
+    return () => observer.disconnect();
+  }, [split.compareViewRef]);
 
   useEffect(() => {
     let active = true;
+    setSourceSrc(""); setReady(false); setLoadError(false);
     invoke<string | null>("video_preview_url", { path: sourcePath }).then(url => {
       if (active) setSourceSrc(url ?? localAssetSrc(sourcePath));
     }).catch(() => {
@@ -31,45 +47,25 @@ export function VideoResultCompare({ sourcePath, sourceStart, resultRef, resultS
     const result = resultRef.current;
     if (!source || !result || !resultSrc || !sourceSrc) return;
 
-    function sync(force = false) {
-      if (!source || !result || source.readyState < 1) return;
-      const time = Math.max(0, Math.min(source.duration, sourceStart + result.currentTime));
-      if (force || Math.abs(source.currentTime - time) > 0.1) source.currentTime = time;
-      source.playbackRate = result.playbackRate;
-      if (result.paused || result.seeking || result.ended || result.readyState < 3) source.pause();
-      else if (source.paused) void source.play().catch(() => {});
-    }
+    return attachVideoComparison(result, source, { sourceStart, sourceFps });
 
-    const follow = () => sync();
-    const align = () => sync(true);
-    const continuousEvents = ["timeupdate", "play", "playing", "pause", "waiting", "seeking", "ended", "ratechange"];
-    for (const event of continuousEvents) result.addEventListener(event, follow);
-    result.addEventListener("seeked", align);
-    source.addEventListener("loadedmetadata", align);
-    align();
+  }, [resultRef, resultSrc, sourceSrc, sourceStart, sourceFps]);
 
-    return () => {
-      for (const event of continuousEvents) result.removeEventListener(event, follow);
-      result.removeEventListener("seeked", align);
-      source.removeEventListener("loadedmetadata", align);
-      source.pause();
-    };
-  }, [resultRef, resultSrc, sourceSrc, sourceStart]);
-
+  const visibleSplit = view === "before" ? 100 : view === "after" ? 0 : split.compareSplit;
   return (
-    <div ref={split.compareViewRef} className="video-result-compare" aria-label="Compare original and upscaled video"
-      onPointerDown={ready ? event => split.startCompareInteraction(event, true) : undefined} onPointerMove={split.updateCompareInteraction}
+    <div ref={split.compareViewRef} className="video-result-compare" aria-label={`Compare ${beforeLabel} and ${afterLabel}`}
+      onPointerDown={ready && view === "split" ? event => split.startCompareInteraction(event, true) : undefined} onPointerMove={split.updateCompareInteraction}
       onPointerUp={split.stopCompareInteraction} onPointerCancel={split.stopCompareInteraction}>
       {sourceSrc && (
-        <div className="video-result-original" style={{ visibility: ready ? "visible" : "hidden", clipPath: `inset(0 ${100 - split.compareSplit}% 0 0)` }}>
-          <video ref={sourceRef} src={sourceSrc} muted playsInline preload="auto" aria-hidden="true"
+        <div className="video-result-original" style={{ visibility: ready ? "visible" : "hidden", width: `${visibleSplit}%` }}>
+          <video ref={sourceRef} style={{ width: viewport.width, height: viewport.height }} src={sourceSrc} muted playsInline preload="auto" aria-hidden="true"
             onCanPlay={() => setReady(true)} onError={() => { setReady(false); setLoadError(true); }} />
         </div>
       )}
       {ready && <>
-        <CompareDivider split={split.compareSplit} onChange={split.setCompareSplit} />
-        <span className="compare-label compare-label-left">Original</span>
-        <span className="compare-label compare-label-right">Upscaled</span>
+        {view === "split" && <CompareDivider split={split.compareSplit} onChange={split.setCompareSplit} beforeLabel={beforeLabel} />}
+        {view !== "after" && <span className="compare-label compare-label-left">{beforeLabel}</span>}
+        {view !== "before" && <span className="compare-label compare-label-right">{afterLabel}</span>}
       </>}
       {!ready && <p className="video-comparison-status" role={loadError ? "alert" : "status"}>
         {loadError ? "Could not load the original for comparison." : "Loading original…"}

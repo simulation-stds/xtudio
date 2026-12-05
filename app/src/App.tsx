@@ -21,7 +21,7 @@ import { installModelCatalog } from "@/lib/app-options";
 import { useToolState } from "@/hooks/use-tool-state";
 import { useVideoWorkspaceController } from "@/hooks/use-video-workspace-controller";
 import { appVersion, aspectRatios, ditherAlgorithmHelp, ditherAlgorithms } from "@/lib/app-options";
-import { formatTime, imageSource } from "@/lib/media-utils";
+import { imageSource } from "@/lib/media-utils";
 import failSoundUrl from "@/assets/sounds/fail.wav";
 import successSoundUrl from "@/assets/sounds/success.wav";
 import "@fontsource/roboto/latin-400.css";
@@ -233,12 +233,8 @@ function App() {
             jobStep={jobStep} />
         )}
 
-        {modelCompare.isCompareOpen && (
-          <ModelCompareDialog
-            modelCompare={modelCompare}
-            formatTime={formatTime}
-            imageSource={imageSource} />
-        )}
+        <ModelCompareDialog key={modelCompare.comparisonRun}
+          modelCompare={modelCompare} imageSource={imageSource} />
 
         <SettingsDialog
           transcription={transcription}

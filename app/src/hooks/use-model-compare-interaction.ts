@@ -5,7 +5,7 @@ type ComparePan = {
   y: number;
 };
 
-export function useModelCompareInteraction(constrainPan = false) {
+export function useModelCompareInteraction(constrainPan = false, fittedSize?: { width: number; height: number }, maxZoom = 10) {
   const compareViewRef = useRef<HTMLDivElement | null>(null);
   const [compareSplit, setCompareSplit] = useState(50);
   const [compareZoom, setCompareZoom] = useState(1);
@@ -16,8 +16,10 @@ export function useModelCompareInteraction(constrainPan = false) {
   function boundedPan(pan: ComparePan, zoom: number) {
     const view = compareViewRef.current;
     if (!constrainPan || !view) return pan;
-    const maxX = view.clientWidth * (zoom - 1) / 2;
-    const maxY = view.clientHeight * (zoom - 1) / 2;
+    const width = fittedSize?.width ?? view.clientWidth;
+    const height = fittedSize?.height ?? view.clientHeight;
+    const maxX = Math.max(0, (width * zoom - view.clientWidth) / 2);
+    const maxY = Math.max(0, (height * zoom - view.clientHeight) / 2);
     return {
       x: Math.max(-maxX, Math.min(maxX, pan.x)),
       y: Math.max(-maxY, Math.min(maxY, pan.y)),
@@ -86,7 +88,7 @@ export function useModelCompareInteraction(constrainPan = false) {
   function scrollCompare(event: WheelEvent<HTMLDivElement>) {
     event.preventDefault();
     const bounds = compareViewRef.current?.getBoundingClientRect();
-    const nextZoom = Math.max(1, Math.min(10, Number((compareZoom + (event.deltaY < 0 ? 0.2 : -0.2)).toFixed(2))));
+    const nextZoom = Math.max(1, Math.min(maxZoom, Number((compareZoom + (event.deltaY < 0 ? 0.2 : -0.2)).toFixed(2))));
     if (!bounds || nextZoom === compareZoom) return;
 
     const anchorX = event.clientX - bounds.left - bounds.width / 2;
@@ -107,6 +109,7 @@ export function useModelCompareInteraction(constrainPan = false) {
     compareSplit,
     compareZoom,
     compareTransform,
+    comparePan: visiblePan,
     compareDragMode,
     setCompareSplit,
     setCompareZoom,

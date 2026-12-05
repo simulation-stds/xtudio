@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { VideoEffectsComparison } from "@/components/previews/video-effects-comparison";
 import { SubtitleCaption, SubtitleEditor, SubtitleTimeline } from "@/components/transcription-tools";
 import type { Transcription } from "@/hooks/use-transcription";
@@ -9,6 +9,9 @@ import { SidebarAlert } from "@/components/sidebar-alert";
 import { SavedOutputAlert } from "@/components/saved-output-alert";
 import { PreviewRangeActions } from "@/components/previews/video-player-shell";
 import { VideoPreview } from "@/components/previews/video-preview";
+import { FormRow, SelectControl } from "@/components/app-controls";
+import { StepBack, StepForward } from "lucide-react";
+import { stepVideoFrame } from "@/lib/video-comparison";
 import { VideoResultCompare } from "@/components/previews/video-result-compare";
 import { MediaSourceBar } from "@/components/previews/media-source-bar";
 import { VideoSourceBar } from "@/components/previews/video-source-bar";
@@ -82,19 +85,45 @@ export function VideoWorkspace({
   const [editRange, setEditRange] = useState(false);
   const [showRunningSetup, setShowRunningSetup] = useState(false);
   const [generationSetupPath, setGenerationSetupPath] = useState("");
-  const [comparingUpscale, setComparingUpscale] = useState(false);
+  const [comparingResult, setComparingResult] = useState(false);
   const isTrim = videoForm.action === "trim_mp4";
-  const upscaleResult = videoForm.action === "realesrgan_upscale" && videoJobs.currentJob?.kind === "saved" ? videoJobs.currentJob : null;
-  const reviewingUpscale = Boolean(upscaleResult && videoMedia.inputPath === upscaleResult.outputPath);
-  const upscaleReviewActions = upscaleResult && (
+  const comparisonResult = ["realesrgan_upscale", "rife_interpolate"].includes(videoForm.action) && videoJobs.currentJob?.kind === "saved" ? videoJobs.currentJob : null;
+  const reviewingResult = Boolean(comparisonResult && videoMedia.inputPath === comparisonResult.outputPath);
+  const reviewingInterpolation = reviewingResult && videoForm.action === "rife_interpolate";
+  const [comparisonView, setComparisonView] = useState<"split" | "before" | "after">("split");
+  const [comparisonSpeed, setComparisonSpeed] = useState("1");
+  useEffect(() => {
+    const video = videoInteraction.videoRef.current;
+    if (!video || !reviewingInterpolation || !comparingResult) return;
+    const apply = () => { video.playbackRate = Number(comparisonSpeed); };
+    apply();
+    video.addEventListener("loadedmetadata", apply);
+    return () => { video.removeEventListener("loadedmetadata", apply); video.playbackRate = 1; };
+  }, [reviewingInterpolation, comparingResult, comparisonSpeed, videoMedia.previewSrc, videoInteraction.videoRef]);
+  function stepFrame(direction: -1 | 1) {
+    const video = videoInteraction.videoRef.current;
+    if (!video || !videoMedia.metadata || video.seeking) return;
+    video.pause();
+    videoPlayback.seek(stepVideoFrame(video.currentTime, direction, videoMedia.metadata.fps, videoMedia.metadata.duration));
+  }
+  const comparisonControls = reviewingInterpolation && <>
+    <FormRow label="Comparison view"><SelectControl value={comparisonView} onChange={value => setComparisonView(value as typeof comparisonView)}
+      options={[{ value: "split", label: "Before / After" }, { value: "before", label: "Before only" }, { value: "after", label: "After only" }]} /></FormRow>
+    <FormRow label="Playback speed"><SelectControl value={comparisonSpeed} onChange={setComparisonSpeed}
+      options={[{ value: "0.25", label: "0.25× · Slow motion" }, { value: "0.5", label: "0.5× · Slow motion" }, { value: "1", label: "1× · Normal" }]} /></FormRow>
+    <p className="audio-settings-note">Step through the interpolated frames using the arrows beside Play. The original holds its source frames.</p>
+  </>;
+
+  const resultReviewActions = comparisonResult && (
     <SecondaryButton type="button" disabled={videoMedia.isLoading} onClick={() => {
-      if (reviewingUpscale) {
-        setComparingUpscale(value => !value);
+      if (reviewingResult) {
+        setComparingResult(value => !value);
       } else {
-        setComparingUpscale(true);
-        void videoMedia.loadVideo(upscaleResult.outputPath);
+        setComparingResult(true);
+        setComparisonView("split");
+        void videoMedia.loadVideo(comparisonResult.outputPath);
       }
-    }}>{reviewingUpscale && comparingUpscale ? "Done comparing" : "Compare result"}</SecondaryButton>
+    }}>{reviewingResult && comparingResult ? "Done comparing" : "Compare result"}</SecondaryButton>
   );
   const isWan22 = videoForm.action === "wan22_generate";
   const isGenerating = isWan22 || videoForm.action === "wan21_generate";
@@ -198,8 +227,9 @@ export function VideoWorkspace({
         generationResult={reviewingGeneration && currentGeneration && (
           <GenerationSummary prompt={currentGeneration.prompt} references={currentGeneration.references.map(fileName)} model={modelLabel} />
         )}
-        reviewingUpscale={reviewingUpscale}
-        upscaleReviewActions={upscaleReviewActions}
+        reviewingResult={reviewingResult}
+        resultReviewActions={resultReviewActions}
+        reviewControls={comparingResult ? comparisonControls : null}
         jobProgress={jobProgress}
         jobStep={jobStep} />
       {isGenerating && videoJobs.currentJob?.kind === "running" && !showRunningSetup ? (
@@ -210,21 +240,28 @@ export function VideoWorkspace({
       ) : hasVideoPreview ? <div className="media-workspace-main">
         <VideoSourceBar media={videoMedia}
           onBackToTool={reviewingGeneration && currentGeneration ? () => setGenerationSetupPath(currentGeneration.path)
-            : reviewingUpscale && upscaleResult ? async () => {
-              setComparingUpscale(false);
-              await videoMedia.loadVideo(upscaleResult.inputPath);
-              videoInteraction.setTrimStart(upscaleResult.sourceStart);
-              videoInteraction.setTrimEnd(upscaleResult.sourceEnd);
+            : reviewingResult && comparisonResult ? async () => {
+              setComparingResult(false);
+              await videoMedia.loadVideo(comparisonResult.inputPath);
+              videoInteraction.setTrimStart(comparisonResult.sourceStart);
+              videoInteraction.setTrimEnd(comparisonResult.sourceEnd);
             } : captionsOpen ? () => transcription.setTab("log") : undefined}
           canOpenProject={isCaptionTool && Boolean(videoMedia.metadata) && !transcription.busy && !transcription.blocked && !transcription.isGroupingPreview}
           onOpenProject={() => void transcription.importProject()} />
         <div className="preview-stack video-preview-stack">
           <VideoPreview
-            caption={reviewingUpscale && upscaleResult ? comparingUpscale && videoMedia.previewSrc && (
-              <VideoResultCompare key={upscaleResult.outputPath} sourcePath={upscaleResult.inputPath} sourceStart={upscaleResult.sourceStart}
-                resultRef={videoInteraction.videoRef} resultSrc={videoMedia.previewSrc} />
+            caption={reviewingResult && comparisonResult ? comparingResult && videoMedia.previewSrc && (
+              <VideoResultCompare key={comparisonResult.outputPath} sourcePath={comparisonResult.inputPath} sourceStart={comparisonResult.sourceStart}
+                resultRef={videoInteraction.videoRef} resultSrc={videoMedia.previewSrc}
+                sourceFps={comparisonResult.sourceFps} view={reviewingInterpolation ? comparisonView : "split"}
+                beforeLabel={reviewingInterpolation ? `Before · ${comparisonResult.sourceFps.toFixed(3)} fps` : "Original"}
+                afterLabel={reviewingInterpolation ? `After · ${videoMedia.metadata?.fps.toFixed(3)} fps` : "Upscaled"} />
             ) : isCaptionTool ? <SubtitleCaption tools={transcription} />
               : videoForm.action === "video_effects" && <VideoEffectsComparison tools={transcription} videoRef={videoInteraction.videoRef} />}
+            transportControls={reviewingInterpolation && comparingResult && <>
+              <button type="button" disabled={!videoMedia.previewSrc} onClick={() => stepFrame(-1)} aria-label="Previous frame" title="Previous interpolated frame"><StepBack className="app-icon" /></button>
+              <button type="button" disabled={!videoMedia.previewSrc} onClick={() => stepFrame(1)} aria-label="Next frame" title="Next interpolated frame"><StepForward className="app-icon" /></button>
+            </>}
             videoRef={videoInteraction.videoRef}
             timelineRef={videoInteraction.timelineRef}
             thumbnailGridRef={videoInteraction.thumbnailGridRef}
@@ -246,7 +283,7 @@ export function VideoWorkspace({
             trimEndPercent={videoTimeline.trimEndPercent}
             thumbnails={videoMedia.thumbnails}
             waveformUrl={videoMedia.waveformUrl}
-            showTrim={!reviewingUpscale && (isTrim || editRange)}
+            showTrim={!reviewingResult && (isTrim || editRange)}
             onCanPlay={() => {
               if (videoInteraction.previewCanPlayLoggedRef.current) return;
               videoInteraction.previewCanPlayLoggedRef.current = true;
@@ -265,7 +302,7 @@ export function VideoWorkspace({
                   medium="Video" isFitted={videoTimeline.isPreviewFitted} canFit={videoTimeline.canFitSelection}
                   isLoading={videoMedia.isLoading} ready={Boolean(videoMedia.metadata)}
                   onFit={fitRange} onShowFull={showFullRange} />
-                {!reviewingUpscale && !isTrim && (
+                {!reviewingResult && !isTrim && (
                   <SwitchRow checked={editRange} onCheckedChange={setEditRange}>
                     Show trim handles
                   </SwitchRow>

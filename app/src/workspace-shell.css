@@ -338,7 +338,12 @@
   padding: var(--app-space-3);
   border: 1px solid var(--alert-border);
   background-color: color-mix(in srgb, var(--alert-tint) 13%, var(--app-panel));
-  background-image: repeating-linear-gradient(135deg, transparent 0 10px, var(--alert-stripe) 10px 11px);
+  /* Two diagonal strokes meet across each 16 px tile. Keep repetition at the
+     background layer so all stripes share the same rasterized spacing. */
+  background-image: linear-gradient(135deg,
+    transparent 22.8%, var(--alert-stripe) 22.8% 27.2%, transparent 27.2% 72.8%,
+    var(--alert-stripe) 72.8% 77.2%, transparent 77.2%);
+  background-size: 16px 16px;
 }
 
 .sidebar-alert:is([data-severity="setup"], [data-severity="cancelled"]) {

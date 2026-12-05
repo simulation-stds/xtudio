@@ -17,7 +17,7 @@ type JobResult = {
 
 type VideoJobStatus = { action: string; inputPath: string } & (
   | ({ kind: "running" } & RunningJob)
-  | { kind: "saved"; outputPath: string; sourceStart: number; sourceEnd: number }
+  | { kind: "saved"; outputPath: string; sourceStart: number; sourceEnd: number; sourceFps: number }
   | { kind: "failed"; error: string }
   | { kind: "cancelled" }
 );
@@ -249,7 +249,7 @@ export function useVideoJobs({
       recordVideoEtaRuntime(etaInput, performance.now() - startedAt);
       appendLog(`Done: ${result.outputPath}`);
       saveStatus({ ...jobSource, kind: "saved", outputPath: result.outputPath,
-        sourceStart: videoInteraction.trimStart, sourceEnd: videoInteraction.trimEnd });
+        sourceStart: videoInteraction.trimStart, sourceEnd: videoInteraction.trimEnd, sourceFps: metadata?.fps ?? 0 });
       if (isGenerativeVideo) {
         const generation = { path: result.outputPath, action,
           prompt: isWan22 ? videoForm.wan22Prompt : videoForm.wan21Prompt,

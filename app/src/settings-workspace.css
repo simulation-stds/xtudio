@@ -1,9 +1,3 @@
-[data-slot="dialog-overlay"].settings-backdrop {
-  background: rgb(0 0 0 / 32%);
-  -webkit-backdrop-filter: var(--app-preview-blur);
-  backdrop-filter: var(--app-preview-blur);
-}
-
 .settings-modal[data-slot="dialog-content"] {
   width: min(960px, calc(100vw - 48px));
   height: min(580px, calc(100dvh - 48px));

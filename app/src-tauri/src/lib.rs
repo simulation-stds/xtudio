@@ -872,8 +872,14 @@ struct ModelPreview {
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct ModelCompareResult {
-    original_data_url: String,
     previews: Vec<ModelPreview>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ModelCompareOriginal {
+    data_url: String,
+    total_work: f64,
 }
 
 #[derive(Serialize)]
@@ -4682,9 +4688,10 @@ async fn compare_realesrgan_models(
     tile_size: String,
     threads: String,
     job_id: Option<String>,
+    on_original: tauri::ipc::Channel<ModelCompareOriginal>,
 ) -> Result<ModelCompareResult, String> {
     jobs::spawn(job_id, move || {
-        compare_realesrgan_models_blocking(app, path, current_time, device, tile_size, threads)
+        compare_realesrgan_models_blocking(app, path, current_time, device, tile_size, threads, on_original)
     })
     .await
 }
@@ -4696,6 +4703,7 @@ fn compare_realesrgan_models_blocking(
     device: Option<String>,
     tile_size: String,
     threads: String,
+    on_original: tauri::ipc::Channel<ModelCompareOriginal>,
 ) -> Result<ModelCompareResult, String> {
     let _guard = realesrgan::lock()?;
     jobs::reset_legacy(&CANCEL_UPSCALE);
@@ -4729,10 +4737,25 @@ fn compare_realesrgan_models_blocking(
             source_frame.display()
         ));
     }
-    let original_data_url = image_data_url(&source_frame, "image/png")?;
+    let weights: Vec<f64> = models
+        .iter()
+        .map(|model| upscale_progress::comparison_work(&model.name, &model.scale))
+        .collect();
+    let total_work: f64 = weights.iter().sum();
+    on_original
+        .send(ModelCompareOriginal {
+            data_url: image_data_url(&source_frame, "image/png")?,
+            total_work,
+        })
+        .map_err(|error| error.to_string())?;
 
     let mut previews = Vec::new();
-    for model in models {
+    let mut completed_work = 0.0;
+    for (model, weight) in models.into_iter().zip(weights) {
+        jobs::check_cancelled(&CANCEL_UPSCALE)?;
+        let start = 5.0 + 93.0 * completed_work / total_work;
+        completed_work += weight;
+        let end = 5.0 + 93.0 * completed_work / total_work;
         emit_progress(&app, "Model Compare", format!("Testing {}", model.name));
         let model_dir = temp_dir.join(&model.name);
         fs::create_dir_all(&model_dir).map_err(|err| err.to_string())?;
@@ -4759,8 +4782,14 @@ fn compare_realesrgan_models_blocking(
         }
 
         let mut log = String::new();
-        if let Err(error) = run_stage(
-            &app, "Model Compare", &mut command, Some(executable_parent(&realesrgan)?), None, &mut log,
+        if let Err(error) = run_stage_progress(
+            &app,
+            "Model Compare",
+            &mut command,
+            Some(executable_parent(&realesrgan)?),
+            None,
+            &mut log,
+            JobProgressRange::new(start, end, "Generating model previews"),
         ) {
             jobs::check_cancelled(&CANCEL_UPSCALE)?;
             emit_progress(&app, "Model Compare", format!("{} failed: {error}", model.name));
@@ -4783,14 +4812,12 @@ fn compare_realesrgan_models_blocking(
         });
     }
 
+    jobs::check_cancelled(&CANCEL_UPSCALE)?;
     if previews.is_empty() {
-        Err("No model previews were generated.".into())
-    } else {
-        Ok(ModelCompareResult {
-            original_data_url,
-            previews,
-        })
+        return Err("No model previews were generated.".into());
     }
+    emit_progress_value(&app, "Model Compare", "Model previews ready".into(), Some(100.0));
+    Ok(ModelCompareResult { previews })
 }
 
 #[tauri::command]
@@ -6164,6 +6191,8 @@ fn report_stage_output(
     let (message, fraction) = if let Some(frames) = frames {
         let Some(update) = frames.update(line) else { return };
         update
+    } else if stage == "Model Compare" {
+        (line.to_string(), upscale_progress::tile_fraction(line))
     } else {
         (line.to_string(), None)
     };

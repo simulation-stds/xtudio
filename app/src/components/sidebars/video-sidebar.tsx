@@ -39,8 +39,9 @@ type VideoSidebarProps = {
   onOpenFonts: () => void;
   generationStatus: ReactNode;
   generationResult: ReactNode;
-  reviewingUpscale: boolean;
-  upscaleReviewActions: ReactNode;
+  reviewingResult: boolean;
+  resultReviewActions: ReactNode;
+  reviewControls: ReactNode;
   jobProgress: number;
   jobStep: string;
 };
@@ -63,8 +64,9 @@ export function VideoSidebar({
   onOpenFonts,
   generationStatus,
   generationResult,
-  reviewingUpscale,
-  upscaleReviewActions,
+  reviewingResult,
+  resultReviewActions,
+  reviewControls,
   jobProgress,
   jobStep,
 }: VideoSidebarProps) {
@@ -105,7 +107,7 @@ export function VideoSidebar({
     : videoForm.action === "trim_mp4" ? "Export trimmed video"
     : videoForm.action === "facefusion" ? "Process selection" : selectedTool?.label ?? "Run action";
   const currentJob = videoJobs.currentJob;
-  const status = generationStatus || (!reviewingUpscale && needsUpscaleSetup && currentJob?.kind !== "running" ? (
+  const status = generationStatus || (!reviewingResult && needsUpscaleSetup && currentJob?.kind !== "running" ? (
     <SidebarAlert severity="setup" title={isRife ? "Interpolation model missing" : "Upscale model missing"}
       detail={[isRife ? "RIFE" : "Real-ESRGAN", setupModel].filter(Boolean).join(" · ")}
       actions={<Button type="button" onClick={onOpenUpscaleSetup}>Set up model</Button>}>
@@ -125,7 +127,7 @@ export function VideoSidebar({
       {actionLabel}
     </PrimaryButton>
   );
-  const actionSettings = !generationResult && !reviewingUpscale && videoForm.action !== "transcribe" && hasSetup && (
+  const actionSettings = !generationResult && !reviewingResult && videoForm.action !== "transcribe" && hasSetup && (
     <VideoActionSettings
       videoForm={videoForm}
       videoMedia={videoMedia}
@@ -143,16 +145,16 @@ export function VideoSidebar({
 
   return (
     <WorkspaceInspector title={generationResult ? "Generated video" : isGenerativeVideo ? "WAN" : isTrim ? "Trim" : captionSettings ? "Subtitle settings" : selectedTool?.label ?? "Video"} status={status}
-      fileName={(reviewingUpscale || generationResult) && currentJob?.kind === "saved" ? fileName(currentJob.outputPath) : videoForm.outputName}
+      fileName={(reviewingResult || generationResult) && currentJob?.kind === "saved" ? fileName(currentJob.outputPath) : videoForm.outputName}
       fileExtension={isCaptionTool ? transcription.exportExtension : videoForm.action === "social_export" ? socialExtension(videoForm.socialFormat) : outputExtension(videoForm.action, videoForm.audioFormat)}
-      fileNameLocked={Boolean(reviewingUpscale || generationResult || videoJobs.isRunning || (isCaptionTool && transcription.busy))}
+      fileNameLocked={Boolean(reviewingResult || generationResult || videoJobs.isRunning || (isCaptionTool && transcription.busy))}
       onFileNameChange={videoForm.setOutputName} description={selectedTool?.description}
       actions={captionSettings ? <SubtitleSettingsActions tools={transcription} formId={groupingFormId} onOpenFonts={onOpenFonts} />
         : videoForm.action === "video_effects" ? <VideoEffectsExport tools={transcription} />
-        : reviewingUpscale ? upscaleReviewActions : !isGenerativeVideo && videoForm.action !== "transcribe" && (
+        : reviewingResult ? resultReviewActions : !isGenerativeVideo && videoForm.action !== "transcribe" && (
         <>{videoForm.action === "facefusion" && <SecondaryButton type="button" disabled={videoJobs.isRunning} onClick={filePickers.chooseFaceFusionSource}>
           {filePickers.faceFusionSourcePath ? "Replace image" : "Choose image"}
-        </SecondaryButton>}{upscaleReviewActions}{runAction}</>
+        </SecondaryButton>}{resultReviewActions}{runAction}</>
       )}>
       {isTrim && (
         <VideoTrimSettings start={videoInteraction.trimStart} end={videoInteraction.trimEnd} duration={videoMetrics.duration}
@@ -160,6 +162,7 @@ export function VideoSidebar({
       )}
 
       {generationResult}
+      {reviewControls}
 
       {isCaptionTool && <SubtitleOptions tools={transcription} groupingFormId={captionSettings ? groupingFormId : undefined} />}
       {isCaptionTool && (captionSettings ? (
@@ -172,7 +175,7 @@ export function VideoSidebar({
         </fieldset>
       ) : <div className="video-tool-settings">{actionSettings}</div>)}
 
-      {!isTrim && !reviewingUpscale && !isGenerativeVideo && !["facefusion", "contact_sheet", "video_effects"].includes(videoForm.action) && videoMedia.metadata && (
+      {!isTrim && !reviewingResult && !isGenerativeVideo && !["facefusion", "contact_sheet", "video_effects"].includes(videoForm.action) && videoMedia.metadata && (
         <div className="panel">
           <h2>Selection</h2>
           <p className="selection-time">{formatTimecode(videoInteraction.trimStart)} – {formatTimecode(videoInteraction.trimEnd)}</p>

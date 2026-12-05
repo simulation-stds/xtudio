@@ -1,5 +1,18 @@
 use std::collections::HashSet;
 
+// Use relative work for the whole comparison, since larger scales and the
+// x4plus networks take more time than the compact Anime Video models.
+pub fn comparison_work(model: &str, scale: &str) -> f64 {
+    let scale = scale.parse::<u32>().ok().filter(|scale| (2..=4).contains(scale)).unwrap_or(4);
+    let architecture = if model.starts_with("realesr-animevideov3") { 1.0 } else { 2.0 };
+    f64::from(scale * scale) / 4.0 * architecture
+}
+
+pub fn tile_fraction(line: &str) -> Option<f64> {
+    let percent = line.trim().strip_suffix('%')?.parse::<f64>().ok()?;
+    (0.0..=100.0).contains(&percent).then_some(percent / 100.0)
+}
+
 pub struct UpscaleFrameProgress {
     total: usize,
     completed: HashSet<usize>,
@@ -50,6 +63,16 @@ impl UpscaleFrameProgress {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn comparison_progress_only_accepts_real_tile_reports_and_weights_larger_models() {
+        assert_eq!(tile_fraction(" 63.25% "), Some(0.6325));
+        for line in ["Finished", "GPU error at 50%", "NaN%", "200%", "-2%"] {
+            assert_eq!(tile_fraction(line), None);
+        }
+        assert_eq!(comparison_work("realesr-animevideov3-x2", "2"), 1.0);
+        assert!(comparison_work("realesrgan-x4plus", "4") > comparison_work("realesr-animevideov3-x4", "4"));
+    }
 
     #[test]
     fn uses_saved_frame_ids_and_counts_out_of_order_completions() {

@@ -17,6 +17,7 @@ type Thumbnail = {
 
 type VideoPreviewProps = {
   caption?: ReactNode;
+  transportControls?: ReactNode;
   videoRef: RefObject<HTMLVideoElement | null>;
   timelineRef: RefObject<HTMLDivElement | null>;
   thumbnailGridRef: RefObject<HTMLDivElement | null>;
@@ -61,6 +62,7 @@ type VideoPreviewProps = {
 
 export function VideoPreview({
   caption,
+  transportControls,
   videoRef,
   timelineRef,
   thumbnailGridRef,
@@ -106,6 +108,7 @@ export function VideoPreview({
     <section className="preview video-preview">
       <VideoPlayerShell
         caption={caption}
+        transportControls={transportControls}
         videoRef={videoRef}
         videoSrc={videoSrc}
         isVideoMuted={isVideoMuted}

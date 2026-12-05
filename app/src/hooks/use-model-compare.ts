@@ -1,7 +1,6 @@
 import type { JobTracker, RunningJob } from "@/hooks/use-running-jobs";
 import { useState } from "react";
-import { invoke } from "@tauri-apps/api/core";
-import { useModelCompareInteraction } from "@/hooks/use-model-compare-interaction";
+import { Channel, invoke } from "@tauri-apps/api/core";
 import { fileName, formatTime } from "@/lib/media-utils";
 import { resolveModelDevice } from "@/lib/model-devices";
 
@@ -12,9 +11,12 @@ type ModelPreview = {
   data_url?: string;
 };
 
+type ModelCompareOriginal = {
+  dataUrl: string;
+  totalWork: number;
+};
+
 type ModelCompareResult = {
-  originalDataUrl?: string;
-  original_data_url?: string;
   previews: ModelPreview[];
 };
 
@@ -47,29 +49,16 @@ export function useModelCompare({
   const [isComparingModels, setIsComparingModels] = useState(false);
   const [compareError, setCompareError] = useState("");
   const [modelPreviews, setModelPreviews] = useState<ModelPreview[]>([]);
-  const [compareOriginal, setCompareOriginal] = useState("");
+  const [original, setOriginal] = useState<ModelCompareOriginal | null>(null);
+  const [comparisonStartedAt, setComparisonStartedAt] = useState(0);
   const [compareInputPath, setCompareInputPath] = useState("");
   const [selectedCompareModel, setSelectedCompareModel] = useState("");
   const [compareFrameTime, setCompareFrameTime] = useState(0);
-  const {
-    compareViewRef,
-    compareSplit,
-    compareZoom,
-    compareTransform,
-    compareDragMode,
-    setCompareSplit,
-    setCompareZoom,
-    setComparePan,
-    resetCompareInteraction,
-    startCompareInteraction,
-    updateCompareInteraction,
-    stopCompareInteraction,
-    scrollCompare,
-  } = useModelCompareInteraction();
+  const [comparisonRun, setComparisonRun] = useState(0);
 
   const selectedComparePreview = modelPreviews.find((item) => item.model === selectedCompareModel) || modelPreviews[0];
   const currentInputKey = inputPath.trim();
-  const hasCurrentVideoComparison = Boolean(compareOriginal && compareInputPath === currentInputKey);
+  const hasCurrentVideoComparison = Boolean(original?.dataUrl && modelPreviews.length && compareInputPath === currentInputKey);
 
   async function compareModels() {
     if (!metadata) {
@@ -89,22 +78,25 @@ export function useModelCompare({
     setIsComparingModels(true);
     setCompareError("");
     setModelPreviews([]);
-    setCompareOriginal("");
+    setOriginal(null);
+    setComparisonStartedAt(performance.now());
     setCompareInputPath(inputPath.trim());
     setSelectedCompareModel("");
     setCompareFrameTime(currentTime);
-    resetCompareInteraction();
+    setComparisonRun(run => run + 1);
     appendLog(`Testing Real-ESRGAN models at ${formatTime(currentTime)}...`);
     try {
+      const onOriginal = new Channel<ModelCompareOriginal>();
+      onOriginal.onmessage = setOriginal;
       const result = await invoke<ModelCompareResult>("compare_realesrgan_models", {
         jobId: id,
+        onOriginal,
         path: inputPath.trim(),
         currentTime,
         device: resolveModelDevice(selectedDevice, preferredModelDevice),
         tileSize,
         threads,
       });
-      setCompareOriginal(result.originalDataUrl || result.original_data_url || "");
       setCompareInputPath(inputPath.trim());
       setModelPreviews(result.previews);
       setSelectedCompareModel(result.previews[0]?.model || "");
@@ -131,18 +123,15 @@ export function useModelCompare({
   return {
     activity,
     cancel: () => activity ? jobs.cancel(activity.id) : Promise.resolve(),
-    compareViewRef,
     isCompareOpen,
     isComparingModels,
     compareError,
     modelPreviews,
-    compareOriginal,
+    compareOriginal: original?.dataUrl ?? "",
+    comparisonWork: original?.totalWork ?? 0,
+    comparisonStartedAt,
     compareFrameTime,
-    compareSplit,
-    compareZoom,
-    compareTransform,
-    compareDragMode,
-    setCompareSplit,
+    comparisonRun,
     selectedCompareModel,
     selectedComparePreview,
     hasCurrentVideoComparison,
@@ -150,15 +139,5 @@ export function useModelCompare({
     setSelectedCompareModel,
     compareModels,
     viewLastComparison,
-    startCompareInteraction,
-    updateCompareInteraction,
-    stopCompareInteraction,
-    scrollCompare,
-    zoomOutCompare: () => setCompareZoom((value) => Math.max(1, Number((value - 0.25).toFixed(2)))),
-    resetCompareZoom: () => {
-      setCompareZoom(1);
-      setComparePan({ x: 0, y: 0 });
-    },
-    zoomInCompare: () => setCompareZoom((value) => Math.min(4, Number((value + 0.25).toFixed(2)))),
   };
 }

@@ -30,7 +30,23 @@
 }
 
 .video-result-original {
+  right: auto;
+  overflow: hidden;
   pointer-events: none;
+  background: var(--app-canvas);
+}
+
+/* Give both decoded videos the same definite viewport. Clip the wrapper rather
+   than a composited video texture: WebKit can stretch object-fit with clip-path. */
+.video-shell > video,
+.video-result-original > video {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  object-fit: contain;
+  object-position: center;
 }
 
 .video-comparison-status {

@@ -13,6 +13,7 @@ type VideoMetadata = {
 
 export function VideoPlayerShell({
   caption,
+  transportControls,
   videoRef,
   videoSrc,
   isVideoMuted,
@@ -34,6 +35,7 @@ export function VideoPlayerShell({
   formatTime,
 }: {
   caption?: ReactNode;
+  transportControls?: ReactNode;
   videoRef: RefObject<HTMLVideoElement | null>;
   videoSrc: string;
   isVideoMuted: boolean;
@@ -77,15 +79,16 @@ export function VideoPlayerShell({
         ready={Boolean(videoSrc)} playing={isVideoPlaying} muted={isVideoMuted}
         currentTime={currentTime} duration={duration} formatTime={formatTime}
         onTogglePlayback={onTogglePlayback} onToggleMute={onToggleMute}
-        previewSettings={previewSettings} />
+        previewSettings={previewSettings} transportControls={transportControls} />
     </div>
   );
 }
 
 export function PreviewControls({
   ready, playing, muted, currentTime, duration, formatTime, onTogglePlayback,
-  onToggleMute, previewSettings,
+  onToggleMute, previewSettings, transportControls,
 }: {
+  transportControls?: ReactNode;
   ready: boolean;
   playing: boolean;
   muted: boolean;
@@ -103,6 +106,7 @@ export function PreviewControls({
           <button type="button" disabled={!ready} onClick={onTogglePlayback} aria-label={playing ? "Pause" : "Play"} title={playing ? "Pause" : "Play"}>
             {playing ? <Pause className="app-icon" /> : <Play className="app-icon" />}
           </button>
+          {transportControls}
           <span className="video-timecode">{formatTime(currentTime)} / {formatTime(duration)}</span>
           <button type="button" disabled={!ready} onClick={onToggleMute} aria-label={muted ? "Unmute" : "Mute"} title={muted ? "Unmute" : "Mute"}>
             {muted ? <VolumeX className="app-icon" /> : <Volume2 className="app-icon" />}

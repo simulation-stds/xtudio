@@ -196,8 +196,7 @@ export function SettingsDialog({
 
   return (
     <Dialog open={settingsState.isSettingsOpen} onOpenChange={changeDialogOpen}>
-      <DialogContent className={confirmDiscard ? "settings-modal settings-confirm-discard" : "settings-modal"}
-        overlayClassName="settings-backdrop">
+      <DialogContent className={confirmDiscard ? "settings-modal settings-confirm-discard" : "settings-modal"}>
         <DialogHeader className="settings-modal-header">
           <DialogTitle>Settings</DialogTitle>
           <DialogDescription className="sr-only">Preferences, folders, devices, and tool setup</DialogDescription>
