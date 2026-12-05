@@ -23,7 +23,9 @@ test("actions request only their dependencies", () => {
   assert.deepEqual(actionTools("image", "flux2", false), ["flux2", "cudaDevices", "devices"]);
   assert.deepEqual(actionTools("image", "vosr", false), ["vosr"]);
   assert.deepEqual(actionTools("image", "compress", false, "avif"), ["imagemagick", "libavif"]);
-  assert.deepEqual(settingsTools("video", "editing"), ["realesrgan", "rife"]);
+  assert.deepEqual(actionTools("video", "choose_upscale", true), ["ffmpeg", "ffprobe", "realesrgan", "flashvsr", "devices", "cudaDevices"]);
+  assert.deepEqual(actionTools("video", "flashvsr_upscale", true), ["ffmpeg", "ffprobe", "flashvsr", "cudaDevices"]);
+  assert.deepEqual(settingsTools("video", "editing"), ["realesrgan", "rife", "flashvsr"]);
   assert.deepEqual(settingsTools("must", "runtimes"), ["git", "conda"]);
   assert.deepEqual(settingsTools("must", "runtimes", true), ["git", "conda", "windowsDeveloperMode"]);
   assert.deepEqual(settingsTools("image", "generative"), ["flux2"]);
@@ -92,4 +94,21 @@ test("CUDA preferences never reuse Vulkan ordinals or guess between identical GP
   assert.equal(vulkanPreference("GPU-rtx", [...vulkan, { ...vulkan[1], id: "2" }], cuda), "");
   assert.equal(resolveModelDevice("favorite", cudaPreference("1", vulkan, cuda)), "GPU-rtx");
   assert.deepEqual(cudaDeviceOptions(cuda, "GPU-rtx").map(option => option.value), ["", "favorite", "GPU-rtx"]);
+});
+
+test("FlashVSR reports exact preset and custom dimensions", async () => {
+  const { flashVsrOutputSize, flashVsrScales } = await load("flashvsr");
+  const source = { width: 1708, height: 960 };
+  assert.deepEqual(flashVsrScales.map(option => option.value), ["1", "2", "3", "4", "custom"]);
+  for (const factor of [1, 2, 3, 4]) {
+    assert.deepEqual(flashVsrOutputSize(source, String(factor), "", ""), {
+      width: 1708 * factor, height: 960 * factor,
+    });
+  }
+  assert.deepEqual(flashVsrOutputSize({ ...source, rotation: -90 }, "2", "", ""), { width: 1920, height: 3416 });
+  assert.deepEqual(flashVsrOutputSize(source, "custom", "255", "447"), { width: 255, height: 447 });
+  for (const width of ["", "0", "127.5", "8193"]) {
+    assert.equal(flashVsrOutputSize(source, "custom", width, "447"), null);
+  }
+  assert.equal(flashVsrOutputSize(null, "4", "", ""), null);
 });

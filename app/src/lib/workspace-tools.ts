@@ -24,7 +24,7 @@ export const workspaceTools: Record<ToolCategory, { label: string; icon: typeof 
           { id: "contact_sheet", label: "Create a contact sheet", description: "Arrange sampled frames in a single image." },
         ] },
         { label: "Enhance", icon: WandSparkles, tools: [
-          { id: "realesrgan_upscale", label: "Upscale video", description: "Compare Real-ESRGAN models and increase resolution." },
+          { id: "choose_upscale", label: "Upscale video", description: "Choose an upscaler, compare models, and increase video resolution." },
           { id: "rife_interpolate", label: "Interpolate frames", description: "Generate intermediate frames to smooth motion." },
           { id: "facefusion", label: "Swap or enhance faces", description: "Process faces using FaceFusion." },
         ] },
@@ -90,6 +90,7 @@ export const workspaceTools: Record<ToolCategory, { label: string; icon: typeof 
 };
 
 export function workspaceTool(category: ToolCategory, action: string) {
-  const id = action === "wan21_generate" ? "wan22_generate" : action;
+  const id = action === "wan21_generate" ? "wan22_generate"
+    : category === "video" && ["realesrgan_upscale", "flashvsr_upscale"].includes(action) ? "choose_upscale" : action;
   return workspaceTools[category].columns.flat().flatMap(group => group.tools).find(tool => tool.id === id);
 }

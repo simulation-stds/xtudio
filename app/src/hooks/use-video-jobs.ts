@@ -1,3 +1,4 @@
+import { flashVsrOutputSize } from "@/lib/flashvsr";
 import { useCallback, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { jobKey, type JobTracker, type RunningJob } from "@/hooks/use-running-jobs";
@@ -82,6 +83,13 @@ export function useVideoJobs({
     const isWan21 = videoForm.action === "wan21_generate";
     const isWan22 = videoForm.action === "wan22_generate";
     const isGenerativeVideo = isWan21 || isWan22;
+    if (action === "choose_upscale") return;
+    const flashSize = action === "flashvsr_upscale"
+      ? flashVsrOutputSize(metadata, videoForm.flashScale, videoForm.flashWidth, videoForm.flashHeight) : null;
+    if (action === "flashvsr_upscale" && !flashSize) {
+      appendLog("Choose a valid FlashVSR output size.");
+      return;
+    }
     if (!metadata && !isGenerativeVideo) {
       appendLog("Load a video before running a job.");
       return;
@@ -120,7 +128,7 @@ export function useVideoJobs({
     try {
       const effectiveSocialFps = videoForm.socialFps === "auto" ? String(metadata?.fps || 24) : videoForm.socialFps;
       const request = (command: string, args: Record<string, unknown>) => invoke<JobResult>(command, { ...args, jobId: id });
-      const effectiveDevice = isGenerativeVideo
+      const effectiveDevice = isGenerativeVideo || action === "flashvsr_upscale"
         ? resolveModelDevice(videoForm.selectedCudaDevice, preferredCudaDevice)
         : resolveModelDevice(videoForm.selectedDevice, preferredModelDevice);
       const result =
@@ -165,6 +173,14 @@ export function useVideoJobs({
                 offloadModel: videoForm.wan22OffloadModel,
                 convertModelDtype: videoForm.wan22ConvertModelDtype,
                 t5Cpu: videoForm.wan22T5Cpu,
+              },
+            })
+          : flashSize
+          ? await request("run_flashvsr_job", {
+              options: {
+                inputPath: inputPath.trim(), outputName: videoForm.outputName,
+                ...flashSize, device: effectiveDevice, decoding: videoForm.flashDecode,
+                trimStart: videoInteraction.trimStart, trimEnd: videoInteraction.trimEnd,
               },
             })
           : videoForm.action === "realesrgan_upscale"

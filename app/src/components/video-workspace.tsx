@@ -51,7 +51,7 @@ type VideoWorkspaceProps = {
   preferredModelDevice: string;
   log: string[];
   onRetryToolChecks?: () => void;
-  onOpenUpscaleSetup: () => void;
+  onOpenUpscaleSetup: (engine?: "realesrgan" | "flashvsr") => void;
   onOpenFonts: () => void;
   onOpenWanSetup: () => void;
   jobProgress: number;
@@ -87,7 +87,7 @@ export function VideoWorkspace({
   const [generationSetupPath, setGenerationSetupPath] = useState("");
   const [comparingResult, setComparingResult] = useState(false);
   const isTrim = videoForm.action === "trim_mp4";
-  const comparisonResult = ["realesrgan_upscale", "rife_interpolate"].includes(videoForm.action) && videoJobs.currentJob?.kind === "saved" ? videoJobs.currentJob : null;
+  const comparisonResult = ["realesrgan_upscale", "flashvsr_upscale", "rife_interpolate"].includes(videoForm.action) && videoJobs.currentJob?.kind === "saved" ? videoJobs.currentJob : null;
   const reviewingResult = Boolean(comparisonResult && videoMedia.inputPath === comparisonResult.outputPath);
   const reviewingInterpolation = reviewingResult && videoForm.action === "rife_interpolate";
   const [comparisonView, setComparisonView] = useState<"split" | "before" | "after">("split");

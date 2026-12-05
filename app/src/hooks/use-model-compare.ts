@@ -18,6 +18,7 @@ type ModelCompareOriginal = {
 
 type ModelCompareResult = {
   previews: ModelPreview[];
+  unavailable?: { model: string; reason: string }[];
 };
 
 type UseModelCompareArgs = {
@@ -27,6 +28,7 @@ type UseModelCompareArgs = {
   selectedDevice: string;
   preferredModelDevice: string;
   tileSize: string;
+  flashDevice: string;
   threads: string;
   appendLog: (message: string) => void;
   jobs: JobTracker;
@@ -40,6 +42,7 @@ export function useModelCompare({
   selectedDevice,
   preferredModelDevice,
   tileSize,
+  flashDevice,
   threads,
   appendLog,
   jobs,
@@ -52,6 +55,8 @@ export function useModelCompare({
   const [original, setOriginal] = useState<ModelCompareOriginal | null>(null);
   const [comparisonStartedAt, setComparisonStartedAt] = useState(0);
   const [compareInputPath, setCompareInputPath] = useState("");
+  const [unavailable, setUnavailable] = useState<NonNullable<ModelCompareResult["unavailable"]>>([]);
+  const [includesFlash, setIncludesFlash] = useState(false);
   const [selectedCompareModel, setSelectedCompareModel] = useState("");
   const [compareFrameTime, setCompareFrameTime] = useState(0);
   const [comparisonRun, setComparisonRun] = useState(0);
@@ -60,7 +65,7 @@ export function useModelCompare({
   const currentInputKey = inputPath.trim();
   const hasCurrentVideoComparison = Boolean(original?.dataUrl && modelPreviews.length && compareInputPath === currentInputKey);
 
-  async function compareModels() {
+  async function compare(includeFlash: boolean) {
     if (!metadata) {
       appendLog("Load a video before testing models.");
       return;
@@ -78,13 +83,15 @@ export function useModelCompare({
     setIsComparingModels(true);
     setCompareError("");
     setModelPreviews([]);
+    setUnavailable([]);
+    setIncludesFlash(includeFlash);
     setOriginal(null);
     setComparisonStartedAt(performance.now());
     setCompareInputPath(inputPath.trim());
     setSelectedCompareModel("");
     setCompareFrameTime(currentTime);
     setComparisonRun(run => run + 1);
-    appendLog(`Testing Real-ESRGAN models at ${formatTime(currentTime)}...`);
+    appendLog(`Comparing upscale models at ${formatTime(currentTime)}...`);
     try {
       const onOriginal = new Channel<ModelCompareOriginal>();
       onOriginal.onmessage = setOriginal;
@@ -96,9 +103,12 @@ export function useModelCompare({
         device: resolveModelDevice(selectedDevice, preferredModelDevice),
         tileSize,
         threads,
+        includeFlash,
+        flashDevice,
       });
       setCompareInputPath(inputPath.trim());
       setModelPreviews(result.previews);
+      setUnavailable(result.unavailable ?? []);
       setSelectedCompareModel(result.previews[0]?.model || "");
       appendLog(`Generated ${result.previews.length} model previews.`);
     } catch (error) {
@@ -137,7 +147,11 @@ export function useModelCompare({
     hasCurrentVideoComparison,
     setIsCompareOpen,
     setSelectedCompareModel,
-    compareModels,
+    unavailable,
+    includesFlash,
+    compareModels: () => compare(false),
+    compareAllModels: () => compare(true),
+    retryComparison: () => compare(includesFlash),
     viewLastComparison,
   };
 }

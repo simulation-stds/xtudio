@@ -30,6 +30,10 @@ export function useVideoForm({ inputPath, models, rifeModels }: UseVideoFormArgs
   const [rifeMultiplier, setRifeMultiplier] = useState("2");
   const [crf, setCrf] = useState("18");
   const [encoderPreset, setEncoderPreset] = useState("medium");
+  const [flashScale, setFlashScale] = useState("4");
+  const [flashWidth, setFlashWidth] = useState("");
+  const [flashHeight, setFlashHeight] = useState("");
+  const [flashDecode, setFlashDecode] = useState("segmented");
   const [tileSize, setTileSize] = useState("0");
   const [threads, setThreads] = useState("1:2:2");
   const [rifeTtaSpatial, setRifeTtaSpatial] = useState(false);
@@ -156,6 +160,10 @@ export function useVideoForm({ inputPath, models, rifeModels }: UseVideoFormArgs
     setCrf,
     setEncoderPreset,
     setTileSize,
+    flashScale, setFlashScale,
+    flashWidth, setFlashWidth,
+    flashHeight, setFlashHeight,
+    flashDecode, setFlashDecode,
     setThreads,
     setRifeTtaSpatial,
     setRifeTtaTemporal,

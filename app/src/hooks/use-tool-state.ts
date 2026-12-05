@@ -6,6 +6,7 @@ export type ToolStatus = {
   ffmpeg: string | null;
   ffprobe: string | null;
   realesrgan: string | null;
+  flashvsr: string | null;
   rife: string | null;
   supir: string | null;
   vosr: string | null;

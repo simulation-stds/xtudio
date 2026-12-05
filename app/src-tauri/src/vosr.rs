@@ -601,21 +601,6 @@ pub(crate) fn cancel_vosr() {
     CANCEL.store(true, Ordering::SeqCst);
 }
 
-fn valid_cuda_device(device: &str) -> bool {
-    device.is_empty()
-        || device.parse::<u32>().is_ok()
-        || device.strip_prefix("GPU-").is_some_and(|uuid| {
-            uuid.len() == 36
-                && uuid.bytes().enumerate().all(|(index, byte)| {
-                    if [8, 13, 18, 23].contains(&index) {
-                        byte == b'-'
-                    } else {
-                        byte.is_ascii_hexdigit()
-                    }
-                })
-        })
-}
-
 fn validate(options: &Options) -> Result<(), String> {
     if ![1, 2, 4].contains(&options.upscale) || ![256, 512].contains(&options.tile_size) {
         return Err("Choose a supported upscale factor and tile size.".into());
@@ -632,7 +617,7 @@ fn validate(options: &Options) -> Result<(), String> {
             "Choose supported VOSR advanced settings and overlaps smaller than each tile.".into(),
         );
     }
-    if !valid_cuda_device(&options.device) {
+    if !crate::valid_cuda_device(&options.device) {
         return Err("Choose an NVIDIA GPU or Auto.".into());
     }
     if !Path::new(&options.input_path).is_file() {
@@ -993,7 +978,7 @@ pub(crate) async fn run_skin_enhance(
     use_vosr_runtime: Option<bool>,
 ) -> Result<JobResult, String> {
     crate::jobs::spawn(job_id, move || {
-        if !valid_cuda_device(&device) {
+        if !crate::valid_cuda_device(&device) {
             return Err("Choose an NVIDIA GPU or Auto.".into());
         }
         check_skin_source(&input_path)?;

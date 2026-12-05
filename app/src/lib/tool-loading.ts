@@ -4,6 +4,8 @@ export function actionTools(category: string, action: string, hasVideo: boolean,
   if (category === "audio") return ["ffmpeg", "ffprobe"];
   if (category === "video") {
     const selected: Record<string, ToolKey[]> = {
+      choose_upscale: ["realesrgan", "flashvsr", "devices", "cudaDevices"],
+      flashvsr_upscale: ["flashvsr", "cudaDevices"],
       realesrgan_upscale: ["realesrgan", "devices", "cudaDevices"], rife_interpolate: ["rife", "devices", "cudaDevices"],
       facefusion: ["facefusion"], wan21_generate: ["wan21", "cudaDevices", "devices"], wan22_generate: ["wan22", "cudaDevices", "devices"],
     };
@@ -24,7 +26,7 @@ export function settingsTools(tab: string, subtab: string, isWindows = false): T
     if (subtab === "runtimes") return isWindows ? ["git", "conda", "windowsDeveloperMode"] : ["git", "conda"];
     return ["ffmpeg", "ffprobe", "imagemagick"];
   }
-  if (tab === "video") return subtab === "generative" ? ["facefusion", "wan21", "wan22"] : ["realesrgan", "rife"];
+  if (tab === "video") return subtab === "generative" ? ["facefusion", "wan21", "wan22"] : ["realesrgan", "rife", "flashvsr"];
   if (tab === "image") return subtab === "generative" ? ["flux2"] : ["vosr", "oxipng", "libavif", "libwebp", "mozjpeg"];
   return [];
 }

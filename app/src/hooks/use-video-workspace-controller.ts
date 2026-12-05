@@ -11,7 +11,7 @@ import { useVideoJobs } from "@/hooks/use-video-jobs";
 import { useVideoMedia } from "@/hooks/use-video-media";
 import { useVideoPlayback } from "@/hooks/use-video-playback";
 import { useVideoTimeline } from "@/hooks/use-video-timeline";
-import { cudaPreference, defaultModelDevice, vulkanPreference } from "@/lib/model-devices";
+import { cudaPreference, defaultModelDevice, resolveModelDevice, vulkanPreference } from "@/lib/model-devices";
 
 type UseVideoWorkspaceControllerArgs = {
   appendLog: (message: string) => void;
@@ -125,6 +125,7 @@ export function useVideoWorkspaceController({
     selectedDevice: videoForm.selectedDevice,
     preferredModelDevice: vulkanDevice,
     tileSize: videoForm.tileSize,
+    flashDevice: resolveModelDevice(videoForm.selectedCudaDevice, cudaDevice),
     threads: videoForm.threads,
     appendLog,
     jobs,

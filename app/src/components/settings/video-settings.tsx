@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 import { CatalogFamily, CatalogToolRow } from "./catalog-tool-row";
 import { SecondaryButton } from "@/components/app-controls";
 import { FaceFusionToolSection, Flux2ToolSection, ModelFamilySection, Wan21ToolSection, Wan22ToolSection } from "@/components/settings/video-tool-sections";
+import { FlashVsrRuntimeSettings } from "@/components/settings/flashvsr-runtime-settings";
 import { Accordion } from "@/components/ui/accordion";
 import type { FaceFusionStatus, Flux2Status, ToolStatus, ToolStorage, Wan21Status, Wan22Status } from "@/hooks/use-tool-state";
 import { imageCodecToolCatalog, type ImageCodecTool, type ModelSettingsRow, type ModelTool } from "@/lib/app-options";
@@ -132,6 +133,9 @@ export function VideoSettings({
         onInstallModel={onUpdateRealEsrgan}
         onRepairRuntime={() => onUpdateRealEsrgan()}
         errors={modelSetupErrors} />
+      <CatalogFamily value="flashvsr" title="FlashVSR" description="Multi-frame video restoration" count={tools?.flashvsr ? "1/1 installed" : "0/1 installed"}>
+        <FlashVsrRuntimeSettings path={tools?.flashvsr} />
+      </CatalogFamily>
       <FaceFusionToolSection
         faceFusionStatus={faceFusionStatus}
         faceFusionRuntime={faceFusionRuntime}

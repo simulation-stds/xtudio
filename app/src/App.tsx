@@ -184,7 +184,11 @@ function App() {
             log={log}
             onRetryToolChecks={retryToolChecks}
             onOpenFonts={openFontSettings}
-            onOpenUpscaleSetup={() => {
+            onOpenUpscaleSetup={(engine) => {
+              if (engine === "flashvsr" || videoForm.action === "flashvsr_upscale") {
+                settingsState.openToolSettings("video", "flashvsr", "FlashVSR");
+                return;
+              }
               const family = videoForm.action === "rife_interpolate" ? "rife" : "realesrgan";
               const name = family === "rife" ? videoForm.selectedRifeModel : videoForm.selectedModel;
               const selected = installModelCatalog[family].find(model => model.name === name);

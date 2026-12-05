@@ -141,7 +141,9 @@ export function ModelCompareDialog({ modelCompare, imageSource }: ModelCompareDi
             <SelectControl value={modelCompare.selectedCompareModel} onChange={modelCompare.setSelectedCompareModel}
               disabled={!modelCompare.modelPreviews.length}
               options={modelCompare.modelPreviews.length
-                ? modelCompare.modelPreviews.map(preview => ({ value: preview.model, label: modelLabel(preview) }))
+                ? modelCompare.modelPreviews.map(preview => ({ value: preview.model, label: (modelCompare.includesFlash && preview.model !== "FlashVSR" ? "Real-ESRGAN · " : "") + modelLabel(preview) })).concat(modelCompare.unavailable.map(item => ({
+                    value: item.model, label: `${item.model} · ${item.reason}`, disabled: true,
+                  })))
                 : [{ value: "", label: "Choose model" }]} />
           </label>
           <div className="model-compare-zoom" role="group" aria-label="Preview zoom">
@@ -172,7 +174,7 @@ export function ModelCompareDialog({ modelCompare, imageSource }: ModelCompareDi
               <img className="compare-image" src={imageSource(selected)} alt={`${modelLabel(selected)} preview`} draggable={false} style={imageBox} />
             </div>
             <CompareDivider split={comparison.compareSplit} onChange={comparison.setCompareSplit} />
-            <span className="compare-label compare-label-right">{modelLabel(selected)} · {selected.scale}×</span>
+            <span className="compare-label compare-label-right">{modelLabel(selected)}{selected.scale && ` · ${selected.scale}×`}</span>
           </>}
           {isLoading && <div className="model-compare-loading">
             <div className="model-compare-progress">
@@ -189,7 +191,7 @@ export function ModelCompareDialog({ modelCompare, imageSource }: ModelCompareDi
           {modelCompare.compareError && <div className="model-compare-state" data-has-original={hasImages}>
             <SidebarAlert severity={cancelled ? "cancelled" : "failure"}
               title={cancelled ? "Comparison cancelled" : "Couldn’t generate model previews"}
-              actions={<SecondaryButton type="button" onClick={modelCompare.compareModels}>Retry</SecondaryButton>}>
+              actions={<SecondaryButton type="button" onClick={modelCompare.retryComparison}>Retry</SecondaryButton>}>
               <p>{modelCompare.compareError}</p>
             </SidebarAlert>
           </div>}

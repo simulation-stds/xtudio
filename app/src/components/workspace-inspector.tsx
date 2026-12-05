@@ -6,7 +6,7 @@ import { FormRow, InfoIconsVisibility } from "@/components/app-controls";
 import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 
-export function WorkspaceInspector({ title, description, children, actions, status, fileName, onFileNameChange, fileNameLocked, fileExtension, statusAfterFileName }: {
+export function WorkspaceInspector({ title, description, children, actions, status, fileName, onFileNameChange, fileNameLocked, fileExtension, statusAfterFileName, hideFileName }: {
   title: string;
   description?: string;
   children: ReactNode;
@@ -17,6 +17,7 @@ export function WorkspaceInspector({ title, description, children, actions, stat
   actions?: ReactNode;
   status?: ReactNode;
   statusAfterFileName?: boolean;
+  hideFileName?: boolean;
 }) {
   const titleId = useId();
   const formatId = useId();
@@ -41,14 +42,14 @@ export function WorkspaceInspector({ title, description, children, actions, stat
       <div className="workspace-inspector-settings">{children}</div>
       <div className="workspace-inspector-footer">
         {!statusAfterFileName && status}
-        <FormRow label="File name">
+        {!hideFileName && <FormRow label="File name">
           <div className="output-filename">
             <Input value={outputNameStem(fileName)} readOnly={fileNameLocked} placeholder="Enter file name"
               aria-label="File name" aria-describedby={formatId} spellCheck={false}
               onChange={event => onFileNameChange(outputFileName(event.currentTarget.value, fileExtension.split(" + ")[0]))} />
             <span id={formatId} className="output-filename-format" title="Format is set by the export options">{extension}</span>
           </div>
-        </FormRow>
+        </FormRow>}
         {statusAfterFileName && status}
         {actions && <div className="workspace-inspector-actions">{actions}</div>}
       </div>

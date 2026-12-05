@@ -25,6 +25,7 @@ mod wan_linux;
 #[cfg(target_os = "linux")]
 mod supir;
 mod upscale_progress;
+mod flashvsr;
 #[cfg(target_os = "linux")]
 mod video_preview_stream;
 mod video_waveform;
@@ -873,6 +874,13 @@ struct ModelPreview {
 #[serde(rename_all = "camelCase")]
 struct ModelCompareResult {
     previews: Vec<ModelPreview>,
+    unavailable: Vec<ModelCompareUnavailable>,
+}
+
+#[derive(Serialize)]
+struct ModelCompareUnavailable {
+    model: String,
+    reason: &'static str,
 }
 
 #[derive(Serialize)]
@@ -1255,6 +1263,9 @@ async fn probe_tool(app: tauri::AppHandle, tool: String) -> Result<Value, String
         if tool == "vosr" {
             let status = vosr::status(&app)?;
             return Ok(serde_json::json!({ "path": status.runtime_ready.then(|| status.path.clone()), "status": status }));
+        }
+        if tool == "flashvsr" {
+            return Ok(serde_json::json!({ "path": flashvsr::ready_path() }));
         }
         probe_tool_blocking(&tool)
     })
@@ -1773,6 +1784,21 @@ fn list_realesrgan_models() -> Result<Vec<RealEsrganModel>, String> {
     }
     models.sort_by(|left, right| left.name.cmp(&right.name));
     Ok(models)
+}
+
+fn valid_cuda_device(device: &str) -> bool {
+    device.is_empty()
+        || device.parse::<u32>().is_ok()
+        || device.strip_prefix("GPU-").is_some_and(|uuid| {
+            uuid.len() == 36
+                && uuid.bytes().enumerate().all(|(index, byte)| {
+                    if [8, 13, 18, 23].contains(&index) {
+                        byte == b'-'
+                    } else {
+                        byte.is_ascii_hexdigit()
+                    }
+                })
+        })
 }
 
 fn detect_cuda_devices() -> Result<Vec<RealEsrganDevice>, String> {
@@ -4689,9 +4715,12 @@ async fn compare_realesrgan_models(
     threads: String,
     job_id: Option<String>,
     on_original: tauri::ipc::Channel<ModelCompareOriginal>,
+    include_flash: Option<bool>,
+    flash_device: Option<String>,
 ) -> Result<ModelCompareResult, String> {
     jobs::spawn(job_id, move || {
-        compare_realesrgan_models_blocking(app, path, current_time, device, tile_size, threads, on_original)
+        compare_realesrgan_models_blocking(app, path, current_time, device, tile_size, threads,
+            on_original, include_flash.unwrap_or(false), flash_device.unwrap_or_default())
     })
     .await
 }
@@ -4704,20 +4733,36 @@ fn compare_realesrgan_models_blocking(
     tile_size: String,
     threads: String,
     on_original: tauri::ipc::Channel<ModelCompareOriginal>,
+    include_flash: bool,
+    flash_device: String,
 ) -> Result<ModelCompareResult, String> {
+    if !current_time.is_finite() || !valid_cuda_device(&flash_device) {
+        return Err("Choose a valid comparison time and CUDA device.".into());
+    }
     let _guard = realesrgan::lock()?;
     jobs::reset_legacy(&CANCEL_UPSCALE);
     jobs::check_cancelled(&CANCEL_UPSCALE)?;
     let ffmpeg = find_tool("ffmpeg").ok_or("FFmpeg was not found.")?;
-    let realesrgan = find_tool("realesrgan-ncnn-vulkan").ok_or("Real-ESRGAN was not found.")?;
+    let realesrgan = find_tool("realesrgan-ncnn-vulkan");
     let input_path = PathBuf::from(path);
     if !input_path.exists() {
         return Err("Input video does not exist.".into());
     }
 
-    let models = list_realesrgan_models()?;
-    if models.is_empty() {
-        return Err("No Real-ESRGAN models were found.".into());
+    let models = if realesrgan.is_some() { list_realesrgan_models()? } else { Vec::new() };
+    let flash_ready = include_flash && flashvsr::ready_path().is_some();
+    let mut unavailable = Vec::new();
+    if include_flash && models.is_empty() {
+        unavailable.push(ModelCompareUnavailable { model: "Real-ESRGAN".into(), reason: "Needs Setup" });
+    }
+    if include_flash && !flash_ready {
+        unavailable.push(ModelCompareUnavailable {
+            model: "FlashVSR".into(),
+            reason: if cfg!(target_os = "linux") { "Needs Setup" } else { "Linux only" },
+        });
+    }
+    if models.is_empty() && !flash_ready {
+        return Err("Set up an upscale model in Settings → Video.".into());
     }
 
     let temp = tempfile::tempdir().map_err(|e|e.to_string())?;
@@ -4741,7 +4786,8 @@ fn compare_realesrgan_models_blocking(
         .iter()
         .map(|model| upscale_progress::comparison_work(&model.name, &model.scale))
         .collect();
-    let total_work: f64 = weights.iter().sum();
+    let flash_work = if flash_ready { 12.0 } else { 0.0 };
+    let total_work = weights.iter().sum::<f64>() + flash_work;
     on_original
         .send(ModelCompareOriginal {
             data_url: image_data_url(&source_frame, "image/png")?,
@@ -4760,7 +4806,8 @@ fn compare_realesrgan_models_blocking(
         let model_dir = temp_dir.join(&model.name);
         fs::create_dir_all(&model_dir).map_err(|err| err.to_string())?;
         let model_output = model_dir.join("preview.png");
-        let mut command = Command::new(&realesrgan);
+        let executable = realesrgan.as_deref().ok_or("Real-ESRGAN was not found.")?;
+        let mut command = Command::new(executable);
         command
             .arg("-i")
             .arg(&source_frame)
@@ -4786,13 +4833,16 @@ fn compare_realesrgan_models_blocking(
             &app,
             "Model Compare",
             &mut command,
-            Some(executable_parent(&realesrgan)?),
+            Some(executable_parent(executable)?),
             None,
             &mut log,
             JobProgressRange::new(start, end, "Generating model previews"),
         ) {
             jobs::check_cancelled(&CANCEL_UPSCALE)?;
             emit_progress(&app, "Model Compare", format!("{} failed: {error}", model.name));
+            if include_flash {
+                unavailable.push(ModelCompareUnavailable { model: model.name, reason: "Preview failed" });
+            }
             continue;
         }
 
@@ -4802,6 +4852,9 @@ fn compare_realesrgan_models_blocking(
                 "Model Compare",
                 format!("{} did not create {}", model.name, model_output.display()),
             );
+            if include_flash {
+                unavailable.push(ModelCompareUnavailable { model: model.name, reason: "Preview failed" });
+            }
             continue;
         }
 
@@ -4812,12 +4865,30 @@ fn compare_realesrgan_models_blocking(
         });
     }
 
+    let mut flash_error = None;
+    if flash_ready {
+        jobs::check_cancelled(&CANCEL_UPSCALE)?;
+        let start = 5.0 + 93.0 * completed_work / total_work;
+        emit_progress_value(&app, "Model Compare", "Testing FlashVSR".into(), Some(start));
+        let progress = JobProgressRange::new(start, 98.0, "Restoring the comparison clip");
+        match flashvsr::preview(&app, &input_path, current_time.max(0.0), &flash_device, temp_dir, progress)
+            .and_then(|path| image_data_url(&path, "image/png"))
+        {
+            Ok(data_url) => previews.push(ModelPreview { model: "FlashVSR".into(), scale: String::new(), data_url }),
+            Err(error) => {
+                jobs::check_cancelled(&CANCEL_UPSCALE)?;
+                emit_progress(&app, "Model Compare", format!("FlashVSR preview failed: {error}"));
+                unavailable.push(ModelCompareUnavailable { model: "FlashVSR".into(), reason: "Preview failed" });
+                flash_error = Some(error);
+            }
+        }
+    }
     jobs::check_cancelled(&CANCEL_UPSCALE)?;
     if previews.is_empty() {
-        return Err("No model previews were generated.".into());
+        return Err(flash_error.unwrap_or_else(|| "No model previews were generated.".into()));
     }
     emit_progress_value(&app, "Model Compare", "Model previews ready".into(), Some(100.0));
-    Ok(ModelCompareResult { previews })
+    Ok(ModelCompareResult { previews, unavailable })
 }
 
 #[tauri::command]
@@ -9899,6 +9970,8 @@ pub fn run() {
             delete_image_codec_tool,
             update_realesrgan,
             realesrgan::realesrgan_status,
+            flashvsr::install_flashvsr,
+            flashvsr::run_flashvsr_job,
             realesrgan::check_realesrgan,
             realesrgan::uninstall_realesrgan,
             update_rife,

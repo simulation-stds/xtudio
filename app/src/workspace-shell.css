@@ -818,3 +818,122 @@
   font-size: 12px;
   white-space: nowrap;
 }
+
+.upscale-chooser,
+.flashvsr-settings {
+  display: grid;
+  gap: var(--app-space-3);
+}
+
+.upscale-chooser h3,
+.upscale-model-card h4 {
+  margin: 0;
+  font-size: 0.875rem;
+  font-weight: 500;
+  line-height: 1.25rem;
+}
+
+.upscale-chooser p,
+.upscale-card-content dl,
+.upscale-card-heading > span {
+  color: var(--muted-foreground);
+  font-size: 0.75rem;
+  line-height: 1rem;
+}
+
+.upscale-chooser p {
+  margin: var(--app-space-1) 0 0;
+}
+
+.upscale-model-card {
+  background: var(--app-raised);
+  border: 1px solid var(--app-control-line);
+}
+
+.upscale-card-content {
+  display: grid;
+  gap: var(--app-space-2);
+  padding: var(--app-space-3);
+}
+
+.upscale-card-heading {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--app-space-2);
+}
+
+.upscale-card-heading [data-needs-setup="true"] {
+  color: var(--app-warning);
+}
+
+.upscale-card-content dl,
+.flashvsr-facts {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: var(--app-space-1) var(--app-space-2);
+  margin: 0;
+}
+
+.upscale-card-content dd,
+.flashvsr-facts dd {
+  margin: 0;
+  text-align: right;
+  color: var(--foreground);
+}
+
+.upscale-model-card .upscale-card-action {
+  width: 100%;
+  border-color: transparent;
+  background: var(--primary);
+  color: var(--primary-foreground);
+}
+
+.upscale-model-card .upscale-card-action[data-needs-setup="true"] {
+  background: var(--app-warning);
+  color: var(--primary-foreground);
+}
+
+.upscale-model-card .upscale-card-action:hover:not(:disabled) {
+  filter: brightness(1.09);
+}
+
+.workspace-inspector-actions .upscale-compare-all {
+  width: 100%;
+}
+
+.flashvsr-settings {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  gap: var(--app-space-2);
+}
+
+.flashvsr-facts {
+  align-items: center;
+  min-height: var(--app-control-height);
+  color: var(--muted-foreground);
+}
+
+.flashvsr-facts output {
+  font-family: var(--app-mono-font);
+  font-size: 0.75rem;
+}
+
+.flashvsr-settings > .form-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) min(58%, 152px);
+  align-items: center;
+}
+
+.flashvsr-dimensions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--app-space-2);
+}
+
+.workspace-inspector-actions .flashvsr-export {
+  flex: 0 1 auto;
+  min-width: min(100%, 160px);
+}
