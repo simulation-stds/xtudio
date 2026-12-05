@@ -1,7 +1,8 @@
 # Design references
 
-Use this folder for reviewed design references. Local captures are kept under `screenshots/` and are ignored by Git. Captures may contain project media, workstation paths, settings, or run logs. Use synthetic or approved media and review any capture before adding it to a PR. The reviewed vector identity export is under `Identity/`.
+Start with the [Xtudio design guide](../DESIGN.md) for approved Figma references, shared components, and visual review. The [Settings tool map](settings-tool-map.md) records the earlier design exploration. Use the current Figma states linked from the guide for implementation.
 
+Local captures are kept under `screenshots/` and are ignored by Git. Captures may contain project media, workstation paths, settings, or run logs. Use synthetic or approved media and review any capture before adding it to a PR. The reviewed vector identity export is under `Identity/`.
 
 ## Export filenames
 
