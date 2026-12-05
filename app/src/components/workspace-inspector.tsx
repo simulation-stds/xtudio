@@ -42,7 +42,7 @@ export function WorkspaceInspector({ title, description, children, actions, stat
       <div className="workspace-inspector-settings">{children}</div>
       <div className="workspace-inspector-footer">
         {!statusAfterFileName && status}
-        {!hideFileName && <FormRow label="File name">
+        {!hideFileName && <FormRow label="File name" help="Choose the output file name. The selected export format determines its extension.">
           <div className="output-filename">
             <Input value={outputNameStem(fileName)} readOnly={fileNameLocked} placeholder="Enter file name"
               aria-label="File name" aria-describedby={formatId} spellCheck={false}

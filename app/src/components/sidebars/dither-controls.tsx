@@ -1,4 +1,4 @@
-import { AspectRatioControl, ColorControl, FormRow, RangeControl, SelectControl, SwitchRow, type SelectOption } from "@/components/app-controls";
+import { AspectRatioControl, ColorControl, FieldLabel, FormRow, RangeControl, SelectControl, SwitchRow, type SelectOption } from "@/components/app-controls";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { defaultDitherSettings, type DitherAlgorithm, type DitherSettings } from "@/lib/app-options";
@@ -68,7 +68,7 @@ function DitherColorModeControls({
   return (
     <>
       <div className="image-color-mode">
-        <span>Color mode</span>
+        <FieldLabel help="Keep the source colors, or map the image to a palette you choose.">Color mode</FieldLabel>
         <div className="dither-mode-switch" role="group" aria-label="Dither color mode">
           <Button type="button" className={!ditherSettings.usePalette ? "active" : ""} onClick={() => onUpdateDitherSettings({ usePalette: false })} aria-pressed={!ditherSettings.usePalette}>
             Source colors

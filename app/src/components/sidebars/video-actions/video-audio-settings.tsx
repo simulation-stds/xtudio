@@ -7,7 +7,7 @@ type VideoAudioSettingsProps = {
 
 export function VideoAudioSettings({ audioFormat, onSetAudioFormat }: VideoAudioSettingsProps) {
   return (
-    <FormRow label="Format">
+    <FormRow label="Format" help="WAV preserves uncompressed audio. MP3 produces a smaller, lossy file.">
       <SelectControl
         value={audioFormat}
         onChange={onSetAudioFormat}

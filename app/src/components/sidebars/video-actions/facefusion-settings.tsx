@@ -37,7 +37,7 @@ export function FaceFusionSettings({
           <span title={faceFusionSourceName}>{faceFusionSourcePath ? faceFusionSourceName : "Choose image"}</span>
         </Button>
       </FormRow>
-      <FormRow label="Processor preset">
+      <FormRow label="Processor preset" help="Choose face swapping, face enhancement, or both for the selected video.">
         <SelectControl
           value={faceFusionProcessor}
           onChange={onSetFaceFusionProcessor}

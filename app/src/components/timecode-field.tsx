@@ -1,11 +1,13 @@
 import { useId, useState, type Ref } from "react";
+import { FieldLabel } from "@/components/app-controls";
 import { Input } from "@/components/ui/input";
 import { formatTimecode, parseTimecode } from "@/lib/media-utils";
 
-export function TimecodeField({ className, label, value, minimum, maximum, disabled, onChange, inputRef }: {
+export function TimecodeField({ className, label, help, value, minimum, maximum, disabled, onChange, inputRef }: {
   inputRef?: Ref<HTMLInputElement>;
   className?: string;
   label: string;
+  help?: string;
   value: number;
   minimum: number;
   maximum: number;
@@ -29,9 +31,9 @@ export function TimecodeField({ className, label, value, minimum, maximum, disab
   return (
     <div className={className}>
       <label>
-        <span>{label}</span>
+        <FieldLabel help={help}>{label}</FieldLabel>
         <Input ref={inputRef} disabled={disabled} value={draft ?? formatTimecode(value)} spellCheck={false}
-          aria-invalid={invalid} aria-describedby={invalid ? errorId : undefined}
+          aria-label={label} aria-invalid={invalid} aria-describedby={invalid ? errorId : undefined}
           onChange={event => { setInvalid(false); setDraft(event.currentTarget.value); }}
           onBlur={commit}
           onKeyDown={event => {

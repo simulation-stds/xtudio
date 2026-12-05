@@ -27,13 +27,13 @@ export function FlashVsrSettings({ form, source, devices, preferredDevice, disab
 
   return <fieldset className="flashvsr-settings" disabled={disabled} aria-label="FlashVSR settings">
     <dl className="flashvsr-facts"><dt>Engine</dt><dd>FlashVSR v1.1</dd></dl>
-    <FormRow label="Scale"><SelectControl value={form.flashScale} onChange={changeScale} options={flashVsrScales} disabled={disabled} /></FormRow>
+    <FormRow label="Scale" help="Choose a size multiplier or enter custom output dimensions."><SelectControl value={form.flashScale} onChange={changeScale} options={flashVsrScales} disabled={disabled} /></FormRow>
     {form.flashScale === "custom" && <div className="flashvsr-dimensions">
-      <FormRow label="Width">
+      <FormRow label="Width" help="Output width in pixels when Custom scale is selected.">
         <Input aria-label="Output width in pixels" type="number" min={1} max={maxFlashVsrDimension}
           value={form.flashWidth} onChange={event => form.setFlashWidth(event.target.value)} />
       </FormRow>
-      <FormRow label="Height">
+      <FormRow label="Height" help="Output height in pixels when Custom scale is selected.">
         <Input aria-label="Output height in pixels" type="number" min={1} max={maxFlashVsrDimension}
           value={form.flashHeight} onChange={event => form.setFlashHeight(event.target.value)} />
       </FormRow>
@@ -42,11 +42,11 @@ export function FlashVsrSettings({ form, source, devices, preferredDevice, disab
       <dt>Output size</dt><dd><output aria-live="polite">{size ? `${size.width} × ${size.height} px` : "—"}</output></dd>
     </dl>
     {source && !size && <small role="alert">Use whole dimensions from 1 to {maxFlashVsrDimension} px.</small>}
-    <FormRow label="CUDA device">
+    <FormRow label="CUDA device" help="Choose the NVIDIA GPU that runs FlashVSR.">
       <SelectControl value={form.selectedCudaDevice} onChange={form.setSelectedCudaDevice} disabled={disabled}
         options={cudaDeviceOptions(devices, preferredDevice)} />
     </FormRow>
-    <FormRow label="Decoding">
+    <FormRow label="Decoding" help="Segmented decoding uses less memory. Full clip decodes the entire selection at once.">
       <SelectControl value={form.flashDecode} onChange={form.setFlashDecode} disabled={disabled}
         options={[{ value: "segmented", label: "Segmented" }, { value: "full", label: "Full clip" }]} />
     </FormRow>

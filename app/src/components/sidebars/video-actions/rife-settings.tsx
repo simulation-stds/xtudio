@@ -68,19 +68,19 @@ export function RifeSettings({
 
   return (
     <div className="settings-grid">
-      <FormRow label="Model">
+      <FormRow label="Model" help="Choose the RIFE model used to generate intermediate frames.">
         <SelectControl value={selectedRifeModel} onChange={onSetSelectedRifeModel} options={modelOptions} />
       </FormRow>
-      <FormRow label="Multiplier">
+      <FormRow label="Multiplier" help="Sets the exported frame rate to two, four, or eight times the source rate.">
         <SelectControl value={rifeMultiplier} onChange={onSetRifeMultiplier} options={[{ value: "2", label: "2x FPS" }, { value: "4", label: "4x FPS" }, { value: "8", label: "8x FPS" }]} />
       </FormRow>
-      <FormRow label="Device">
+      <FormRow label="Device" help="Choose the processing device for frame interpolation.">
         <SelectControl value={selectedDevice} onChange={onSetSelectedDevice} options={deviceOptions} />
       </FormRow>
       <FormRow label="CRF" help="Constant Rate Factor for the reassembled interpolated video. Lower is larger and cleaner; 18 is high quality.">
         <SelectControl value={crf} onChange={onSetCrf} options={crfOptions.map((value) => ({ value, label: value }))} />
       </FormRow>
-      <FormRow label="Encoder Preset">
+      <FormRow label="Encoder Preset" help="A slower encoder preset can reduce the file size at the same CRF, but takes longer.">
         <SelectControl value={encoderPreset} onChange={onSetEncoderPreset} options={[{ value: "slow", label: "slow" }, { value: "medium", label: "medium" }, { value: "fast", label: "fast" }]} />
       </FormRow>
       <FormRow label="Threads" help="Pipeline threads as load:process:save. 1:2:2 is balanced; 1:1:1 is safest; 2:4:2 is more aggressive.">

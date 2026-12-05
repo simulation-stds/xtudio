@@ -46,7 +46,7 @@ export function SocialExportSettings({
 }: SocialExportSettingsProps) {
   return (
     <div className="settings-grid">
-      <FormRow label="Format">
+      <FormRow label="Format" help="Choose the output file type for the selected video range.">
         <SelectControl
           value={socialFormat}
           onChange={onSetSocialFormat}
@@ -78,7 +78,7 @@ export function SocialExportSettings({
           <FormRow label="CRF" help="Constant Rate Factor for H.264. Lower values are larger and cleaner; 18 is high quality.">
             <SelectControl value={socialCrf} onChange={onSetSocialCrf} options={crfOptions.map((value) => ({ value, label: value }))} />
           </FormRow>
-          <FormRow label="Preset">
+          <FormRow label="Preset" help="A slower MP4 preset can compress more efficiently at the same CRF.">
             <SelectControl
               value={socialPreset}
               onChange={onSetSocialPreset}
@@ -89,7 +89,7 @@ export function SocialExportSettings({
                 { value: "fast", label: "fast" },
               ]} />
           </FormRow>
-          <SwitchRow checked={socialIncludeAudio} onCheckedChange={onSetSocialIncludeAudio}>
+          <SwitchRow help="Keep the source audio track in the MP4 export." checked={socialIncludeAudio} onCheckedChange={onSetSocialIncludeAudio}>
             Include audio
           </SwitchRow>
         </>
@@ -104,7 +104,7 @@ export function SocialExportSettings({
             value={socialQuality}
             displayValue={socialQuality}
             onChange={onSetSocialQuality} />
-          <SwitchRow checked={socialLoop} onCheckedChange={onSetSocialLoop}>
+          <SwitchRow help="Sets the animation to repeat in players that support looping." checked={socialLoop} onCheckedChange={onSetSocialLoop}>
             Loop animation
           </SwitchRow>
           {socialFormat === "apng" && <p>Animated PNG can get large quickly.</p>}

@@ -34,7 +34,7 @@ export function AudioModelSettings({ audioModels }: { audioModels: ReturnType<ty
         disabled={Boolean(busy) || (!status && !errors[model])}
         onAction={() => void (ready || errors[model] ? refresh(model) : manage(model, false, model === "bandit" ? device : undefined))}>
         {model === "bandit" && (
-          <FormRow label="BANDIT runtime">
+          <FormRow label="BANDIT runtime" help="Choose which installed BANDIT runtime to use for stem separation.">
               <SelectControl
                 value={device}
                 disabled={Boolean(busy)}

@@ -481,7 +481,7 @@ export function useSkinMaskEditor({
           </div>
         </div>
         <div className="skin-mask-setting" role="group" aria-label="Detection area">
-          <FieldLabel>Detection area</FieldLabel>
+          <FieldLabel help="Use the whole image or draw a crop to focus detection on a smaller area.">Detection area</FieldLabel>
           <div className="skin-mask-choices">
             <SecondaryButton type="button" disabled={!ready} aria-pressed={drawingCrop}
               onClick={() => selectTool(drawingCrop ? "pan" : "crop")}><Crop aria-hidden="true" />Draw crop</SecondaryButton>
@@ -500,17 +500,17 @@ export function useSkinMaskEditor({
           <span className="skin-mask-coverage-icon" title="Mask coverage. Increase to include more skin pixels." aria-hidden="true">
             <CircleDotDashed size={16} />
           </span>
-          <RangeControl label="Mask coverage" min={1} max={99} step={1} value={coverage}
+          <RangeControl label="Mask coverage" help="Higher coverage includes pixels with lower skin confidence without rerunning detection." min={1} max={99} step={1} value={coverage}
             displayValue={coverage + "%"} onChange={value => onCoverageChange(Number(value))} />
         </fieldset>
         <div className="skin-mask-size">
           <MaskIconButton label="Brush" icon={Paintbrush} pressed={tool === "brush"} onClick={() => selectTool("brush")} />
-          <RangeControl label="Brush size" min={0.5} max={25} step={0.5} value={brushSize} displayValue={brushSize + "%"}
+          <RangeControl label="Brush size" help="Diameter of the paint brush as a percentage of the shorter image edge." min={0.5} max={25} step={0.5} value={brushSize} displayValue={brushSize + "%"}
             onChange={value => setBrushSize(Number(value))} />
         </div>
         <div className="skin-mask-size">
           <MaskIconButton label="Eraser" icon={Eraser} pressed={tool === "eraser"} onClick={() => selectTool("eraser")} />
-          <RangeControl label="Eraser size" min={0.5} max={25} step={0.5} value={eraserSize} displayValue={eraserSize + "%"}
+          <RangeControl label="Eraser size" help="Diameter of the eraser as a percentage of the shorter image edge." min={0.5} max={25} step={0.5} value={eraserSize} displayValue={eraserSize + "%"}
             onChange={value => setEraserSize(Number(value))} />
         </div>
         <div className="skin-mask-tools" role="group" aria-label="Mask tools">
@@ -565,7 +565,7 @@ export function useSkinMaskEditor({
         </div>
       </div>
       {ready && !busy && <div className="image-preview-controls image-comparison-controls" role="group" aria-label="Skin mask view controls">
-        <RangeControl label="Skin mask zoom" min={100} max={1000} step={1} value={zoom}
+        <RangeControl label="Skin mask zoom" help="Magnifies the image and mask together. Hold Space and drag to pan." min={100} max={1000} step={1} value={zoom}
           displayValue={`${zoom}%`} onChange={value => changeZoom(Number(value))} />
       </div>}
     </div>

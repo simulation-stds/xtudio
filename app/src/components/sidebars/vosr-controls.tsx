@@ -1,4 +1,4 @@
-import { FormRow, HelpIcon, RangeControl, SecondaryButton, SelectControl } from "@/components/app-controls";
+import { FieldLabel, FormRow, HelpIcon, RangeControl, SecondaryButton, SelectControl } from "@/components/app-controls";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import type { useImageTools } from "@/hooks/use-image-tools";
@@ -27,14 +27,14 @@ export function VosrControls({ tools, reviewing, devices }: {
       {!reviewing && <fieldset className="vosr-inspector" aria-label="Upscale settings" disabled={busy}>
         <div className="vosr-engine"><span>Engine</span><code>VOSR 2.0</code></div>
         <fieldset className="image-format-options">
-          <legend>Upscale</legend>
+          <legend><FieldLabel help="Restore at the source dimensions, or enlarge the image to twice or four times its original width and height.">Upscale</FieldLabel></legend>
           {[{ value: "1", label: "1× Restore" }, { value: "2", label: "2×" }, { value: "4", label: "4×" }].map(option => (
             <Button key={option.value} type="button" variant={tools.vosrUpscale === option.value ? "default" : "outline"}
               aria-pressed={tools.vosrUpscale === option.value} onClick={() => tools.setVosrUpscale(option.value)}>{option.label}</Button>
           ))}
         </fieldset>
         <fieldset className="image-format-options">
-          <legend>Memory use</legend>
+          <legend><FieldLabel help="Lower memory uses smaller restoration tiles when Standard does not fit on your GPU.">Memory use</FieldLabel></legend>
           {[{ value: "512", label: "Standard" }, { value: "256", label: "Lower memory" }].map(option => (
             <Button key={option.value} type="button" variant={tools.vosrTileSize === option.value ? "default" : "outline"}
               aria-pressed={tools.vosrTileSize === option.value} onClick={() => tools.setVosrTileSize(option.value)}>{option.label}</Button>

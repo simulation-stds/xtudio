@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { X } from "lucide-react";
-import { IconButton, SecondaryButton, SelectControl } from "@/components/app-controls";
+import { FieldLabel, HelpIcon, IconButton, SecondaryButton, SelectControl } from "@/components/app-controls";
 import { CompareDivider } from "@/components/previews/compare-divider";
 import { SidebarAlert } from "@/components/sidebar-alert";
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
@@ -137,7 +137,7 @@ export function ModelCompareDialog({ modelCompare, imageSource }: ModelCompareDi
         </header>
         <div className="model-compare-toolbar">
           <label className="model-compare-picker">
-            <span>Preview model</span>
+            <FieldLabel help="Compare this model’s preview against the original at the same video frame.">Preview model</FieldLabel>
             <SelectControl value={modelCompare.selectedCompareModel} onChange={modelCompare.setSelectedCompareModel}
               disabled={!modelCompare.modelPreviews.length}
               options={modelCompare.modelPreviews.length
@@ -147,6 +147,7 @@ export function ModelCompareDialog({ modelCompare, imageSource }: ModelCompareDi
                 : [{ value: "", label: "Choose model" }]} />
           </label>
           <div className="model-compare-zoom" role="group" aria-label="Preview zoom">
+            <HelpIcon text="Increase magnification from fit, or select 1:1 to inspect pixels at their original size." />
             <input type="range" aria-label="Zoom from fit" min={100} max={maxZoom * 100} step={1}
               value={Math.round(compareZoom * 100)} aria-valuetext={`${Math.round(compareZoom * 100)}% of fit`}
               disabled={!hasComparison || isLoading}

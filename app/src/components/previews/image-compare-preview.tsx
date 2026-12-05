@@ -88,7 +88,7 @@ export function ImageComparePreview({
       </div>
       {stageLabels && labels}
       {zoomable && <div className="image-preview-controls image-comparison-controls" role="group" aria-label="Comparison controls">
-        <RangeControl label="Comparison zoom" min={100} max={1000} step={1} value={Math.round(compareZoom * 100)}
+        <RangeControl label="Comparison zoom" help="Magnifies both images together so the divider compares the same area." min={100} max={1000} step={1} value={Math.round(compareZoom * 100)}
           displayValue={`${Math.round(compareZoom * 100)}%`} onChange={value => {
             const zoom = Number(value) / 100;
             setCompareZoom(zoom);

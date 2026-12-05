@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { Button } from "@/components/ui/button";
-import { SecondaryButton, SwitchRow } from "@/components/app-controls";
+import { FieldLabel, SecondaryButton, SwitchRow } from "@/components/app-controls";
 import { SidebarAlert } from "@/components/sidebar-alert";
 import { PreviewCacheSettings } from "@/components/settings/preview-cache-settings";
 import type { CheckState } from "@/hooks/use-tool-state";
@@ -73,7 +73,7 @@ export function GeneralSettings({ defaultDownloadFolder, tempFolder, savedTempFo
           </SidebarAlert>
         )}
         {defaults && (
-          <SwitchRow checked={canBrowse} onCheckedChange={enabled => {
+          <SwitchRow help="Choose your own storage folders. Turning this off restores the default paths." checked={canBrowse} onCheckedChange={enabled => {
             setEnableCustomPicker(enabled);
             if (enabled && previousPaths.current) {
               onChangeFolderPaths(previousPaths.current);
@@ -88,12 +88,12 @@ export function GeneralSettings({ defaultDownloadFolder, tempFolder, savedTempFo
           }}>Use custom paths</SwitchRow>
         )}
         <div className="settings-folder-row">
-          <div><h3>Output folder</h3><code>{outputIsDefault ? defaults.outputPath : defaultDownloadFolder || "output"}</code></div>
+          <div><h3><FieldLabel help="Choose where completed exports are saved.">Output folder</FieldLabel></h3><code>{outputIsDefault ? defaults.outputPath : defaultDownloadFolder || "output"}</code></div>
           {canBrowse && <SecondaryButton type="button" aria-label="Browse output folder" onClick={onChooseDefaultDownloadFolder}>Browse…</SecondaryButton>}
         </div>
         <p className="settings-note">Exports are grouped by media type and tool. Repeat exports get a numbered file name.</p>
         <div className="settings-folder-row">
-          <div><h3>Temporary folder</h3><code>{tempFolder || "temp"}</code></div>
+          <div><h3><FieldLabel help="Holds working files created while tools process media.">Temporary folder</FieldLabel></h3><code>{tempFolder || "temp"}</code></div>
           {canBrowse && <SecondaryButton type="button" aria-label="Browse temporary folder" onClick={onChooseTempFolder}>Browse…</SecondaryButton>}
         </div>
         {confirmFlush ? (
@@ -167,13 +167,13 @@ export function GeneralSettings({ defaultDownloadFolder, tempFolder, savedTempFo
       <h2>Preferences</h2>
       <p>Control what you hear and see while working.</p>
       <div className="settings-preference-row">
-        <div><h3>Play notifications</h3><p>Play a sound when a job finishes or fails.</p></div>
+        <div><h3><FieldLabel help="Controls completion sounds for background jobs.">Play notifications</FieldLabel></h3><p>Play a sound when a job finishes or fails.</p></div>
         <SwitchRow checked={playNotifications} onCheckedChange={onSetPlayNotifications}>
           <span className="sr-only">Play notifications</span>
         </SwitchRow>
       </div>
       <div className="settings-preference-row">
-        <div><h3>Show info icons</h3><p>Show tool explanations beside workspace settings.</p></div>
+        <div><h3><FieldLabel help="Turn off the info icons to hide contextual help throughout the app.">Show info icons</FieldLabel></h3><p>Show tool explanations beside workspace settings.</p></div>
         <SwitchRow checked={showInfoIcons} onCheckedChange={onSetShowInfoIcons}>
           <span className="sr-only">Show info icons</span>
         </SwitchRow>
