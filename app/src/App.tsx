@@ -3,6 +3,8 @@ import { RunningJobsContext, useRunningJobs } from "@/hooks/use-running-jobs";
 import { useEffect, useRef } from "react";
 import { HelpProvider } from "@/components/app-controls";
 import { AppHeader } from "@/components/app-header";
+import { useAudioGeneration, isAudioGeneration } from "@/hooks/use-audio-generation";
+import { AudioGenerationWorkspace } from "@/components/audio-generation-workspace";
 import { AudioWorkspace } from "@/components/audio-workspace";
 import { ImageWorkspace } from "@/components/image-workspace";
 import { ModelCompareDialog } from "@/components/previews/model-compare-dialog";
@@ -50,6 +52,8 @@ function App() {
     jobs: runningJobs.tracker,
     activeJobs: runningJobs.active,
   });
+  const generatedAudio = useAudioTools({ appendLog, resetJobProgress, jobs: runningJobs.tracker, activeJobs: runningJobs.active });
+  const audioGeneration = useAudioGeneration({ action: audioTools.action, jobs: runningJobs.tracker, activeJobs: runningJobs.active, appendLog, loadPreview: path => generatedAudio.loadAudio(path, undefined, true) });
   const { refresh: refreshAudioModel } = audioModels;
   const audioAction = audioTools.action;
   useEffect(() => {
@@ -224,12 +228,16 @@ function App() {
             jobStep={jobStep} />
         )}
 
-        {toolCategory === "audio" && (
+        {toolCategory === "audio" && isAudioGeneration(audioAction) && (
+          <AudioGenerationWorkspace generation={audioGeneration} preview={generatedAudio} transcription={transcription} log={log}
+            onSettings={model => { audioGeneration.setManagedModel(model); settingsState.setAudioTab("generative"); settingsState.openToolSettings("audio", "", model === "stable_audio" ? "Stable Audio Open Small" : "Qwen3-TTS"); }} />
+        )}
+        {toolCategory === "audio" && !isAudioGeneration(audioAction) && (
           <AudioWorkspace
             transcription={transcription}
             audioTools={audioTools}
             modelReady={isAudioModel(audioAction) && Boolean(audioModels.statuses[audioAction]?.installed) && !audioModels.busy}
-            onOpenAudioSettings={() => settingsState.openToolSettings("audio", "", audioAction === "bandit" ? "BANDIT" : "DeepFilterNet")}
+            onOpenAudioSettings={() => { settingsState.setAudioTab("editing"); settingsState.openToolSettings("audio", "", audioAction === "bandit" ? "BANDIT" : "DeepFilterNet"); }}
             onOpenFonts={openFontSettings}
             log={log}
             onRetryToolChecks={retryToolChecks}
@@ -243,6 +251,7 @@ function App() {
         <SettingsDialog
           transcription={transcription}
           audioModels={audioModels}
+          audioGeneration={audioGeneration}
           settingsState={settingsState}
           appSettingsState={appSettingsState}
           filePickers={filePickers}

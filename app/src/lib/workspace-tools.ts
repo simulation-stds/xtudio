@@ -84,6 +84,10 @@ export const workspaceTools: Record<ToolCategory, { label: string; icon: typeof 
           { id: "bandit", label: "Separate into stems", description: "Separate dialogue, music, and effects with BANDIT." },
           { id: "deepfilter", label: "Clean up speech", description: "Reduce background noise with DeepFilterNet." },
         ] },
+        { label: "Generate", icon: Sparkles, tools: [
+          { id: "generate_voice", label: "Generate voice", description: "Create speech locally with Qwen3-TTS." },
+          { id: "sound_effects", label: "Sound effects", description: "Generate sound effects with Stable Audio Open Small." },
+        ] },
       ],
     ],
   },

@@ -13,12 +13,14 @@ import { SwitchRow } from "@/components/app-controls";
 import { PreviewRangeActions } from "@/components/previews/video-player-shell";
 
 type AudioPreviewProps = {
+  showCaptions?: boolean;
+  showOutputRange?: boolean;
   startInput: Ref<HTMLInputElement>;
   transcription: Transcription;
   audioTools: ReturnType<typeof useAudioTools>;
 };
 
-export function AudioPreview({ transcription, audioTools, startInput }: AudioPreviewProps) {
+export function AudioPreview({ transcription, audioTools, startInput, showCaptions = true, showOutputRange = true }: AudioPreviewProps) {
   const { playbackSpeed: speed, setPlaybackSpeed: setSpeed } = audioTools;
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const timelineRef = useRef<HTMLDivElement | null>(null);
@@ -173,7 +175,7 @@ export function AudioPreview({ transcription, audioTools, startInput }: AudioPre
                   onPointerCancel={stopTrimDrag}
                   aria-label="Drag trim end" />
                 <div className="audio-playhead" style={{ left: `${playheadPercent}%` }} />
-                <SubtitleCaption tools={transcription} />
+                {showCaptions && <SubtitleCaption tools={transcription} />}
               </div>
               <AudioTransport
                 ready={duration > 0} playing={audioTools.isPlaying} muted={audioTools.isMuted}
@@ -185,8 +187,8 @@ export function AudioPreview({ transcription, audioTools, startInput }: AudioPre
                 floating={audioTools.action === "convert"}
                 settings={<AudioPreviewSettings audioTools={audioTools} />} />
             </div>
-            <SubtitleTimeline tools={transcription} visibleStart={visibleStart} visibleEnd={visibleEnd} />
-            {audioTools.action !== "transcribe" && <AudioOutputBar startInput={startInput} audio={audioTools} />}
+            {showCaptions && <SubtitleTimeline tools={transcription} visibleStart={visibleStart} visibleEnd={visibleEnd} />}
+            {showOutputRange && audioTools.action !== "transcribe" && <AudioOutputBar startInput={startInput} audio={audioTools} />}
             <audio
               ref={audioTools.audioRef}
               src={audioTools.audioSrc}

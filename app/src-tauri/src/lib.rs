@@ -12,6 +12,7 @@ mod system_fonts;
 mod subtitle_fonts;
 mod caption_export;
 mod audio_models;
+mod audio_generation;
 mod transcription;
 mod transcription_credentials;
 #[cfg(target_os = "linux")]
@@ -9921,6 +9922,12 @@ pub fn run() {
             caption_export::finish_caption_export,
             caption_export::cancel_caption_export,
             transcription::remove_transcription,
+            audio_generation::preview_audio_voice,
+            audio_generation::audio_generation_status,
+            audio_generation::manage_audio_generation,
+            audio_generation::run_audio_generation,
+            audio_generation::open_audio_generation_project,
+            audio_generation::save_audio_generation_project,
             audio_models::audio_model_status,
             audio_models::manage_audio_model,
             audio_models::run_audio_model,

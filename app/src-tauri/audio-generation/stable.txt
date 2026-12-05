@@ -1,0 +1,8 @@
+torch==2.7.1+cu126
+torchaudio==2.7.1+cu126
+stable-audio-tools==0.0.20
+transformers==4.57.3
+numpy==1.26.4
+pytorch-lightning==2.5.5
+torchmetrics==0.11.4
+soundfile==0.14.0
