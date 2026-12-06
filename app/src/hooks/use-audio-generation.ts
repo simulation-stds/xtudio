@@ -74,7 +74,10 @@ export function useAudioGeneration({
   loadPreview: (path: string) => Promise<void>;
 }) {
   const comparison = useAudioComparison(appendLog);
-  const [history, setHistory] = useState<GenerationResult[]>([]);
+  const [comparing, setComparing] = useState(false);
+  const [comparisonStep, setComparisonStep] = useState("");
+  const comparisonJob = useRef("");
+  const comparisonCancelled = useRef(false);
   const [reuseError, setReuseError] = useState("");
   const [voice, setVoice] = useState(initial);
   const [effects, setEffects] = useState(() => initial(true));
@@ -251,7 +254,6 @@ export function useAudioGeneration({
         jobId: id,
       });
       setResults((old) => ({ ...old, [key]: output }));
-      setHistory(old => [output, ...old].slice(0, 8));
       if (activeAction.current === action) {
         setReview(true);
         setTake(0);
@@ -334,16 +336,50 @@ export function useAudioGeneration({
       setError(String(e));
     }
   }
-  async function openComparison() {
+  function openComparison() {
+    comparison.setOpen(true);
+  }
+  async function compareModels(prompt: string, models: GenerationModel[]) {
+    if (guard.current || generating || !prompt.trim()) return;
+    guard.current = true;
+    comparisonCancelled.current = false;
+    setComparing(true);
+    comparison.setError("");
+    const snapshot = { ...options, prompt: prompt.trim(), variations: 1, seed: options.seed ?? 0 };
     const candidates: { slot: "a" | "b" | "reference"; path: string; label?: string }[] = [];
-    if (result) {
-      const current = result.outputs[take] ?? result.outputs[0];
-      candidates.push({ slot: "a", path: current.path, label: generationModels[result.options.model] });
-      const previous = history.find(r => r.options.prompt === result.options.prompt && r.outputs[0].path !== current.path);
-      if (previous) candidates.push({ slot: "b", path: previous.outputs[0].path, label: generationModels[previous.options.model] });
-      if (result.options.referencePath) candidates.push({ slot: "reference", path: result.options.referencePath });
-    }
-    await comparison.begin(candidates);
+    try {
+      // Preflight both choices before spending GPU time on either candidate.
+      for (const model of models) {
+        const status = await invoke<Status>("audio_generation_status", { model });
+        if (!status.installed) throw new Error(`Install ${generationModels[model]} in Settings → Audio → Generative before comparing.`);
+      }
+      for (const [index, model] of models.entries()) {
+        if (comparisonCancelled.current) throw new Error("Comparison cancelled.");
+        const slot = index === 0 ? "a" : "b";
+        const seed = (snapshot.seed + (model === models[0] ? index : 0)) % 4294967296;
+        setComparisonStep(`Generating ${slot.toUpperCase()} · ${generationModels[model]}`);
+        const id = jobs.begin({ category: "audio", action, source: "comparison",
+          label: `Comparing audio · ${slot.toUpperCase()}`, sourceLabel: snapshot.prompt.slice(0, 80) });
+        if (!id) throw new Error("An audio comparison is already running.");
+        comparisonJob.current = id;
+        try {
+          const output = await invoke<GenerationResult>("run_audio_generation", { jobId: id,
+            options: { ...snapshot, model, seed, instruction: model === "qwen_06" ? "" : snapshot.instruction,
+              outputName: `comparison-${slot}.wav` } });
+          candidates.push({ slot, path: output.outputs[0].path, label: `${generationModels[model]} · seed ${seed}` });
+          appendLog(`Comparison ${slot.toUpperCase()} saved: ${output.projectPath}`);
+        } finally { jobs.finish(id); comparisonJob.current = ""; }
+      }
+      if (comparisonCancelled.current) throw new Error("Comparison cancelled.");
+      await comparison.begin(candidates);
+    } catch (e) {
+      comparison.setError(String(e));
+      appendLog(`Audio comparison: ${String(e)}`);
+    } finally { setComparing(false); setComparisonStep(""); guard.current = false; }
+  }
+  function cancelComparison() {
+    comparisonCancelled.current = true;
+    if (comparisonJob.current) void jobs.cancel(comparisonJob.current);
   }
   async function reuseForCloning() {
     if (!result) return;
@@ -383,6 +419,10 @@ export function useAudioGeneration({
     previewVoice,
     comparison,
     openComparison,
+    compareModels,
+    comparing,
+    comparisonStep,
+    cancelComparison,
     reuseForCloning,
     reuseError,
     options,

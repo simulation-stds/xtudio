@@ -28,10 +28,10 @@ export function useAudioComparison(appendLog: (message: string) => void) {
     return { ...source, label: label || source.label };
   }
   async function begin(candidates: { slot: ComparisonSlot; path: string; label?: string }[] = []) {
-    setError(""); setOpen(true); setBusy(true);
+    setError(""); setBusy(true);
     try {
       const entries = await Promise.all(candidates.map(async c => [c.slot, await inspect(c.path, c.label)] as const));
-      if (entries.length) { setSources(old => ({ ...old, ...Object.fromEntries(entries) })); setEnabled(["a"]); setRevision(v => v + 1); setProjectPath(""); }
+      if (entries.length) { setSources(Object.fromEntries(entries)); setEnabled(["a"]); setRevision(v => v + 1); setProjectPath(""); }
     } catch (e) { setError(String(e)); }
     finally { setBusy(false); }
   }
@@ -78,6 +78,6 @@ export function useAudioComparison(appendLog: (message: string) => void) {
     setSources(old => { const next = { ...old }; delete next.reference; return next; });
     setEnabled(old => old.filter(slot => slot !== "reference")); setRevision(v => v + 1); setProjectPath("");
   }
-  return { open, setOpen, begin, sources, outputs, enabled, setEnabled: (values: string[]) => setEnabled(values as ComparisonSlot[]), speed, setSpeed, loopPlayback, setLoopPlayback, error, busy, revision, projectPath, choose, openProject, saveProject, clearReference };
+  return { open, setOpen, begin, sources, outputs, enabled, setEnabled: (values: string[]) => setEnabled(values as ComparisonSlot[]), speed, setSpeed, loopPlayback, setLoopPlayback, error, setError, busy, revision, projectPath, choose, openProject, saveProject, clearReference };
 }
 export type AudioComparison = ReturnType<typeof useAudioComparison>;

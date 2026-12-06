@@ -10,14 +10,15 @@ import {
   LoaderCircle,
   X,
 } from "lucide-react";
-import { AudioComparisonWorkspace } from "@/components/audio-comparison-workspace";
+import { AudioComparisonDialog } from "@/components/audio-comparison-dialog";
+import { MediaSourceBar } from "@/components/previews/media-source-bar";
 import { LogPanel } from "@/components/log-panel";
 import { WorkspaceInspector } from "@/components/workspace-inspector";
 import {
   GenerativePromptBox,
   ModelPicker,
 } from "@/components/generative-controls";
-import { FormRow, SelectControl } from "@/components/app-controls";
+import { FormRow, SecondaryButton, SelectControl } from "@/components/app-controls";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { SidebarAlert } from "@/components/sidebar-alert";
@@ -465,7 +466,6 @@ export function AudioGenerationWorkspace({
       <p>Install the selected model in Settings → Audio → Generative.</p>
     </SidebarAlert>
   ) : null;
-  if (g.comparison.open) return <AudioComparisonWorkspace comparison={g.comparison} transcription={transcription} log={log} onBack={() => g.comparison.setOpen(false)} />;
   return (
     <section className="workspace audio-workspace audio-generation-workspace">
       <WorkspaceInspector
@@ -664,23 +664,11 @@ export function AudioGenerationWorkspace({
       <div className="media-workspace-main">
         {reviewing && output ? (
           <>
-            <div className="audio-generation-source">
-              <div>
-                <strong>{fileName(output.path)}</strong>
-                <small>
-                  {sound ? "Stereo · 44.1 kHz WAV" : "Mono · 24 kHz WAV"}
-                </small>
-              </div>
-              <Button
-                variant="outline"
-                onClick={() => {
-                  preview.audioRef.current?.pause();
-                  g.setReview(false);
-                }}
-              >
-                Back to tool
-              </Button>
-            </div>
+            <MediaSourceBar name={fileName(output.path)} path={output.path}
+              metadata={sound ? "Stereo · 44.1 kHz WAV" : "Mono · 24 kHz WAV"}
+              actions={<SecondaryButton type="button" onClick={() => {
+                preview.audioRef.current?.pause(); g.setReview(false);
+              }}>Back to tool</SecondaryButton>} />
             <div className="preview-stack audio-preview-stack">
               <AudioPreview
                 startInput={null}
@@ -789,6 +777,7 @@ export function AudioGenerationWorkspace({
         )}
       </div>
       <LogPanel transcription={transcription} lines={log} />
+      <AudioComparisonDialog generation={g} onSettings={onSettings} />
     </section>
   );
 }
