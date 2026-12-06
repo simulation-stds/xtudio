@@ -13,6 +13,7 @@ mod subtitle_fonts;
 mod caption_export;
 mod audio_models;
 mod audio_generation;
+mod audio_comparison;
 #[cfg(target_os = "linux")]
 mod audio_generation_session;
 mod transcription;
@@ -9926,6 +9927,9 @@ pub fn run() {
             transcription::remove_transcription,
             audio_generation::preview_audio_voice,
             audio_generation::audio_generation_status,
+            audio_comparison::inspect_audio_comparison_source,
+            audio_comparison::open_audio_comparison_project,
+            audio_comparison::save_audio_comparison_project,
             #[cfg(target_os = "linux")]
             audio_generation_session::set_audio_generation_context,
             #[cfg(target_os = "linux")]

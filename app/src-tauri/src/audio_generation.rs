@@ -301,7 +301,7 @@ fn project(path: &Path) -> Result<Project, String> {
     }
     Ok(data)
 }
-fn local_file(project: &Path, name: &str) -> Result<PathBuf, String> {
+pub(crate) fn local_file(project: &Path, name: &str) -> Result<PathBuf, String> {
     if Path::new(name).components().count() != 1
         || name == ".."
         || name.contains(['/', '\\'])
@@ -324,7 +324,7 @@ fn local_file(project: &Path, name: &str) -> Result<PathBuf, String> {
     verify_wav(&path)?;
     Ok(path)
 }
-fn verify_wav(path: &Path) -> Result<(), String> {
+pub(crate) fn verify_wav(path: &Path) -> Result<(), String> {
     let mut file = fs::File::open(path).map_err(|e| e.to_string())?;
     let mut header = [0u8; 12];
     file.read_exact(&mut header).map_err(|e| e.to_string())?;

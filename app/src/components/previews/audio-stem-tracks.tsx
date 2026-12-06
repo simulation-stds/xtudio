@@ -14,8 +14,11 @@ const stemColors: Readonly<Record<string, string>> = {
   Cleaned: "#a7f06b",
 };
 
+export type AudioStemOutput = AudioModelOutput & { id?: string; details?: string };
+const trackId = (output: AudioStemOutput) => output.id ?? output.path;
+
 type DecodedStem = {
-  output: AudioModelOutput;
+  output: AudioStemOutput;
   buffer: AudioBuffer;
   gain: GainNode;
   peaks: number[][];
@@ -61,13 +64,20 @@ function start(playback: StemPlayback, offset: number, rate: number) {
   }
 }
 
-export function AudioStemTracks({ outputs, speed, onSpeedChange, renderSettings }: {
-  outputs: AudioModelOutput[];
+export function AudioStemTracks({ outputs, speed, onSpeedChange, renderSettings, independent = false, initialEnabled, onEnabledChange, insetWaveforms = false, loopPlayback = false, hideTransportSettings = false }: {
+  outputs: AudioStemOutput[];
+  independent?: boolean;
+  initialEnabled?: string[];
+  onEnabledChange?: (ids: string[]) => void;
+  insetWaveforms?: boolean;
+  loopPlayback?: boolean;
+  hideTransportSettings?: boolean;
   speed: number;
   onSpeedChange: (speed: number) => void;
   renderSettings: (onChange: (speed: number) => void) => ReactNode;
 }) {
   const transport = useRef<StemPlayback | null>(null);
+  const playerRef = useRef<HTMLElement>(null);
   const requestId = useRef(0);
   const [decoded, setDecoded] = useState<DecodedStem[]>([]);
   const [loading, setLoading] = useState(true);
@@ -75,7 +85,7 @@ export function AudioStemTracks({ outputs, speed, onSpeedChange, renderSettings 
   const [enabled, setEnabled] = useState(true);
   const comparison = outputs.some(({ label }) => label === "Original");
   const [mutedStems, setMutedStems] = useState<string[]>(() =>
-    outputs.filter(({ label }) => label === "Original").map(({ path }) => path),
+    outputs.filter((output) => initialEnabled ? !initialEnabled.includes(trackId(output)) : output.label === "Original").map(trackId),
   );
   const [playing, setPlaying] = useState(false);
   const [time, setTime] = useState(0);
@@ -100,7 +110,7 @@ export function AudioStemTracks({ outputs, speed, onSpeedChange, renderSettings 
     void Promise.allSettled(outputs.map(async (output) => {
       const buffer = await decodeAudioBuffer(context, localAssetSrc(output.path), abort.signal);
       const gain = context.createGain();
-      gain.gain.value = output.label === "Original" ? 0 : 1;
+      gain.gain.value = (initialEnabled ? initialEnabled.includes(trackId(output)) : output.label !== "Original") ? 1 : 0;
       gain.connect(outputGain);
       return { output, buffer, gain, peaks: getWaveformPeaks(buffer) };
     })).then((results) => {
@@ -129,15 +139,20 @@ export function AudioStemTracks({ outputs, speed, onSpeedChange, renderSettings 
       const next = position(playback);
       setTime(next);
       if (next >= playback.duration) {
-        stop(playback, next);
-        setPlaying(false);
+        if (loopPlayback) { start(playback, 0, speed); setTime(0); frame = requestAnimationFrame(update); }
+        else { stop(playback, next); setPlaying(false); }
       } else {
         frame = requestAnimationFrame(update);
       }
     };
     frame = requestAnimationFrame(update);
     return () => cancelAnimationFrame(frame);
-  }, [playing]);
+  }, [playing, loopPlayback, speed]);
+
+  useEffect(() => {
+    const playback = transport.current;
+    if (playback?.sources.length && playback.rate !== speed) start(playback, position(playback), speed);
+  }, [speed]);
 
   async function togglePlayback() {
     const playback = transport.current;
@@ -168,7 +183,7 @@ export function AudioStemTracks({ outputs, speed, onSpeedChange, renderSettings 
   }
 
   function timeFromPointer(event: PointerEvent<HTMLElement>) {
-    const { left, width } = event.currentTarget.getBoundingClientRect();
+    const { left, width } = (event.currentTarget.querySelector("canvas") ?? event.currentTarget).getBoundingClientRect();
     if (!duration || !width) return null;
     return Math.max(0, Math.min(1, (event.clientX - left) / width)) * duration;
   }
@@ -201,14 +216,13 @@ export function AudioStemTracks({ outputs, speed, onSpeedChange, renderSettings 
   }
 
   function toggleStem(stem: DecodedStem, on: boolean) {
-    const { path } = stem.output;
-    if (comparison && on) {
-      for (const candidate of decoded) candidate.gain.gain.value = candidate === stem ? 1 : 0;
-      setMutedStems(outputs.filter((output) => output.path !== path).map((output) => output.path));
-      return;
-    }
-    stem.gain.gain.value = on ? 1 : 0;
-    setMutedStems((current) => on ? current.filter((item) => item !== path) : [...current, path]);
+    const id = trackId(stem.output);
+    const next = comparison && on && !independent
+      ? outputs.filter((output) => trackId(output) !== id).map(trackId)
+      : on ? mutedStems.filter((item) => item !== id) : [...mutedStems, id];
+    for (const candidate of decoded) candidate.gain.gain.value = next.includes(trackId(candidate.output)) ? 0 : 1;
+    setMutedStems(next);
+    onEnabledChange?.(outputs.filter((output) => !next.includes(trackId(output))).map(trackId));
   }
 
   function setOutputEnabled(on: boolean) {
@@ -217,26 +231,27 @@ export function AudioStemTracks({ outputs, speed, onSpeedChange, renderSettings 
   }
 
   return (
-    <section className="audio-stem-mixer" aria-label="Audio results">
+    <section className="audio-stem-mixer" aria-label={independent ? "Audio comparison tracks" : "Audio results"} ref={playerRef}>
       <div className="audio-stem-tracks">
         <AudioTimeRuler start={0} end={duration} hoverTime={hoverTime} currentTime={time} onSeek={seekTo}
           onPointerMove={hover} onPointerLeave={clearHover} onPointerDown={seek} />
         {outputs.map((output) => {
-          const stem = decoded.find(({ output: item }) => item.path === output.path);
+          const stem = decoded.find(({ output: item }) => trackId(item) === trackId(output));
           return (
-            <article className="audio-waveform audio-stem-track" key={output.path} aria-label={output.label}
+            <article className="audio-waveform audio-stem-track" key={trackId(output)} aria-label={output.label}
               onPointerMove={hover} onPointerLeave={clearHover} onPointerDown={seek}>
               {stem ? (
-                <StemWaveform peaks={stem.peaks} color={stemColors[output.label]} />
+                <StemWaveform peaks={stem.peaks} color={insetWaveforms ? undefined : stemColors[output.label]}
+                  duration={insetWaveforms ? stem.buffer.duration : undefined} totalDuration={insetWaveforms ? duration : undefined} neutral={insetWaveforms} />
               ) : (
                 <span className="audio-stem-status">{loading ? "Loading waveform…" : "Preview unavailable"}</span>
               )}
-              {duration > 0 && <div className="audio-playhead" style={{ left: `${time / duration * 100}%` }} />}
+              {duration > 0 && <div className="audio-stem-playhead"><div className="audio-playhead" style={{ left: `${time / duration * 100}%` }} /></div>}
               <header className="audio-stem-header">
-                <strong title={output.path}>{output.label}</strong>
+                <div className="audio-stem-label"><strong title={output.path}>{output.label}</strong>{output.details && <small>{output.details}</small>}</div>
                 <div className="audio-stem-actions" onPointerDown={(event) => event.stopPropagation()}>
                   <Switch aria-label={`Enable ${output.label}`} disabled={!stem}
-                    checked={!mutedStems.includes(output.path)} onCheckedChange={(on) => stem && toggleStem(stem, on)} />
+                    checked={!mutedStems.includes(trackId(output))} onCheckedChange={(on) => stem && toggleStem(stem, on)} />
                 </div>
               </header>
             </article>
@@ -247,12 +262,13 @@ export function AudioStemTracks({ outputs, speed, onSpeedChange, renderSettings 
       <AudioTransport
         ready={duration > 0} playing={playing} muted={!enabled} currentTime={time} duration={duration}
         onToggle={() => void togglePlayback()} onMute={() => setOutputEnabled(!enabled)}
-        onStart={() => seekTo(0)} onEnd={() => seekTo(duration)} settings={renderSettings(changeSpeed)} />
+        onStart={() => seekTo(0)} onEnd={() => seekTo(duration)} settings={hideTransportSettings ? undefined : renderSettings(changeSpeed)}
+        onFullScreen={document.fullscreenEnabled ? () => { if (document.fullscreenElement) void document.exitFullscreen().catch(() => {}); else void playerRef.current?.requestFullscreen().catch(() => {}); } : undefined} />
     </section>
   );
 }
 
-function StemWaveform({ peaks, color }: { peaks: number[][]; color?: string }) {
+function StemWaveform({ peaks, color, duration, totalDuration, neutral = false }: { peaks: number[][]; color?: string; duration?: number; totalDuration?: number; neutral?: boolean }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -265,12 +281,18 @@ function StemWaveform({ peaks, color }: { peaks: number[][]; color?: string }) {
       const context = canvas.getContext("2d");
       if (!context) return;
       context.setTransform(scale, 0, 0, scale, 0, 0);
-      drawWaveform(context, width, height, peaks, false, 0, 0, 0, color);
+      const style = getComputedStyle(canvas);
+      const background = style.getPropertyValue(neutral ? "--app-panel" : "--app-canvas").trim();
+      const ink = color ?? (neutral ? style.getPropertyValue("--app-text-muted").trim() : undefined);
+      context.fillStyle = background; context.fillRect(0, 0, width, height);
+      const drawWidth = totalDuration && duration ? width * Math.min(1, duration / totalDuration) : width;
+      drawWaveform(context, drawWidth, height, peaks, false, 0, 0, 0, ink,
+        neutral ? { background, selectedColor: ink || "", selectionStart: -1, selectionEnd: -1 } : undefined);
     };
     draw();
     const observer = new ResizeObserver(draw);
     observer.observe(canvas);
     return () => observer.disconnect();
-  }, [color, peaks]);
+  }, [color, peaks, duration, totalDuration, neutral]);
   return <canvas ref={canvasRef} aria-hidden="true" />;
 }

@@ -18,7 +18,7 @@ export function AudioTransport({ ready, playing, muted, currentTime, duration, o
   selection?: boolean;
   onToggleSelection?: () => void;
   onFullScreen?: () => void;
-  settings: ReactNode;
+  settings?: ReactNode;
   floating?: boolean;
 }) {
   return (
@@ -46,7 +46,7 @@ export function AudioTransport({ ready, playing, muted, currentTime, duration, o
         {onFullScreen && <Button type="button" variant="ghost" size="icon" disabled={!ready} aria-label="Toggle full screen" title="Toggle full screen" onClick={onFullScreen}>
           <Maximize aria-hidden="true" />
         </Button>}
-        <Popover.Root>
+        {settings && <Popover.Root>
           <Popover.Trigger asChild>
             <Button type="button" variant="ghost" size="icon" aria-label="Preview settings" title="Preview settings">
               <Settings aria-hidden="true" />
@@ -57,7 +57,7 @@ export function AudioTransport({ ready, playing, muted, currentTime, duration, o
               {settings}
             </Popover.Content>
           </Popover.Portal>
-        </Popover.Root>
+        </Popover.Root>}
       </div>
     </div>
   );

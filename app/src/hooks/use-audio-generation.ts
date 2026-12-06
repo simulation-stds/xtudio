@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { open } from "@tauri-apps/plugin-dialog";
 import { listen } from "@tauri-apps/api/event";
+import { useAudioComparison } from "@/hooks/use-audio-comparison";
 import type { JobTracker, RunningJob } from "@/hooks/use-running-jobs";
 import { fileName } from "@/lib/media-utils";
 
@@ -72,6 +73,9 @@ export function useAudioGeneration({
   appendLog: (message: string) => void;
   loadPreview: (path: string) => Promise<void>;
 }) {
+  const comparison = useAudioComparison(appendLog);
+  const [history, setHistory] = useState<GenerationResult[]>([]);
+  const [reuseError, setReuseError] = useState("");
   const [voice, setVoice] = useState(initial);
   const [effects, setEffects] = useState(() => initial(true));
   const sound = action === "sound_effects";
@@ -99,14 +103,15 @@ export function useAudioGeneration({
   activeAction.current = action;
   useEffect(() => {
     setReview(false);
+    comparison.setOpen(false);
     setError("");
     setCancelled(false);
   }, [action]);
   useEffect(() => {
     if (!/Linux/i.test(navigator.userAgent)) return;
-    const model = visible && action === "generate_voice" ? options.model : null;
+    const model = visible && action === "generate_voice" && !comparison.open ? options.model : null;
     void invoke("set_audio_generation_context", { model }).catch((e) => appendLog(`Audio runtime: ${String(e)}`));
-  }, [visible, action, options.model, appendLog]);
+  }, [visible, action, options.model, comparison.open, appendLog]);
   useEffect(() => () => {
     if (/Linux/i.test(navigator.userAgent)) void invoke("set_audio_generation_context", { model: null }).catch(() => {});
   }, []);
@@ -153,6 +158,7 @@ export function useAudioGeneration({
     };
   }, [busy]);
   function mode(value: VoiceMode) {
+    setReuseError("");
     setVoiceMode(value);
     setVoice((old) => ({
       ...old,
@@ -223,6 +229,7 @@ export function useAudioGeneration({
   async function run() {
     if (guard.current || generating) return;
     guard.current = true;
+    setReuseError("");
     setError("");
     setCancelled(false);
     const key = sound ? "effects" : "voice";
@@ -244,6 +251,7 @@ export function useAudioGeneration({
         jobId: id,
       });
       setResults((old) => ({ ...old, [key]: output }));
+      setHistory(old => [output, ...old].slice(0, 8));
       if (activeAction.current === action) {
         setReview(true);
         setTake(0);
@@ -326,6 +334,32 @@ export function useAudioGeneration({
       setError(String(e));
     }
   }
+  async function openComparison() {
+    const candidates: { slot: "a" | "b" | "reference"; path: string; label?: string }[] = [];
+    if (result) {
+      const current = result.outputs[take] ?? result.outputs[0];
+      candidates.push({ slot: "a", path: current.path, label: generationModels[result.options.model] });
+      const previous = history.find(r => r.options.prompt === result.options.prompt && r.outputs[0].path !== current.path);
+      if (previous) candidates.push({ slot: "b", path: previous.outputs[0].path, label: generationModels[previous.options.model] });
+      if (result.options.referencePath) candidates.push({ slot: "reference", path: result.options.referencePath });
+    }
+    await comparison.begin(candidates);
+  }
+  async function reuseForCloning() {
+    if (!result) return;
+    setReuseError("");
+    try {
+      const output = result.outputs[take] ?? result.outputs[0];
+      const source = await invoke<{ duration: number }>("inspect_audio_comparison_source", { path: output.path });
+      if (source.duration < 0.5 || source.duration > 30) throw new Error("Generate a voice sample between 0.5 and 30 seconds to reuse for cloning.");
+      const preferred = await invoke<Status>("audio_generation_status", { model: "qwen_clone_17" });
+      const model: GenerationModel = preferred.installed ? "qwen_clone_17" : "qwen_clone_06";
+      setVoice(old => ({ ...old, model, prompt: "", instruction: "", language: result.options.language,
+        referencePath: output.path, referenceText: result.options.prompt,
+        outputName: `${fileName(output.path).replace(/\.wav$/i, "")}_clone.wav` }));
+      setVoiceMode("clone"); setReview(false); setError(""); await refresh(model);
+    } catch (e) { setReuseError(String(e)); }
+  }
   async function previewVoice(speaker: string) {
     const id = jobs.begin({
       category: "audio",
@@ -347,6 +381,10 @@ export function useAudioGeneration({
   }
   return {
     previewVoice,
+    comparison,
+    openComparison,
+    reuseForCloning,
+    reuseError,
     options,
     update,
     voiceMode,

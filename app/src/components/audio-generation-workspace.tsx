@@ -8,7 +8,9 @@ import {
   Pause,
   ChevronDown,
   LoaderCircle,
+  X,
 } from "lucide-react";
+import { AudioComparisonWorkspace } from "@/components/audio-comparison-workspace";
 import { LogPanel } from "@/components/log-panel";
 import { WorkspaceInspector } from "@/components/workspace-inspector";
 import {
@@ -90,20 +92,20 @@ function PromptNote({
       <Popover.Portal>
         <Popover.Content
           className="audio-prompt-note"
-          side="bottom"
+          side="top"
           align="start"
           sideOffset={8}
           collisionPadding={16}
           aria-label={label}
+          data-help={Boolean(children) || undefined}
         >
-          <label>
-            {label}
+          <header className="audio-prompt-note-heading"><h3>{label}</h3><Popover.Close asChild><Button type="button" variant="ghost" size="icon" aria-label={`Close ${label.toLowerCase()}`}><X aria-hidden="true" /></Button></Popover.Close></header>
             <textarea
+              aria-label={label}
               value={value}
               onChange={(event) => onChange(event.target.value)}
               rows={5}
             />
-          </label>
           {children}
         </Popover.Content>
       </Popover.Portal>
@@ -463,10 +465,11 @@ export function AudioGenerationWorkspace({
       <p>Install the selected model in Settings → Audio → Generative.</p>
     </SidebarAlert>
   ) : null;
+  if (g.comparison.open) return <AudioComparisonWorkspace comparison={g.comparison} transcription={transcription} log={log} onBack={() => g.comparison.setOpen(false)} />;
   return (
     <section className="workspace audio-workspace audio-generation-workspace">
       <WorkspaceInspector
-        title={sound ? "Sound effects" : "Generate voice"}
+        title={sound ? "Sound effects" : reviewing && g.result?.options.model === "qwen_design" ? "Designed voice" : "Generate voice"}
         description={
           sound
             ? "Create sound effects locally from an English prompt."
@@ -481,6 +484,7 @@ export function AudioGenerationWorkspace({
         status={status}
         actions={
           <>
+            {reviewing && g.result?.options.model === "qwen_design" && <Button className="audio-generation-clone-action" variant="outline" disabled={g.generating} onClick={() => { preview.audioRef.current?.pause(); void g.reuseForCloning(); }}>Use for cloning</Button>}
             <Button
               variant="outline"
               disabled={g.generating}
@@ -508,7 +512,7 @@ export function AudioGenerationWorkspace({
               </div>
               <div>
                 <dt>Model</dt>
-                <dd>{sound ? "Stable Audio Open Small" : "Qwen3-TTS"}</dd>
+                <dd>{g.result.options.model === "qwen_design" ? "Qwen3-TTS · 1.7B VoiceDesign" : sound ? "Stable Audio Open Small" : "Qwen3-TTS"}</dd>
               </div>
             </dl>
             {g.result.outputs.length > 1 && (
@@ -654,6 +658,8 @@ export function AudioGenerationWorkspace({
             </InspectorPopover>
           </>
         )}
+        {g.reuseError && <p role="alert" className="audio-generation-reuse-error">{g.reuseError}</p>}
+        <Button className="audio-generation-compare" variant="outline" disabled={g.generating} onClick={() => { preview.audioRef.current?.pause(); void g.openComparison(); }}>Compare audio…</Button>
       </WorkspaceInspector>
       <div className="media-workspace-main">
         {reviewing && output ? (
