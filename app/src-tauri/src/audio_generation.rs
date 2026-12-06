@@ -165,6 +165,8 @@ pub(crate) async fn manage_audio_generation(
         let _guard=LOCK.try_lock().map_err(|_|"A generative audio operation is already running.")?;
         variant(&model)?;
         #[cfg(target_os="linux")]
+        crate::audio_generation_session::invalidate(&model);
+        #[cfg(target_os="linux")]
         {
             if uninstall { runtime(&model)?.detach()?; return audio_generation_status(model); }
             let install=runtime(&model)?.begin()?;
@@ -484,14 +486,24 @@ pub(crate) async fn run_audio_generation(
             Some(5.0),
             Some("Generating audio"),
         );
-        let mut log = String::new();
-        stage(&app, &options.model, &mut command, &mut log)?;
+        let result = {
+            #[cfg(target_os = "linux")]
+            if options.model != "stable_audio" {
+                crate::audio_generation_session::generate(&app, &root, &options.model, &serde_json::to_value(&request).map_err(|e| e.to_string())?, &export)?
+            } else {
+                crate::audio_generation_session::shutdown();
+                let mut log = String::new();
+                stage(&app, &options.model, &mut command, &mut log)?;
+                log.lines().rev().find_map(|line| serde_json::from_str::<serde_json::Value>(line).ok()).ok_or("Worker returned no audio files.")?
+            }
+            #[cfg(not(target_os = "linux"))]
+            {
+                let mut log = String::new();
+                stage(&app, &options.model, &mut command, &mut log)?;
+                log.lines().rev().find_map(|line| serde_json::from_str::<serde_json::Value>(line).ok()).ok_or("Worker returned no audio files.")?
+            }
+        };
         jobs::check_cancelled(&CANCEL_UPSCALE)?;
-        let result = log
-            .lines()
-            .rev()
-            .find_map(|line| serde_json::from_str::<serde_json::Value>(line).ok())
-            .ok_or("Worker returned no audio files.")?;
         let count = if options.model == "stable_audio" {
             options.variations
         } else {
@@ -587,7 +599,11 @@ pub(crate) async fn preview_audio_voice(
             let input=scratch.path().join("request.json");fs::write(&input,serde_json::to_vec(&request).map_err(|e|e.to_string())?).map_err(|e|e.to_string())?;
             let mut command=worker(&model_root,"generate",&model);
             command.arg("--output").arg(scratch.path()).arg("--request").arg(input).env("HF_HUB_OFFLINE","1");
-            stage(&app,&model,&mut command,&mut String::new())?;jobs::check_cancelled(&CANCEL_UPSCALE)?;
+            #[cfg(target_os="linux")]
+            crate::audio_generation_session::generate(&app,&model_root,&model,&request,scratch.path())?;
+            #[cfg(not(target_os="linux"))]
+            stage(&app,&model,&mut command,&mut String::new())?;
+            jobs::check_cancelled(&CANCEL_UPSCALE)?;
             verify_wav(&scratch.path().join("take-1.wav"))?;
             fs::rename(scratch.path().join("take-1.wav"),&target).map_err(|e|e.to_string())?;
         }

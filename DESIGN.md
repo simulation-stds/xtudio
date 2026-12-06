@@ -58,3 +58,7 @@ Keep the output file name pinned above the sidebar actions with a separate read-
 ## Visual review
 
 For each UI change, record the exact Figma frame links, the shared components reused, and any approved differences. Include side-by-side captures from the candidate in Linux staging at **1600 × 1000** and **1280 × 800**. Capture the states affected by the change, such as open, hover, active, empty, loaded, blocked, or recovery. Exercise keyboard focus and the route into and out of the changed state. For changes to shared navigation, check Video, Image, and Audio with the menus open. Record any state still unverified in the PR.
+
+### Audio proposals awaiting review
+
+The [A/B comparison](https://www.figma.com/design/oWxG33CIZ4hQsNfMmrImUt/app?node-id=866-228), [VoiceDesign description and delivery](https://www.figma.com/design/oWxG33CIZ4hQsNfMmrImUt/app?node-id=866-213), and [designed voice reuse action](https://www.figma.com/design/oWxG33CIZ4hQsNfMmrImUt/app?node-id=866-333) reuse the current shell, waveform/transport, prompt composer and shared controls. These new frontend states remain **In review**; their presence here does not approve implementation.

@@ -53,7 +53,7 @@ function App() {
     activeJobs: runningJobs.active,
   });
   const generatedAudio = useAudioTools({ appendLog, resetJobProgress, jobs: runningJobs.tracker, activeJobs: runningJobs.active });
-  const audioGeneration = useAudioGeneration({ action: audioTools.action, jobs: runningJobs.tracker, activeJobs: runningJobs.active, appendLog, loadPreview: path => generatedAudio.loadAudio(path, undefined, true) });
+  const audioGeneration = useAudioGeneration({ action: audioTools.action, visible: toolCategory === "audio", jobs: runningJobs.tracker, activeJobs: runningJobs.active, appendLog, loadPreview: path => generatedAudio.loadAudio(path, undefined, true) });
   const { refresh: refreshAudioModel } = audioModels;
   const audioAction = audioTools.action;
   useEffect(() => {

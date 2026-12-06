@@ -59,12 +59,14 @@ export const isAudioGeneration = (action: string) =>
 
 export function useAudioGeneration({
   action,
+  visible,
   jobs,
   activeJobs,
   appendLog,
   loadPreview,
 }: {
   action: string;
+  visible: boolean;
   jobs: JobTracker;
   activeJobs: RunningJob[];
   appendLog: (message: string) => void;
@@ -100,6 +102,14 @@ export function useAudioGeneration({
     setError("");
     setCancelled(false);
   }, [action]);
+  useEffect(() => {
+    if (!/Linux/i.test(navigator.userAgent)) return;
+    const model = visible && action === "generate_voice" ? options.model : null;
+    void invoke("set_audio_generation_context", { model }).catch((e) => appendLog(`Audio runtime: ${String(e)}`));
+  }, [visible, action, options.model, appendLog]);
+  useEffect(() => () => {
+    if (/Linux/i.test(navigator.userAgent)) void invoke("set_audio_generation_context", { model: null }).catch(() => {});
+  }, []);
   const result = results[sound ? "effects" : "voice"];
   const running = activeJobs.find(
     (job) =>

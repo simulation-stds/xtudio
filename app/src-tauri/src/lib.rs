@@ -13,6 +13,8 @@ mod subtitle_fonts;
 mod caption_export;
 mod audio_models;
 mod audio_generation;
+#[cfg(target_os = "linux")]
+mod audio_generation_session;
 mod transcription;
 mod transcription_credentials;
 #[cfg(target_os = "linux")]
@@ -9924,6 +9926,10 @@ pub fn run() {
             transcription::remove_transcription,
             audio_generation::preview_audio_voice,
             audio_generation::audio_generation_status,
+            #[cfg(target_os = "linux")]
+            audio_generation_session::set_audio_generation_context,
+            #[cfg(target_os = "linux")]
+            audio_generation_session::audio_generation_session_status,
             audio_generation::manage_audio_generation,
             audio_generation::run_audio_generation,
             audio_generation::open_audio_generation_project,
@@ -9988,6 +9994,10 @@ pub fn run() {
             linux_video_tools::check_linux_video_runtime,
             compare_realesrgan_models
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running tauri application");
+        .build(tauri::generate_context!())
+        .expect("error while building tauri application")
+        .run(|_, event| {
+            #[cfg(target_os = "linux")]
+            if matches!(event, tauri::RunEvent::Exit) { audio_generation_session::shutdown(); }
+        });
 }
