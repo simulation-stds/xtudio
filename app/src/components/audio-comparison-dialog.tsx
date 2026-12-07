@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { X } from "lucide-react";
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
-import { FormRow, IconButton, SecondaryButton, SelectControl, SwitchRow } from "@/components/app-controls";
+import { FieldLabel, FormRow, IconButton, SecondaryButton, SelectControl, SwitchRow } from "@/components/app-controls";
 import { GenerativePromptBox } from "@/components/generative-controls";
 import { AudioPlaybackSpeed } from "@/components/audio-playback-preferences";
 import { AudioStemTracks } from "@/components/previews/audio-stem-tracks";
@@ -24,19 +24,19 @@ export function AudioComparisonDialog({ generation: g, onSettings }: {
     setB(choices.find(model => model !== g.options.model) ?? g.options.model);
   }, [c.open]);
   const playbackSettings = <><AudioPlaybackSpeed value={c.speed} onChange={c.setSpeed} />
-    <SwitchRow checked={c.loopPlayback} onCheckedChange={c.setLoopPlayback}>Loop playback</SwitchRow></>;
+    <SwitchRow help="Restart playback at the end of the comparison." checked={c.loopPlayback} onCheckedChange={c.setLoopPlayback}>Loop playback</SwitchRow></>;
   const busy = g.comparing || c.busy;
   return <Dialog open={c.open} onOpenChange={c.setOpen}>
     <DialogContent className="compare-modal audio-compare-modal audio-workspace" showCloseButton={false}>
       <header className="model-compare-heading">
-        <DialogTitle>Compare audio</DialogTitle>
+        <DialogTitle><FieldLabel help="Generate the same prompt with two model variants, then compare their audio using the shared playback controls.">Compare audio</FieldLabel></DialogTitle>
         <DialogDescription>Generate A and B from the same prompt and voice settings.</DialogDescription>
         <DialogClose asChild><IconButton aria-label="Close comparison" title="Close comparison"><X className="app-icon" /></IconButton></DialogClose>
       </header>
       <div className="model-compare-toolbar">
         <div className="audio-compare-models">
           {([[a, setA, "Model A"], [b, setB, "Model B"]] as const).map(([value, change, label]) =>
-            <FormRow label={label} key={label}><SelectControl value={value} onChange={v => change(v as GenerationModel)} disabled={busy}
+            <FormRow label={label} key={label} help={`Choose the model variant for candidate ${label.slice(-1)}. Install missing variants in Settings → Audio → Generative.`}><SelectControl value={value} onChange={v => change(v as GenerationModel)} disabled={busy}
               options={choices.map(model => ({ value: model, label: generationModels[model] }))} /></FormRow>)}
         </div>
         <div className="audio-compare-project-actions">

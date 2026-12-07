@@ -18,7 +18,7 @@ import {
   GenerativePromptBox,
   ModelPicker,
 } from "@/components/generative-controls";
-import { FormRow, SecondaryButton, SelectControl } from "@/components/app-controls";
+import { FieldLabel, FormRow, SecondaryButton, SelectControl } from "@/components/app-controls";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { SidebarAlert } from "@/components/sidebar-alert";
@@ -33,6 +33,7 @@ import {
   getWaveformPeaks,
 } from "@/lib/audio-waveform";
 import { fileName, localAssetSrc } from "@/lib/media-utils";
+import { generationModels } from "@/hooks/use-audio-generation";
 import type {
   AudioGeneration,
   GenerationModel,
@@ -100,7 +101,7 @@ function PromptNote({
           aria-label={label}
           data-help={Boolean(children) || undefined}
         >
-          <header className="audio-prompt-note-heading"><h3>{label}</h3><Popover.Close asChild><Button type="button" variant="ghost" size="icon" aria-label={`Close ${label.toLowerCase()}`}><X aria-hidden="true" /></Button></Popover.Close></header>
+          <header className="audio-prompt-note-heading"><h3><FieldLabel help={label === "Reference transcript" ? "Enter the exact words spoken in the reference recording to improve cloning accuracy." : "Describe the desired voice and delivery. VoiceDesign creates a voice from this description; 1.7B CustomVoice uses it as a delivery instruction."}>{label}</FieldLabel></h3><Popover.Close asChild><Button type="button" variant="ghost" size="icon" aria-label={`Close ${label.toLowerCase()}`}><X aria-hidden="true" /></Button></Popover.Close></header>
             <textarea
               aria-label={label}
               value={value}
@@ -113,166 +114,108 @@ function PromptNote({
     </Popover.Root>
   );
 }
-function ReferencePreview({
-  path,
-  compact = false,
-  autoPlay = false,
-  onPlayed,
-}: {
-  path: string;
-  compact?: boolean;
-  autoPlay?: boolean;
-  onPlayed?: () => void;
+function ReferencePreview({ path, compact = false, autoPlay = false, onPlayed, active = true, onActivate, label = "Reference" }: {
+  path: string; compact?: boolean; autoPlay?: boolean; onPlayed?: () => void;
+  active?: boolean; onActivate?: () => void; label?: string;
 }) {
   const canvas = useRef<HTMLCanvasElement>(null);
-  const playback = useRef<{
-    context: AudioContext;
-    buffer: AudioBuffer;
-    source?: AudioBufferSourceNode;
-    start: number;
-    offset: number;
-  } | null>(null);
+  const playback = useRef<{ context: AudioContext; buffer: AudioBuffer; source?: AudioBufferSourceNode; start: number; offset: number } | null>(null);
   const [playing, setPlaying] = useState(false);
   const [time, setTime] = useState(0);
   const [duration, setDuration] = useState(0);
   const [error, setError] = useState("");
-  useEffect(() => {
-    const abort = new AbortController();
-    let context: AudioContext;
-    setPlaying(false);
-    setTime(0);
-    setDuration(0);
-    setError("");
-    try {
-      context = createAudioContext();
-    } catch (e) {
-      setError(String(e));
-      return;
-    }
-    void decodeAudioBuffer(context, localAssetSrc(path), abort.signal)
-      .then((buffer) => {
-        if (abort.signal.aborted) return;
-        playback.current = { context, buffer, start: 0, offset: 0 };
-        setDuration(buffer.duration);
-        if (autoPlay) {
-          void toggle().finally(() => onPlayed?.());
-        }
-        if (canvas.current) {
-          const el = canvas.current;
-          const rect = el.getBoundingClientRect();
-          const scale = window.devicePixelRatio || 1;
-          el.width = Math.round(rect.width * scale);
-          el.height = Math.round(rect.height * scale);
-          const context = el.getContext("2d");
-          if (context) {
-            context.setTransform(scale, 0, 0, scale, 0, 0);
-            drawWaveform(
-              context,
-              rect.width,
-              rect.height,
-              getWaveformPeaks(buffer),
-              false,
-              0,
-              buffer.duration,
-              buffer.duration,
-              getComputedStyle(el).getPropertyValue("--app-accent").trim(),
-            );
-          }
-        }
-      })
-      .catch((e) => {
-        if (!abort.signal.aborted) setError(String(e));
-      });
-    return () => {
-      abort.abort();
-      playback.current?.source?.stop();
-      playback.current = null;
-      void context.close();
-    };
-  }, [path]);
-  useEffect(() => {
-    if (!playing) return;
-    const id = window.setInterval(() => {
-      const p = playback.current;
-      if (p)
-        setTime(
-          Math.min(
-            p.buffer.duration,
-            p.offset + p.context.currentTime - p.start,
-          ),
-        );
-    }, 100);
-    return () => window.clearInterval(id);
-  }, [playing]);
-  async function toggle() {
+  const starting = useRef(false);
+  const playRequest = useRef(0);
+  function pause() {
+    ++playRequest.current;
     const p = playback.current;
-    if (!p) return;
-    if (playing) {
-      p.offset = Math.min(
-        p.buffer.duration,
-        p.offset + p.context.currentTime - p.start,
-      );
-      p.source?.stop();
-      p.source = undefined;
-      setPlaying(false);
-      return;
-    }
+    if (!p?.source) return;
+    p.offset = Math.min(p.buffer.duration, p.offset + p.context.currentTime - p.start);
+    p.source.onended = null; p.source.stop(); p.source.disconnect(); p.source = undefined;
+    setTime(p.offset); setPlaying(false);
+  }
+  async function play() {
+    const p = playback.current;
+    if (!p || starting.current || p.source) return;
+    starting.current = true;
+    const request = ++playRequest.current;
     try {
+      onActivate?.();
       await p.context.resume();
+      if (playback.current !== p || request !== playRequest.current) return;
       if (p.offset >= p.buffer.duration) p.offset = 0;
-      const source = p.context.createBufferSource();
-      source.buffer = p.buffer;
-      source.connect(p.context.destination);
-      p.source = source;
-      p.start = p.context.currentTime;
+      const source = p.context.createBufferSource(); source.buffer = p.buffer; source.connect(p.context.destination);
+      p.source = source; p.start = p.context.currentTime;
       source.onended = () => {
-        if (p.source === source) {
-          p.source = undefined;
-          p.offset = 0;
-          setPlaying(false);
-          setTime(0);
+        if (playback.current === p && p.source === source) {
+          source.disconnect(); p.source = undefined; p.offset = 0; setPlaying(false); setTime(0);
         }
       };
-      source.start(0, p.offset);
-      setPlaying(true);
-    } catch (e) {
-      setError(String(e));
-    }
+      source.start(0, p.offset); setPlaying(true); setError("");
+    } catch (e) { if (playback.current === p) setError(String(e)); }
+    finally { starting.current = false; }
   }
-  return (
-    <section
-      className="audio-reference-preview"
-      data-compact={compact || undefined}
-      aria-label="Reference audio preview"
-    >
-      {!compact && (
-        <header>
-          <span>{fileName(path)}</span>
-          <code>
-            {time.toFixed(1)} / {duration.toFixed(1)} s
-          </code>
-        </header>
-      )}
-      <div>
-        <Button
-          type="button"
-          size="icon"
-          variant="ghost"
-          disabled={!duration}
-          aria-label={playing ? "Pause reference" : "Play reference"}
-          onClick={() => void toggle()}
-        >
-          {playing ? <Pause /> : <Play />}
-        </Button>
-        <canvas ref={canvas} aria-label="Reference waveform" />
+  function seek(next: number) {
+    const p = playback.current; if (!p) return;
+    const wasPlaying = Boolean(p.source); pause();
+    p.offset = Math.max(0, Math.min(p.buffer.duration, next)); setTime(p.offset);
+    if (wasPlaying && p.offset < p.buffer.duration) void play();
+  }
+  useEffect(() => {
+    const abort = new AbortController(); let context: AudioContext;
+    let observer: ResizeObserver | undefined;
+    setPlaying(false); setTime(0); setDuration(0); setError("");
+    try { context = createAudioContext(); } catch (e) { setError(String(e)); return; }
+    void decodeAudioBuffer(context, localAssetSrc(path), abort.signal).then(buffer => {
+      if (abort.signal.aborted) return;
+      playback.current = { context, buffer, start: 0, offset: 0 }; setDuration(buffer.duration);
+      const el = canvas.current;
+      if (el) {
+        const peaks = getWaveformPeaks(buffer);
+        const draw = () => {
+          const rect = el.getBoundingClientRect(); const scale = window.devicePixelRatio || 1;
+          el.width = Math.max(1, Math.round(rect.width * scale)); el.height = Math.max(1, Math.round(rect.height * scale));
+          const ctx = el.getContext("2d"); if (!ctx) return;
+          ctx.setTransform(scale, 0, 0, scale, 0, 0);
+          drawWaveform(ctx, rect.width, rect.height, peaks, false, 0, buffer.duration, buffer.duration,
+            getComputedStyle(el).getPropertyValue("--app-accent").trim());
+        };
+        observer = new ResizeObserver(draw); observer.observe(el); draw();
+      }
+      if (autoPlay) void play().finally(() => onPlayed?.());
+    }).catch(e => { if (!abort.signal.aborted) setError(String(e)); });
+    return () => {
+      ++playRequest.current; abort.abort(); observer?.disconnect();
+      const p = playback.current;
+      if (p?.context === context) { if (p.source) { p.source.onended = null; p.source.stop(); p.source.disconnect(); } playback.current = null; }
+      void context.close().catch(() => {});
+    };
+  }, [path]);
+  useEffect(() => { if (!active) pause(); }, [active]);
+  useEffect(() => {
+    if (!playing) return;
+    let frame: number;
+    const tick = () => { const p = playback.current; if (p) setTime(Math.min(p.buffer.duration, p.offset + p.context.currentTime - p.start)); frame = requestAnimationFrame(tick); };
+    frame = requestAnimationFrame(tick); return () => cancelAnimationFrame(frame);
+  }, [playing]);
+  return <section className="audio-reference-preview" data-compact={compact || undefined} aria-label={`${label} audio preview`}>
+    {!compact && <header><span>{fileName(path)}</span><code>{time.toFixed(1)} / {duration.toFixed(1)} s</code></header>}
+    <div>
+      <Button type="button" size="icon" variant="ghost" disabled={!duration}
+        aria-label={`${playing ? "Pause" : "Play"} ${label.toLowerCase()}${compact ? " sample" : ""}`} onClick={() => playing ? pause() : void play()}>
+        {playing ? <Pause /> : <Play />}
+      </Button>
+      <div className="audio-reference-waveform" role="slider" tabIndex={duration ? 0 : -1}
+        aria-label={`${label} playback position`} aria-valuemin={0} aria-valuemax={duration} aria-valuenow={time}
+        aria-valuetext={`${time.toFixed(1)} of ${duration.toFixed(1)} seconds`}
+        onPointerDown={event => { const r = event.currentTarget.getBoundingClientRect(); if (r.width) seek((event.clientX - r.left) / r.width * duration); }}
+        onKeyDown={event => { const next = event.key === "Home" ? 0 : event.key === "End" ? duration : event.key === "ArrowLeft" ? time - 1 : event.key === "ArrowRight" ? time + 1 : null; if (next !== null) { event.preventDefault(); seek(next); } }}>
+        <canvas ref={canvas} aria-label={`${label} waveform`} />
+        {duration > 0 && <span className="audio-reference-playhead" style={{ left: `${time / duration * 100}%` }} />}
       </div>
-      {error && (
-        <small role="alert">
-          Reference preview unavailable. Choose a WAV file for playback.
-        </small>
-      )}
-    </section>
-  );
+    </div>
+    {error && <small role="alert">Audio preview unavailable: {error}</small>}
+  </section>;
 }
 function VoicePicker({
   generation: g,
@@ -285,6 +228,7 @@ function VoicePicker({
   const [samples, setSamples] = useState<Record<string, string>>({});
   const [loading, setLoading] = useState("");
   const [autoPlay, setAutoPlay] = useState("");
+  const [activeSpeaker, setActiveSpeaker] = useState("");
   const menuOpen = useRef(open);
   menuOpen.current = open;
   useEffect(() => {
@@ -293,6 +237,7 @@ function VoicePicker({
   }, [g.options.model]);
   const [error, setError] = useState("");
   async function sample(speaker: string) {
+    setActiveSpeaker(speaker);
     setLoading(speaker);
     setError("");
     try {
@@ -349,6 +294,9 @@ function VoicePicker({
                 <ReferencePreview
                   key={samples[speaker]}
                   path={samples[speaker]}
+                  label={speaker.replace(/_/g, " ")}
+                  active={activeSpeaker === speaker}
+                  onActivate={() => setActiveSpeaker(speaker)}
                   autoPlay={autoPlay === speaker}
                   onPlayed={() => setAutoPlay("")}
                   compact
@@ -507,16 +455,16 @@ export function AudioGenerationWorkspace({
           <>
             <dl className="generation-summary">
               <div>
-                <dt>Prompt</dt>
+                <dt><FieldLabel help="The exact text or sound description used for this generation.">Prompt</FieldLabel></dt>
                 <dd>{g.result.options.prompt}</dd>
               </div>
               <div>
-                <dt>Model</dt>
+                <dt><FieldLabel help="The model variant used to generate this saved audio.">Model</FieldLabel></dt>
                 <dd>{g.result.options.model === "qwen_design" ? "Qwen3-TTS · 1.7B VoiceDesign" : sound ? "Stable Audio Open Small" : "Qwen3-TTS"}</dd>
               </div>
             </dl>
             {g.result.outputs.length > 1 && (
-              <FormRow label="Take">
+              <FormRow label="Take" help="Choose which generated sample to review. Each take is saved with its seed.">
                 <SelectControl
                   value={String(g.take)}
                   onChange={(value) => void g.selectTake(Number(value))}
@@ -527,7 +475,7 @@ export function AudioGenerationWorkspace({
                 />
               </FormRow>
             )}
-            <InspectorPopover label="Playback settings">
+            <InspectorPopover label="Playback settings" help="Adjust preview playback. These controls do not change the saved WAV.">
               <AudioPlaybackPreferences audio={preview} />
             </InspectorPopover>
           </>
@@ -554,7 +502,7 @@ export function AudioGenerationWorkspace({
                 <code>{o.duration} s</code>
               </div>
             </FormRow>
-            <FormRow label="Variations">
+            <FormRow label="Variations" help="Generate several separate sound samples from the same prompt.">
               <SelectControl
                 value={String(o.variations)}
                 onChange={(value) => g.update({ variations: Number(value) })}
@@ -590,7 +538,7 @@ export function AudioGenerationWorkspace({
           </>
         ) : (
           <>
-            <FormRow label="Voice mode">
+            <FormRow label="Voice mode" help="Choose a preset voice, clone a reference recording, or design a voice from a description.">
               <SelectControl
                 value={g.voiceMode}
                 disabled={g.generating}
@@ -602,7 +550,7 @@ export function AudioGenerationWorkspace({
                 ]}
               />
             </FormRow>
-            <FormRow label="Language">
+            <FormRow label="Language" help="Choose the language of the generated speech. Preset samples use the same English test script.">
               <SelectControl
                 value={o.language}
                 disabled={g.generating}
@@ -611,11 +559,11 @@ export function AudioGenerationWorkspace({
               />
             </FormRow>
             {g.voiceMode === "preset" && (
-              <FormRow label="Voice">
+              <FormRow label="Voice" help="Choose the preset speaker. Play a sample to hear the shared test script and view its real waveform.">
                 <VoicePicker generation={g} ready={Boolean(ready)} />
               </FormRow>
             )}
-            <InspectorPopover label="Advanced settings" disabled={g.generating}>
+            <InspectorPopover label="Advanced settings" help="Optional sampling controls. Blank values use the model defaults." disabled={g.generating}>
               {(
                 [
                   ["temperature", "Temperature", 0.1, 2],
@@ -623,7 +571,7 @@ export function AudioGenerationWorkspace({
                   ["repetitionPenalty", "Repetition penalty", 1, 2],
                 ] as const
               ).map(([field, label, min, max]) => (
-                <FormRow key={field} label={label}>
+                <FormRow key={field} label={label} help={field === "temperature" ? "Controls generation randomness. Higher values allow more variation; leave blank for the model default." : field === "topP" ? "Controls how broadly the model samples possible speech tokens. Leave blank for the model default." : "Discourages repeated speech tokens. Leave blank for the model default."}>
                   <Input
                     type="number"
                     min={min}
@@ -699,14 +647,10 @@ export function AudioGenerationWorkspace({
                 onCancel={g.cancel}
                 modelPicker={
                   <ModelPicker
-                    value={sound ? "stable" : "qwen"}
-                    options={[
-                      {
-                        value: sound ? "stable" : "qwen",
-                        label: sound ? "Stable Audio" : "Qwen3-TTS",
-                      },
-                    ]}
-                    onManage={() => onSettings(o.model)}
+                    value={o.model}
+                    options={(sound ? ["stable_audio"] : g.voiceMode === "clone" ? ["qwen_clone_06", "qwen_clone_17"] : g.voiceMode === "design" ? ["qwen_design"] : ["qwen_06", "qwen_17"]).map(model => ({ value: model, label: generationModels[model as GenerationModel] }))}
+                    onChange={model => g.update({ model: model as GenerationModel, instruction: model === "qwen_06" ? "" : o.instruction })}
+                    disabled={g.generating}
                   />
                 }
                 utilities={

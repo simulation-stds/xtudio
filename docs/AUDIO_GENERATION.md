@@ -16,7 +16,7 @@ Stable Audio requires accepting its [model conditions](https://huggingface.co/st
 
 Clone Voice uses the composer folder button to choose a reference. Playback and a waveform sit below the composer; the person button opens the spoken reference transcript. References must be 0.5–30 seconds long and are normalized with FFmpeg before inference. A portable copy is included in the generated project. The main prompt is the new text to speak.
 
-Preset choices have local sample playback. The first request generates a short fixed line using the installed preset model; later requests reuse the sample cache. Samples are profile data, not exported audio projects. Voice design requires a description in the person-button popover. Temperature, top-p and repetition penalty live in the approved advanced-settings popover; blank fields use model defaults.
+Preset choices have local sample playback using the exact shared English test script supplied by the user. The first request generates the full script using the selected preset model; later requests reuse a versioned sample cache for that model and voice. The compact player draws peaks from the decoded WAV, shows a moving playhead, supports seeking and pause/resume, and stops another preset sample when one starts. Samples are profile data, not exported audio projects. Their actual duration follows the speaker’s delivery. A request-local generation budget allows the full sample without changing normal generation settings. Voice design requires a description in the person-button popover. Temperature, top-p and repetition penalty live in the approved advanced-settings popover; blank fields use model defaults.
 
 ## Results and projects
 
@@ -49,3 +49,5 @@ Each waveform uses the shared independent stem switch. Both candidates share one
 VoiceDesign uses the approved compact person-icon popover for voice traits and emotion/delivery in one description. After generation, **Use for cloning** carries the generated WAV, its exact spoken text and language into Clone Voice, clears the new speech prompt, and prefers installed Base 1.7B, falling back to Base 0.6B. References must be 0.5–30 seconds. Missing model setup stays in Settings → Audio → Generative. Prompted emotions are qualitative model instructions, not calibrated emotion sliders. Cloning Base does not accept a separate delivery-instruction argument.
 
 The approved frames are recorded in [DESIGN.md](../DESIGN.md). The flow reuses `AudioStemTracks`, `AudioTransport`, `WorkspaceInspector`, the shared popovers and the WAN/FLUX `GenerativePromptBox`.
+
+The prompt model picker switches compatible variants for the selected voice mode: 0.6B/1.7B CustomVoice for presets, 0.6B/1.7B Base for cloning, and VoiceDesign for design. It contains no model-management entry; setup remains in Settings → Audio → Generative. Generative audio field and popover titles use the shared information icons and respect Show info icons.

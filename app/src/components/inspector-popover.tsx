@@ -1,10 +1,12 @@
+import { FieldLabel } from "@/components/app-controls";
 import { ChevronRight, X } from "lucide-react";
 import { Popover } from "radix-ui";
 import type { ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 
-export function InspectorPopover({ label, children, disabled }: {
+export function InspectorPopover({ label, children, disabled, help }: {
   label: string;
+  help?: string;
   children: ReactNode;
   disabled?: boolean;
 }) {
@@ -12,7 +14,7 @@ export function InspectorPopover({ label, children, disabled }: {
     <Popover.Root>
       <Popover.Trigger asChild>
         <Button type="button" className="inspector-popover-trigger" variant="outline" disabled={disabled}>
-          {label}
+          {help ? <FieldLabel help={help}>{label}</FieldLabel> : label}
           <ChevronRight aria-hidden="true" />
         </Button>
       </Popover.Trigger>
@@ -20,7 +22,7 @@ export function InspectorPopover({ label, children, disabled }: {
         <Popover.Content className="inspector-popover" side="right" align="start" sideOffset={20}
           collisionPadding={16} aria-label={label}>
           <header className="inspector-popover-heading">
-            <h3>{label}</h3>
+            <h3>{help ? <FieldLabel help={help}>{label}</FieldLabel> : label}</h3>
             <Popover.Close asChild>
               <Button type="button" size="icon" variant="ghost" aria-label={`Close ${label.toLowerCase()}`}>
                 <X aria-hidden="true" />

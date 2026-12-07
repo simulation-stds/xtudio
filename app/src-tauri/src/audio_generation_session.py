@@ -13,11 +13,23 @@ def serve(root, variant):
 
     original = Qwen3TTSModel.from_pretrained
     cached = None
+    active_request = {}
 
     def load(*args, **kwargs):
         nonlocal cached
         if cached is None:
             cached = original(*args, **kwargs)
+            if hasattr(cached, "generate_custom_voice"):
+                generate_custom_voice = cached.generate_custom_voice
+
+                def generate_sample(*args, **kwargs):
+                    # Full preset samples need more than the normal short-job budget.
+                    # Keep this request-local so later ordinary jobs retain tested settings.
+                    if active_request.get("maxNewTokens") is not None:
+                        kwargs["max_new_tokens"] = min(1024, max(256, int(active_request["maxNewTokens"])))
+                    return generate_custom_voice(*args, **kwargs)
+
+                cached.generate_custom_voice = generate_sample
         return cached
 
     Qwen3TTSModel.from_pretrained = load
@@ -27,6 +39,8 @@ def serve(root, variant):
         try:
             message = json.loads(line)
             ident = message["id"]
+            active_request.clear()
+            active_request.update(message["request"])
             worker["generate"](root, variant, message["request"], Path(message["output"]))
             response = {"id": ident, "ok": True}
         except Exception as error:

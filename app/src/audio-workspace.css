@@ -359,3 +359,8 @@
 .audio-compare-results .audio-stem-track canvas { inset: 56px 24px 12px; height: calc(100% - 68px); }
 .audio-compare-results .audio-stem-playhead { inset: 56px 24px 12px; }
 .audio-compare-results .audio-stem-header { inset: 8px 24px auto; }
+
+.audio-reference-waveform { position: relative; flex: 1; min-width: 0; cursor: pointer; }
+.audio-reference-waveform canvas { display: block; }
+.audio-reference-playhead { position: absolute; inset-block: 0; width: 2px; background: var(--app-text); pointer-events: none; }
+.audio-reference-waveform:focus-visible { outline: 1px solid var(--ring); outline-offset: 2px; }

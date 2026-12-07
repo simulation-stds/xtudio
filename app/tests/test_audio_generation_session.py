@@ -44,6 +44,25 @@ class PersistentWorkerContract(unittest.TestCase):
         self.assertIs(used[0], used[1])
         self.assertEqual(replies, [{'id': '0', 'ok': True}, {'id': '1', 'ok': True}])
 
+    def test_full_sample_budget_does_not_leak_into_later_generation(self):
+        budgets = []
+        class Model:
+            @classmethod
+            def from_pretrained(cls, *args, **kwargs):
+                return cls()
+            def generate_custom_voice(self, **kwargs):
+                budgets.append(kwargs["max_new_tokens"])
+        def generate(root, variant, request, output):
+            Model.from_pretrained().generate_custom_voice(max_new_tokens=256)
+        fake = types.ModuleType("qwen_tts")
+        fake.Qwen3TTSModel = Model
+        messages = [{"id": "sample", "request": {"maxNewTokens": 1024}, "output": "/tmp/sample"},
+                    {"id": "normal", "request": {}, "output": "/tmp/normal"}]
+        lines = "\n".join(json.dumps(message) for message in messages) + "\n"
+        with patch.dict(sys.modules, {"qwen_tts": fake}), patch.object(session.runpy, "run_path", return_value={"generate": generate}), patch.object(sys, "stdin", io.StringIO(lines)), contextlib.redirect_stdout(io.StringIO()):
+            session.serve(Path("/verified/runtime"), "qwen_06")
+        self.assertEqual(budgets, [1024, 256])
+
     def test_reports_correlated_inference_failure(self):
         _, _, replies = self.run_session([{'id': 'failure', 'request': {'seed': 42}, 'output': '/tmp/result'}], fail_first=True)
         self.assertEqual(replies, [{'id': 'failure', 'ok': False, 'error': 'ValueError: test failure'}])
