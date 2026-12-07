@@ -14,7 +14,7 @@ export function InspectorPopover({ label, children, disabled, help }: {
     <Popover.Root>
       <Popover.Trigger asChild>
         <Button type="button" className="inspector-popover-trigger" variant="outline" disabled={disabled}>
-          {help ? <FieldLabel help={help}>{label}</FieldLabel> : label}
+          {label}
           <ChevronRight aria-hidden="true" />
         </Button>
       </Popover.Trigger>

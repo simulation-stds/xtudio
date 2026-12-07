@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { open } from "@tauri-apps/plugin-dialog";
 import { listen } from "@tauri-apps/api/event";
-import { useAudioComparison } from "@/hooks/use-audio-comparison";
+import { useAudioLibrary, type SavedVoice } from "@/hooks/use-audio-library";
 import type { JobTracker, RunningJob } from "@/hooks/use-running-jobs";
 import { fileName } from "@/lib/media-utils";
 
@@ -73,16 +73,13 @@ export function useAudioGeneration({
   appendLog: (message: string) => void;
   loadPreview: (path: string) => Promise<void>;
 }) {
-  const comparison = useAudioComparison(appendLog);
-  const [comparing, setComparing] = useState(false);
-  const [comparisonStep, setComparisonStep] = useState("");
-  const comparisonJob = useRef("");
-  const comparisonCancelled = useRef(false);
   const [reuseError, setReuseError] = useState("");
   const [voice, setVoice] = useState(initial);
   const [effects, setEffects] = useState(() => initial(true));
   const sound = action === "sound_effects";
   const options = sound ? effects : voice;
+  const library = useAudioLibrary(sound, visible);
+  const [selectedVoice, setSelectedVoice] = useState("");
   const [voiceMode, setVoiceMode] = useState<VoiceMode>("preset");
   const [results, setResults] = useState<
     Partial<Record<"voice" | "effects", GenerationResult>>
@@ -106,15 +103,14 @@ export function useAudioGeneration({
   activeAction.current = action;
   useEffect(() => {
     setReview(false);
-    comparison.setOpen(false);
     setError("");
     setCancelled(false);
   }, [action]);
   useEffect(() => {
     if (!/Linux/i.test(navigator.userAgent)) return;
-    const model = visible && action === "generate_voice" && !comparison.open ? options.model : null;
+    const model = visible && action === "generate_voice" ? options.model : null;
     void invoke("set_audio_generation_context", { model }).catch((e) => appendLog(`Audio runtime: ${String(e)}`));
-  }, [visible, action, options.model, comparison.open, appendLog]);
+  }, [visible, action, options.model, appendLog]);
   useEffect(() => () => {
     if (/Linux/i.test(navigator.userAgent)) void invoke("set_audio_generation_context", { model: null }).catch(() => {});
   }, []);
@@ -161,6 +157,7 @@ export function useAudioGeneration({
     };
   }, [busy]);
   function mode(value: VoiceMode) {
+    setSelectedVoice("");
     setReuseError("");
     setVoiceMode(value);
     setVoice((old) => ({
@@ -224,7 +221,7 @@ export function useAudioGeneration({
           },
         ],
       });
-      if (typeof path === "string") update({ referencePath: path });
+      if (typeof path === "string") { setSelectedVoice(""); update({ referencePath: path }); }
     } catch (e) {
       setError(String(e));
     }
@@ -259,6 +256,7 @@ export function useAudioGeneration({
         setTake(0);
       }
       appendLog(`Audio complete: ${output.projectPath}`);
+      void library.refresh();
       if (activeAction.current === action)
         await loadPreview(output.outputs[0].path);
     } catch (e) {
@@ -280,9 +278,9 @@ export function useAudioGeneration({
     setTake(index);
     await loadPreview(result.outputs[index].path);
   }
-  async function openProject() {
+  async function openProject(pathOverride?: string, takeIndex = 0) {
     try {
-      const path = await open({
+      const path = pathOverride ?? await open({
         multiple: false,
         filters: [{ name: "Generated audio project", extensions: ["json"] }],
       });
@@ -309,10 +307,12 @@ export function useAudioGeneration({
         ...old,
         [effects ? "effects" : "voice"]: output,
       }));
-      setTake(0);
+      const selected = Math.min(takeIndex, output.outputs.length - 1);
+      setTake(selected);
       setReview(true);
       setError("");
-      await loadPreview(output.outputs[0].path);
+      await loadPreview(output.outputs[selected].path);
+      void library.refresh();
     } catch (e) {
       setError(String(e));
     }
@@ -336,57 +336,12 @@ export function useAudioGeneration({
       setError(String(e));
     }
   }
-  function openComparison() {
-    comparison.setOpen(true);
-  }
-  async function compareModels(prompt: string, models: GenerationModel[]) {
-    if (guard.current || generating || !prompt.trim()) return;
-    guard.current = true;
-    comparisonCancelled.current = false;
-    setComparing(true);
-    comparison.setError("");
-    const snapshot = { ...options, prompt: prompt.trim(), variations: 1, seed: options.seed ?? 0 };
-    const candidates: { slot: "a" | "b" | "reference"; path: string; label?: string }[] = [];
-    try {
-      // Preflight both choices before spending GPU time on either candidate.
-      for (const model of models) {
-        const status = await invoke<Status>("audio_generation_status", { model });
-        if (!status.installed) throw new Error(`Install ${generationModels[model]} in Settings → Audio → Generative before comparing.`);
-      }
-      for (const [index, model] of models.entries()) {
-        if (comparisonCancelled.current) throw new Error("Comparison cancelled.");
-        const slot = index === 0 ? "a" : "b";
-        const seed = (snapshot.seed + (model === models[0] ? index : 0)) % 4294967296;
-        setComparisonStep(`Generating ${slot.toUpperCase()} · ${generationModels[model]}`);
-        const id = jobs.begin({ category: "audio", action, source: "comparison",
-          label: `Comparing audio · ${slot.toUpperCase()}`, sourceLabel: snapshot.prompt.slice(0, 80) });
-        if (!id) throw new Error("An audio comparison is already running.");
-        comparisonJob.current = id;
-        try {
-          const output = await invoke<GenerationResult>("run_audio_generation", { jobId: id,
-            options: { ...snapshot, model, seed, instruction: model === "qwen_06" ? "" : snapshot.instruction,
-              outputName: `comparison-${slot}.wav` } });
-          candidates.push({ slot, path: output.outputs[0].path, label: `${generationModels[model]} · seed ${seed}` });
-          appendLog(`Comparison ${slot.toUpperCase()} saved: ${output.projectPath}`);
-        } finally { jobs.finish(id); comparisonJob.current = ""; }
-      }
-      if (comparisonCancelled.current) throw new Error("Comparison cancelled.");
-      await comparison.begin(candidates);
-    } catch (e) {
-      comparison.setError(String(e));
-      appendLog(`Audio comparison: ${String(e)}`);
-    } finally { setComparing(false); setComparisonStep(""); guard.current = false; }
-  }
-  function cancelComparison() {
-    comparisonCancelled.current = true;
-    if (comparisonJob.current) void jobs.cancel(comparisonJob.current);
-  }
   async function reuseForCloning() {
     if (!result) return;
     setReuseError("");
     try {
       const output = result.outputs[take] ?? result.outputs[0];
-      const source = await invoke<{ duration: number }>("inspect_audio_comparison_source", { path: output.path });
+      const source = await invoke<{ duration: number }>("inspect_audio_source", { path: output.path });
       if (source.duration < 0.5 || source.duration > 30) throw new Error("Generate a voice sample between 0.5 and 30 seconds to reuse for cloning.");
       const preferred = await invoke<Status>("audio_generation_status", { model: "qwen_clone_17" });
       const model: GenerationModel = preferred.installed ? "qwen_clone_17" : "qwen_clone_06";
@@ -396,7 +351,32 @@ export function useAudioGeneration({
       setVoiceMode("clone"); setReview(false); setError(""); await refresh(model);
     } catch (e) { setReuseError(String(e)); }
   }
+  async function useSavedVoice(saved: SavedVoice) {
+    setReuseError("");
+    try {
+      const preferred = await invoke<Status>("audio_generation_status", { model: "qwen_clone_17" });
+      mode("clone");
+      const model: GenerationModel = preferred.installed ? "qwen_clone_17" : "qwen_clone_06";
+      setVoice(old => ({ ...old, model, referencePath: saved.path, referenceText: saved.transcript, language: saved.language }));
+      setSelectedVoice(saved.id); setReview(false); await refresh(model);
+    } catch (e) { setReuseError(String(e)); }
+  }
+  async function saveVoice(name: string, transcript: string) {
+    const designed = review && result?.options.model === "qwen_design";
+    const path = designed ? (result.outputs[take] ?? result.outputs[0]).path : options.referencePath;
+    if (!path) throw new Error("Choose a voice reference first.");
+    const saved = await invoke<SavedVoice>("save_audio_voice", { path, name, transcript,
+      kind: designed ? "created" : "cloned", language: designed ? result.options.language : options.language });
+    await library.refreshVoices();
+    if (!designed) { setSelectedVoice(saved.id); setVoice(old => ({ ...old, referencePath: saved.path, referenceText: saved.transcript, language: saved.language })); }
+    appendLog(`Saved voice: ${saved.name}`);
+  }
   async function previewVoice(speaker: string) {
+    let presetModel: GenerationModel = voice.model === "qwen_17" ? "qwen_17" : "qwen_06";
+    if (!["qwen_06", "qwen_17"].includes(voice.model)) {
+      const small = await invoke<Status>("audio_generation_status", { model: "qwen_06" });
+      presetModel = small.installed ? "qwen_06" : "qwen_17";
+    }
     const id = jobs.begin({
       category: "audio",
       action: "voice_sample",
@@ -407,7 +387,7 @@ export function useAudioGeneration({
     if (!id) throw new Error("This voice preview is already loading.");
     try {
       return await invoke<string>("preview_audio_voice", {
-        model: voice.model,
+        model: presetModel,
         speaker,
         jobId: id,
       });
@@ -417,12 +397,7 @@ export function useAudioGeneration({
   }
   return {
     previewVoice,
-    comparison,
-    openComparison,
-    compareModels,
-    comparing,
-    comparisonStep,
-    cancelComparison,
+    library, selectedVoice, useSavedVoice, saveVoice,
     reuseForCloning,
     reuseError,
     options,

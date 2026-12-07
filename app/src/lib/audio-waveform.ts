@@ -52,6 +52,7 @@ export function drawWaveform(
   duration: number,
   color?: string,
   theme?: { background: string; selectedColor: string; selectionStart: number; selectionEnd: number },
+  playedUntil?: number,
 ) {
   context.clearRect(0, 0, width, height);
   context.fillStyle = theme?.background ?? "#101312";
@@ -75,8 +76,10 @@ export function drawWaveform(
       const barHeight = Math.max(1, peak * laneHeight * 0.82);
       const x = index * barWidth;
       context.fillStyle = theme && x >= theme.selectionStart && x <= theme.selectionEnd ? theme.selectedColor : channelColor;
+      context.globalAlpha = playedUntil !== undefined && visibleStart + (x / width) * (visibleEnd - visibleStart) > playedUntil ? 0.3 : 1;
       context.fillRect(x, middle - barHeight / 2, Math.max(1, barWidth * 0.72), barHeight);
     }
+    context.globalAlpha = 1;
     if (separateChannels && channels.length > 1) {
       context.fillStyle = "#5d6a62";
       context.font = "12px sans-serif";

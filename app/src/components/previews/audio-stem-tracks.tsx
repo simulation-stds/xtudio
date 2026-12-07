@@ -241,8 +241,8 @@ export function AudioStemTracks({ outputs, speed, onSpeedChange, renderSettings,
             <article className="audio-waveform audio-stem-track" key={trackId(output)} aria-label={output.label}
               onPointerMove={hover} onPointerLeave={clearHover} onPointerDown={seek}>
               {stem ? (
-                <StemWaveform peaks={stem.peaks} color={insetWaveforms ? undefined : stemColors[output.label]}
-                  duration={insetWaveforms ? stem.buffer.duration : undefined} totalDuration={insetWaveforms ? duration : undefined} neutral={insetWaveforms} />
+                <StemWaveform playedUntil={time} peaks={stem.peaks} color={insetWaveforms ? undefined : stemColors[output.label]}
+                  duration={stem.buffer.duration} totalDuration={insetWaveforms ? duration : undefined} neutral={insetWaveforms} />
               ) : (
                 <span className="audio-stem-status">{loading ? "Loading waveform…" : "Preview unavailable"}</span>
               )}
@@ -262,13 +262,12 @@ export function AudioStemTracks({ outputs, speed, onSpeedChange, renderSettings,
       <AudioTransport
         ready={duration > 0} playing={playing} muted={!enabled} currentTime={time} duration={duration}
         onToggle={() => void togglePlayback()} onMute={() => setOutputEnabled(!enabled)}
-        onStart={() => seekTo(0)} onEnd={() => seekTo(duration)} settings={hideTransportSettings ? undefined : renderSettings(changeSpeed)}
-        onFullScreen={document.fullscreenEnabled ? () => { if (document.fullscreenElement) void document.exitFullscreen().catch(() => {}); else void playerRef.current?.requestFullscreen().catch(() => {}); } : undefined} />
+        onStart={() => seekTo(0)} onEnd={() => seekTo(duration)} settings={hideTransportSettings ? undefined : renderSettings(changeSpeed)} />
     </section>
   );
 }
 
-function StemWaveform({ peaks, color, duration, totalDuration, neutral = false }: { peaks: number[][]; color?: string; duration?: number; totalDuration?: number; neutral?: boolean }) {
+function StemWaveform({ peaks, color, duration, totalDuration, neutral = false, playedUntil }: { peaks: number[][]; color?: string; duration?: number; totalDuration?: number; neutral?: boolean; playedUntil?: number }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -286,13 +285,13 @@ function StemWaveform({ peaks, color, duration, totalDuration, neutral = false }
       const ink = color ?? (neutral ? style.getPropertyValue("--app-text-muted").trim() : undefined);
       context.fillStyle = background; context.fillRect(0, 0, width, height);
       const drawWidth = totalDuration && duration ? width * Math.min(1, duration / totalDuration) : width;
-      drawWaveform(context, drawWidth, height, peaks, false, 0, 0, 0, ink,
-        neutral ? { background, selectedColor: ink || "", selectionStart: -1, selectionEnd: -1 } : undefined);
+      drawWaveform(context, drawWidth, height, peaks, false, 0, duration || totalDuration || 1, duration || totalDuration || 1, ink,
+        neutral ? { background, selectedColor: ink || "", selectionStart: -1, selectionEnd: -1 } : undefined, playedUntil);
     };
     draw();
     const observer = new ResizeObserver(draw);
     observer.observe(canvas);
     return () => observer.disconnect();
-  }, [color, peaks, duration, totalDuration, neutral]);
+  }, [color, peaks, duration, totalDuration, neutral, playedUntil]);
   return <canvas ref={canvasRef} aria-hidden="true" />;
 }

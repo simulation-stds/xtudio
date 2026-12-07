@@ -5,7 +5,6 @@ import { useId } from "react";
 import { SubtitleOptions, SubtitleSettingsActions, TranscriptionTools } from "@/components/transcription-tools";
 import { FormRow, PrimaryButton, SelectControl } from "@/components/app-controls";
 import { SidebarAlert } from "@/components/sidebar-alert";
-import { AudioPlaybackPreferences } from "@/components/audio-playback-preferences";
 import { outputFileName } from "@/lib/output-filename";
 import { fileName } from "@/lib/media-utils";
 import { SavedOutputAlert, ShowInFolder } from "@/components/saved-output-alert";
@@ -157,10 +156,6 @@ export function AudioSidebar({ onSetTrimRange, transcription, audioTools, modelR
               )}
             </section>
           )}
-          {isConvert && <section className="audio-playback-preferences" aria-label="Playback">
-            <h3>Playback</h3>
-            <AudioPlaybackPreferences audio={audioTools} />
-          </section>}
         </>
       )}
     </WorkspaceInspector>

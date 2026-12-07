@@ -263,16 +263,16 @@ fn validate(options: &GenerationOptions) -> Result<(), String> {
 #[derive(Clone, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct Take {
-    label: String,
-    path: String,
-    seed: u32,
+    pub(crate) label: String,
+    pub(crate) path: String,
+    pub(crate) seed: u32,
 }
 #[derive(Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct GenerationResult {
-    options: GenerationOptions,
-    outputs: Vec<Take>,
-    project_path: String,
+    pub(crate) options: GenerationOptions,
+    pub(crate) outputs: Vec<Take>,
+    pub(crate) project_path: String,
 }
 #[derive(Deserialize, Serialize)]
 struct Project {
@@ -357,6 +357,8 @@ fn opened(app: &tauri::AppHandle, path: &Path, data: Project) -> Result<Generati
         project_path: path.display().to_string(),
     })
 }
+pub(crate) fn load_project(app: &tauri::AppHandle, path: &Path) -> Result<GenerationResult,String> { opened(app,path,project(path)?) }
+
 #[tauri::command]
 pub(crate) async fn open_audio_generation_project(
     app: tauri::AppHandle,
@@ -364,7 +366,9 @@ pub(crate) async fn open_audio_generation_project(
 ) -> Result<GenerationResult, String> {
     jobs::spawn(None, move || {
         let path = Path::new(&path);
-        opened(&app, path, project(path)?)
+        let result=load_project(&app,path)?;
+        let _=crate::audio_library::remember_project(&result.project_path);
+        Ok(result)
     })
     .await
 }
@@ -400,7 +404,9 @@ pub(crate) async fn save_audio_generation_project(
             .map_err(|e| e.to_string())?;
         let folder = exports::publish_folder(scratch.path(), &destination.join("audio-project"))?;
         let path = folder.join("project.audio-generation.json");
-        opened(&app, &path, project(&path)?)
+        let result=load_project(&app,&path)?;
+        let _=crate::audio_library::remember_project(&result.project_path);
+        Ok(result)
     })
     .await
 }
@@ -571,7 +577,9 @@ pub(crate) async fn run_audio_generation(
             Some(100.0),
             Some("Complete"),
         );
-        opened(&app, &path, project(&path)?)
+        let result=load_project(&app,&path)?;
+        let _=crate::audio_library::remember_project(&result.project_path);
+        Ok(result)
     })
     .await
 }

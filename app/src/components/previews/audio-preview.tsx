@@ -53,14 +53,14 @@ export function AudioPreview({ transcription, audioTools, startInput, showCaptio
           selectedColor: style.getPropertyValue("--app-accent").trim(),
           selectionStart: width * trimStartPercent / 100,
           selectionEnd: rangeMarked ? width * trimEndPercent / 100 : -1,
-        });
+        }, audioTools.currentTime);
     };
     draw();
     const observer = new ResizeObserver(draw);
     observer.observe(canvas);
     return () => observer.disconnect();
   }, [audioTools.peaks, audioTools.showSeparateChannels, audioTools.modelOutputs.length, visibleStart, visibleEnd, duration,
-    trimStartPercent, trimEndPercent, rangeMarked]);
+    trimStartPercent, trimEndPercent, rangeMarked, audioTools.currentTime]);
   const playheadPercent = visiblePercent(audioTools.currentTime, visibleStart, visibleDuration);
   const hoverPercent = hoverTime !== null ? visiblePercent(hoverTime, visibleStart, visibleDuration) : null;
 
@@ -129,10 +129,7 @@ export function AudioPreview({ transcription, audioTools, startInput, showCaptio
   const seekEnd = audioTools.shouldPlaySelection ? audioTools.trimEnd : duration;
   const playbackDuration = Math.max(0, seekEnd - seekStart);
   const playbackTime = Math.max(0, Math.min(playbackDuration, audioTools.currentTime - seekStart));
-  function toggleFullScreen() {
-    if (document.fullscreenElement) void document.exitFullscreen().catch(() => {});
-    else void playerRef.current?.requestFullscreen().catch(() => {});
-  }
+
 
   return (
     <section className="preview">
@@ -182,8 +179,6 @@ export function AudioPreview({ transcription, audioTools, startInput, showCaptio
                 currentTime={playbackTime} duration={playbackDuration}
                 onToggle={audioTools.togglePlayback} onMute={audioTools.toggleMute}
                 onStart={() => audioTools.seekTo(seekStart)} onEnd={() => audioTools.seekTo(seekEnd)}
-                selection={audioTools.playSelectionOnly} onToggleSelection={rangeMarked ? () => audioTools.setPlaySelectionOnly(!audioTools.playSelectionOnly) : undefined}
-                onFullScreen={document.fullscreenEnabled ? toggleFullScreen : undefined}
                 floating={audioTools.action === "convert"}
                 settings={<AudioPreviewSettings audioTools={audioTools} />} />
             </div>

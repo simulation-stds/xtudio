@@ -1,4 +1,4 @@
-import { useContext, useId, type ReactNode } from "react";
+import { useContext, useId, useState, type ReactNode } from "react";
 import { outputFileName, outputNameStem, savedOutputExtension } from "@/lib/output-filename";
 import { Info } from "lucide-react";
 import { Input } from "@/components/ui/input";
@@ -19,6 +19,7 @@ export function WorkspaceInspector({ title, description, children, actions, stat
   statusAfterFileName?: boolean;
   hideFileName?: boolean;
 }) {
+  const [hoveringInfo, setHoveringInfo] = useState(false);
   const titleId = useId();
   const formatId = useId();
   const extension = fileNameLocked ? savedOutputExtension(fileName) ?? fileExtension : fileExtension;
@@ -28,10 +29,10 @@ export function WorkspaceInspector({ title, description, children, actions, stat
       <div className="workspace-inspector-heading">
         <h2 id={titleId}>{title}</h2>
         {description && showInfo && (
-          <Tooltip>
+          <Tooltip open={hoveringInfo}>
             <TooltipTrigger asChild>
               <Button className="workspace-inspector-help" type="button" size="icon" variant="ghost"
-                aria-label={`About ${title}`}>
+                aria-label={`About ${title}`} onPointerEnter={() => setHoveringInfo(true)} onPointerLeave={() => setHoveringInfo(false)}>
                 <Info aria-hidden="true" />
               </Button>
             </TooltipTrigger>
