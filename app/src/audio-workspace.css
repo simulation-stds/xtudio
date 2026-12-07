@@ -361,3 +361,5 @@
 .settings-shared-credential h3, .settings-shared-credential p { margin: 0; }
 .audio-library-item-heading strong { color: var(--primary); }
 .audio-library-item [data-slot="badge"] { background: var(--background); color: var(--app-text-muted); }
+
+.settings-token-hint { display: flex; align-items: center; gap: var(--app-space-2); }

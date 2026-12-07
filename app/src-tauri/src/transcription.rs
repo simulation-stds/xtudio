@@ -29,6 +29,7 @@ pub(crate) struct Status {
     speaker_model_ready: bool,
     token_configured: bool,
     token_persistent: bool,
+    token_hint: Option<String>,
     credential_error: Option<String>,
 }
 #[derive(Deserialize)]
@@ -142,14 +143,15 @@ pub(crate) async fn transcription_status(
         let env = active_environment(&root, &device)?;
         let installed = environment_python(&env).is_file() && env.join("ready").is_file();
         let credentials = crate::transcription_credentials::read();
-        let (token_configured, token_persistent, credential_error) = match credentials {
-            Ok((token, persistent)) => (token.is_some(), persistent, None),
-            Err(error) => (false, false, Some(error)),
+        let (token_configured, token_persistent, token_hint, credential_error) = match credentials {
+            Ok((token, persistent)) => (token.is_some(), persistent, token.as_deref().map(crate::transcription_credentials::masked_hint), None),
+            Err(error) => (false, false, None, Some(error)),
         };
         Ok(Status {
             speaker_model_ready: installed && speaker_assets_ready(&root, &device),
             token_configured,
             token_persistent,
+            token_hint,
             credential_error,
             installed,
             path: env.to_string_lossy().into_owned(),

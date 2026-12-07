@@ -14,7 +14,7 @@ import { exportAss, exportSubtitles, validProject, type SubtitleCue, type Subtit
 import { regroupSubtitles, canUndoGrouping, undoSubtitleGrouping, type GroupingUndo } from "@/lib/subtitle-grouping";
 
 type Status = { installed: boolean; path: string; gpuAvailable: boolean;
-  speakerModelReady: boolean; tokenConfigured: boolean; tokenPersistent: boolean; credentialError?: string;
+  speakerModelReady: boolean; tokenConfigured: boolean; tokenPersistent: boolean; tokenHint?: string | null; credentialError?: string;
 };
 type Context = { media: "video" | "audio"; outputName: string; frame?: { width: number; height: number }; enabled: boolean; source: string; duration: number; start: number; end: number; currentTime: number; seek: (time: number) => void; blocked: boolean };
 export type Transcription = ReturnType<typeof useTranscription>;

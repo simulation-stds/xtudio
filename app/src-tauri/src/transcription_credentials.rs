@@ -94,3 +94,20 @@ pub fn clear() -> Result<(), String> {
     state.loaded = true;
     Ok(())
 }
+
+/// Return a masked display hint; short tokens remain fully hidden.
+pub fn masked_hint(token: &str) -> String {
+    let chars: Vec<char> = token.chars().collect();
+    if chars.len() < 12 { return "••••••••".into(); }
+    format!("{}••••{}", chars[..4].iter().collect::<String>(), chars[chars.len()-4..].iter().collect::<String>())
+}
+
+#[cfg(test)]
+mod hint_tests {
+    use super::masked_hint;
+    #[test]
+    fn masks_short_and_long_tokens_without_revealing_the_middle() {
+        assert_eq!(masked_hint("hf_1234567"), "••••••••");
+        assert_eq!(masked_hint("hf_abcdefghijkl"), "hf_a••••ijkl");
+    }
+}
