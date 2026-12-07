@@ -607,14 +607,14 @@
   background: var(--app-selected);
 }
 
-:is(.workspace-inspector, .inspector-popover, .image-comparison-controls) .range-control-value {
+.range-control-value {
   display: flex;
   min-width: 0;
   align-items: center;
   gap: var(--app-space-3);
 }
 
-:is(.workspace-inspector, .inspector-popover, .image-comparison-controls) .range-control-value code {
+.range-control-value code {
   min-width: 4ch;
   flex: 0 0 auto;
   white-space: nowrap;
@@ -622,7 +622,7 @@
   font-size: 12px;
 }
 
-:is(.workspace-inspector, .inspector-popover, .image-comparison-controls) .range-control input[type="range"] {
+.range-control input[type="range"] {
   width: 100%;
   min-width: 0;
   height: 24px;
@@ -632,17 +632,17 @@
   --range-track: linear-gradient(to right, var(--primary) var(--range-progress), var(--app-control-line) var(--range-progress));
 }
 
-:is(.workspace-inspector, .inspector-popover, .image-comparison-controls) .range-control input[type="range"]::-webkit-slider-runnable-track {
+.range-control input[type="range"]::-webkit-slider-runnable-track {
   height: 2px;
   background: var(--range-track);
 }
 
-:is(.workspace-inspector, .inspector-popover, .image-comparison-controls) .range-control input[type="range"]::-moz-range-track {
+.range-control input[type="range"]::-moz-range-track {
   height: 2px;
   background: var(--range-track);
 }
 
-:is(.workspace-inspector, .inspector-popover, .image-comparison-controls) .range-control input[type="range"]::-webkit-slider-thumb {
+.range-control input[type="range"]::-webkit-slider-thumb {
   width: 12px;
   height: 12px;
   margin-top: -5px;
@@ -652,7 +652,7 @@
   background: var(--primary);
 }
 
-:is(.workspace-inspector, .inspector-popover, .image-comparison-controls) .range-control input[type="range"]::-moz-range-thumb {
+.range-control input[type="range"]::-moz-range-thumb {
   width: 12px;
   height: 12px;
   border: 0;
@@ -660,7 +660,7 @@
   background: var(--primary);
 }
 
-:is(.workspace-inspector, .inspector-popover, .image-comparison-controls) .range-control input[type="range"]:focus-visible {
+.range-control input[type="range"]:focus-visible {
   outline: 2px solid var(--ring);
   outline-offset: -2px;
 }

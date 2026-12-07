@@ -77,8 +77,10 @@ function PromptNote({
   onChange,
   children,
   settingsOpen,
+  onOpenChange,
 }: {
   settingsOpen: boolean;
+  onOpenChange?: (open: boolean) => void;
   label: string;
   value: string;
   onChange: (value: string) => void;
@@ -87,7 +89,7 @@ function PromptNote({
   const [open, setOpen] = useState(false);
   useEffect(() => { if (settingsOpen) setOpen(false); }, [settingsOpen]);
   return (
-    <Popover.Root open={open && !settingsOpen} onOpenChange={setOpen}>
+    <Popover.Root open={open && !settingsOpen} onOpenChange={next => { setOpen(next); onOpenChange?.(next); }}>
       <Popover.Trigger asChild>
         <Button
           type="button"
@@ -373,6 +375,7 @@ export function AudioGenerationWorkspace({
   const [variationSpeed, setVariationSpeed] = useState(1);
   const [variationLoop, setVariationLoop] = useState(false);
   const variationOutputs = useMemo(() => g.result?.outputs.map(t => ({ ...t, details: `Seed ${t.seed}` })) ?? [], [g.result]);
+  const [descriptionOpen, setDescriptionOpen] = useState(false);
   const [saveVoiceOpen, setSaveVoiceOpen] = useState(false);
   const [voiceName, setVoiceName] = useState("");
   const [voiceTranscript, setVoiceTranscript] = useState("");
@@ -433,6 +436,10 @@ export function AudioGenerationWorkspace({
     />
   ) : g.cancelled ? (
     <SidebarAlert severity="cancelled" title="Audio generation cancelled" />
+  ) : !reviewing && o.model === "qwen_06" && (descriptionOpen || instructionUnsupported) ? (
+    <SidebarAlert severity="setup" title="Instruction support required" actions={<Button onClick={() => { g.update({ model: "qwen_17" }); if (!g.statuses.qwen_17?.installed) onSettings("qwen_17"); }}>{g.statuses.qwen_17?.installed ? "Use 1.7B CustomVoice" : "Set up 1.7B CustomVoice"}</Button>}>
+      <p>Voice instructions require 1.7B CustomVoice.</p>
+    </SidebarAlert>
   ) : reviewing && output ? (
     <SavedOutputAlert
       path={output.path}
@@ -659,7 +666,7 @@ export function AudioGenerationWorkspace({
                           <FolderOpen aria-hidden="true" />
                         </Button>
                       )}
-                      <PromptNote settingsOpen={settingsOpen}
+                      <PromptNote settingsOpen={settingsOpen} onOpenChange={next => { if (next) setDescriptionOpen(true); }}
                         label={
                           clone ? "Reference transcript" : "Voice description"
                         }
@@ -672,21 +679,6 @@ export function AudioGenerationWorkspace({
                           )
                         }
                       >
-                        {o.model === "qwen_06" && (
-                          <small>
-                            Instructions require 1.7B CustomVoice.
-                            <Button
-                              type="button"
-                              variant="link"
-                              onClick={() => {
-                                g.update({ model: "qwen_17" });
-                                onSettings("qwen_17");
-                              }}
-                            >
-                              Set up instruction support
-                            </Button>
-                          </small>
-                        )}
                       </PromptNote>
                     </>
                   )
