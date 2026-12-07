@@ -1,7 +1,8 @@
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from "@/components/ui/dialog";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Popover } from "radix-ui";
 import {
+  AudioLines,
   RefreshCw,
   FolderOpen,
   UserRound,
@@ -18,12 +19,16 @@ import {
   GenerativePromptBox,
   ModelPicker,
 } from "@/components/generative-controls";
-import { FieldLabel, FormRow, InfoTooltip, RangeControl, SecondaryButton, SelectControl } from "@/components/app-controls";
+import { FieldLabel, FormRow, InfoTooltip, RangeControl, SwitchRow, SecondaryButton, SelectControl } from "@/components/app-controls";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { SidebarAlert } from "@/components/sidebar-alert";
 import { SavedOutputAlert } from "@/components/saved-output-alert";
 import { InspectorPopover } from "@/components/inspector-popover";
+import { AudioStemTracks } from "@/components/previews/audio-stem-tracks";
+import { AudioPlaybackSpeed } from "@/components/audio-playback-preferences";
+import { Badge } from "@/components/ui/badge";
+import { formatAudioLibraryDate } from "@/lib/audio-library";
 import { AudioPreview } from "@/components/previews/audio-preview";
 import {
   createAudioContext,
@@ -71,14 +76,18 @@ function PromptNote({
   value,
   onChange,
   children,
+  settingsOpen,
 }: {
+  settingsOpen: boolean;
   label: string;
   value: string;
   onChange: (value: string) => void;
   children?: React.ReactNode;
 }) {
+  const [open, setOpen] = useState(false);
+  useEffect(() => { if (settingsOpen) setOpen(false); }, [settingsOpen]);
   return (
-    <Popover.Root>
+    <Popover.Root open={open && !settingsOpen} onOpenChange={setOpen}>
       <Popover.Trigger asChild>
         <Button
           type="button"
@@ -348,17 +357,22 @@ function VoicePicker({
 }
 export function AudioGenerationWorkspace({
   generation: g,
+  settingsOpen,
   preview,
   transcription,
   onSettings,
   log,
 }: {
   generation: AudioGeneration;
+  settingsOpen: boolean;
   preview: Preview;
   transcription: Transcription;
   log: string[];
   onSettings: (model: GenerationModel) => void;
 }) {
+  const [variationSpeed, setVariationSpeed] = useState(1);
+  const [variationLoop, setVariationLoop] = useState(false);
+  const variationOutputs = useMemo(() => g.result?.outputs.map(t => ({ ...t, details: `Seed ${t.seed}` })) ?? [], [g.result]);
   const [saveVoiceOpen, setSaveVoiceOpen] = useState(false);
   const [voiceName, setVoiceName] = useState("");
   const [voiceTranscript, setVoiceTranscript] = useState("");
@@ -433,7 +447,7 @@ export function AudioGenerationWorkspace({
         <Button onClick={() => onSettings(o.model)}>Set up model</Button>
       }
     >
-      <p>Install the selected model in Settings → Audio → Generative.</p>
+      <p>Install the selected model in Settings → Tool catalog → Audio.</p>
     </SidebarAlert>
   ) : null;
   return (
@@ -465,7 +479,7 @@ export function AudioGenerationWorkspace({
             </Button>
             {reviewing && (
               <Button
-                disabled={g.generating}
+                disabled={g.generating || !g.enabledTakes.length}
                 onClick={() => void g.saveProject()}
               >
                 Save project…
@@ -486,23 +500,11 @@ export function AudioGenerationWorkspace({
                 <dd>{g.result.options.model === "qwen_design" ? "Qwen3-TTS · 1.7B VoiceDesign" : sound ? "Stable Audio Open Small" : "Qwen3-TTS"}</dd>
               </div>
             </dl>
-            {g.result.outputs.length > 1 && (
-              <FormRow label="Take" help="Choose which generated sample to review. Each take is saved with its seed.">
-                <SelectControl
-                  value={String(g.take)}
-                  onChange={(value) => void g.selectTake(Number(value))}
-                  options={g.result.outputs.map((take, index) => ({
-                    value: String(index),
-                    label: `${take.label} · Seed ${take.seed}`,
-                  }))}
-                />
-              </FormRow>
-            )}
           </>
         ) : sound ? (
           <>
-            <RangeControl label="Duration" help="Choose 1–11 seconds. Output is stereo at 44.1 kHz." min={1} max={11} step={0.5}
-              value={o.duration} displayValue={`${o.duration} s`} onChange={value => g.update({ duration: Number(value) })} />
+            <div className="skin-mask-size audio-duration-control"><AudioLines aria-hidden="true" className="app-icon" /><RangeControl label="Duration" help="Choose 1–11 seconds. Output is stereo at 44.1 kHz." min={1} max={11} step={0.5}
+              value={o.duration} displayValue={`${o.duration} s`} onChange={value => g.update({ duration: Number(value) })} /></div>
             <FormRow label="Variations" help="Generate several separate sound samples from the same prompt.">
               <SelectControl
                 value={String(o.variations)}
@@ -565,16 +567,16 @@ export function AudioGenerationWorkspace({
               </FormRow>
             )}
             {clone && o.referencePath && <SecondaryButton disabled={g.generating} onClick={beginSaveVoice}>Save voice…</SecondaryButton>}
-            <InspectorPopover label="Advanced settings" help="Optional sampling controls. Blank values use the model defaults." disabled={g.generating}>
+            <InspectorPopover label="Advanced settings" help="Sampling controls. Reset restores the model defaults." disabled={g.generating}>
               {(
                 [
-                  ["temperature", "Temperature", 0.1, 2],
-                  ["topP", "Top-p", 0.1, 1],
-                  ["repetitionPenalty", "Repetition penalty", 1, 2],
+                  ["temperature", "Temperature", 0.1, 2, 0.9],
+                  ["topP", "Top-p", 0.1, 1, 1],
+                  ["repetitionPenalty", "Repetition penalty", 1, 2, 1.05],
                 ] as const
-              ).map(([field, label, min, max]) => (
+              ).map(([field, label, min, max, defaultValue]) => (
                 <RangeControl key={field} label={label} min={min} max={max} step={0.05}
-                  value={o[field] ?? min} displayValue={o[field] === null ? "Model default" : o[field]!.toFixed(2)}
+                  value={o[field] ?? defaultValue} displayValue={(o[field] ?? defaultValue).toFixed(2)}
                   help={field === "temperature" ? "Higher allows more variation; lower makes generation more predictable. Reset uses the model default." : field === "topP" ? "Higher allows a broader range of possible speech tokens. Reset uses the model default." : "1.0 adds no penalty; higher values discourage repetition more strongly. Reset uses the model default."}
                   onChange={value => g.update({ [field]: Number(value) })} />
               ))}
@@ -605,13 +607,15 @@ export function AudioGenerationWorkspace({
                 preview.audioRef.current?.pause(); g.setReview(false);
               }}>Back to tool</SecondaryButton>} />
             <div className="preview-stack audio-preview-stack">
-              <AudioPreview
+              {variationOutputs.length > 1 ? <AudioStemTracks label="Generated variations" key={g.result!.projectPath} outputs={variationOutputs} independent insetWaveforms
+                initialEnabled={g.enabledTakes} onEnabledChange={g.setEnabledTakes} speed={variationSpeed} onSpeedChange={setVariationSpeed} loopPlayback={variationLoop}
+                renderSettings={onChange => <><AudioPlaybackSpeed value={variationSpeed} onChange={onChange} /><SwitchRow checked={variationLoop} onCheckedChange={setVariationLoop}>Loop playback</SwitchRow></>} /> : <AudioPreview
                 startInput={null}
                 transcription={transcription}
                 audioTools={preview}
                 showCaptions={false}
                 showOutputRange={false}
-              />
+              />}
             </div>
           </>
         ) : (
@@ -655,7 +659,7 @@ export function AudioGenerationWorkspace({
                           <FolderOpen aria-hidden="true" />
                         </Button>
                       )}
-                      <PromptNote
+                      <PromptNote settingsOpen={settingsOpen}
                         label={
                           clone ? "Reference transcript" : "Voice description"
                         }
@@ -715,7 +719,7 @@ export function AudioGenerationWorkspace({
         {!g.library.loading && !g.library.audio.length && <p className="audio-library-empty">{sound ? "Generated sound effects" : "Generated voices"} will appear here.</p>}
         <div className="audio-library-items">{g.library.audio.map(item => <button type="button" className="audio-library-item" key={item.path} disabled={g.generating}
           aria-pressed={output?.path === item.path} onClick={() => { preview.audioRef.current?.pause(); void g.openProject(item.projectPath, item.take); }}>
-          <strong>{item.label}</strong><span>{item.prompt}</span><small>{item.duration.toFixed(1)} s · {new Date(item.createdAt * 1000).toLocaleDateString()}</small>
+          <div className="audio-library-item-heading"><strong title={item.label}>{item.label}</strong><small>{item.duration.toFixed(1)} s · {formatAudioLibraryDate(item.createdAt)}</small>{sound && item.variations > 1 && <Badge variant="secondary" aria-label={`${item.variations} variations`}>×{item.variations}</Badge>}</div><span className="audio-library-prompt">{item.prompt}</span>
         </button>)}</div>
       </aside>
       <LogPanel transcription={transcription} lines={log} />

@@ -15,6 +15,7 @@ import { AudioGenerationSettings } from "./audio-generation-settings";
 import type { AudioGeneration } from "@/hooks/use-audio-generation";
 import { AudioModelSettings } from "@/components/settings/audio-model-settings";
 import type { useAudioModels } from "@/hooks/use-audio-models";
+import { HuggingFaceSettings } from "./hugging-face-settings";
 import { GeneralSettings } from "@/components/settings/general-settings";
 import { MustHaveSettings, type RuntimeTab } from "@/components/settings/must-have-settings";
 import { SettingsSidebar, type SettingsSection } from "@/components/settings/settings-sidebar";
@@ -299,6 +300,7 @@ export function SettingsDialog({
                   onChangeFolderPaths={appSettingsState.updateAppSettings}
                   onFlushTempFolder={appSettingsState.flushTempFolder} />
 
+                {settingsState.generalTab === "interface" && <HuggingFaceSettings tools={transcription} />}
               </TabsContent>
 
               <TabsContent value="must" className="settings-tab-content">
@@ -403,17 +405,12 @@ export function SettingsDialog({
                 <AboutSettings />
               </TabsContent>
               <TabsContent value="audio" className="settings-tab-content">
-                <Tabs value={settingsState.audioTab} onValueChange={value => { setPackageId(""); settingsState.setAudioTab(value); }}>
-                  <TabsList variant="line" aria-label="Audio tools"><TabsTrigger value="editing">Editing</TabsTrigger><TabsTrigger value="generative">Generative</TabsTrigger></TabsList>
-                  <TabsContent value="generative"><AudioGenerationSettings generation={audioGeneration} transcription={transcription} /></TabsContent>
-                  <TabsContent value="editing">
                 <AudioModelSettings audioModels={audioModels} />
                 <CatalogRow title="WhisperX" description="Transcription and word alignment" fact="Speaker labels · Optional pyannote model" installed={Boolean(transcription.status?.installed)}
                   status={transcription.busy ? transcription.step : transcription.status?.installed ? "Installed" : transcription.status ? "Not installed" : transcription.error ? "Check failed" : "Checking…"}>
                   <TranscriptionTools tools={transcription} installationOnly />
                 </CatalogRow>
-                  </TabsContent>
-                </Tabs>
+                <AudioGenerationSettings generation={audioGeneration} transcription={transcription} />
               </TabsContent>
             </div>
             </CatalogNavigation.Provider>

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 export type SavedVoice = { id:string; name:string; kind:"cloned"|"created"; path:string; transcript:string; language:string; duration:number; createdAt:number };
-export type LibraryAudio = { path:string; projectPath:string; take:number; label:string; prompt:string; duration:number; createdAt:number };
+export type LibraryAudio = { path:string; projectPath:string; take:number; variations:number; label:string; prompt:string; duration:number; createdAt:number };
 export function useAudioLibrary(sound:boolean,visible:boolean) {
   const [voices,setVoices]=useState<SavedVoice[]>([]);
   const [audio,setAudio]=useState<LibraryAudio[]>([]);

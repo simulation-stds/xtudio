@@ -4,13 +4,13 @@ Open **Audio → Generate → Generate voice** for Qwen3-TTS, or **Audio → Gen
 
 ## Setup
 
-Install, repair and uninstall models under **Settings → Tool catalog → Audio → Generative**. Editing tools remain under Audio → Editing. This integration currently supports Linux x86-64 with an NVIDIA CUDA GPU. Windows and CPU inference are not supported by this installer.
+Install, repair and uninstall models under **Settings → Tool catalog → Audio**, alongside the editing tools. This integration currently supports Linux x86-64 with an NVIDIA CUDA GPU. Windows and CPU inference are not supported by this installer.
 
 The default Qwen variant is **0.6B CustomVoice**, using BF16, PyTorch SDPA, batch size one, and four CPU threads. It provides nine preset voices and ten languages plus automatic language selection. Its person button explains that voice instructions require 1.7B CustomVoice. Optional variants are installed individually: 0.6B/1.7B Base for cloning, 1.7B CustomVoice for instructed presets, and 1.7B VoiceDesign for a described voice. The default 0.6B preset, 0.6B/1.7B Base cloning and 1.7B VoiceDesign have been exercised on an RTX 4070 Laptop GPU. The optional 1.7B CustomVoice model still needs separate GPU evaluation.
 
 Stable Audio uses **Open Small**, FP16, eight pingpong steps, CFG 1.0, batch size one, and the standard 524,288-sample generation window. The requested 1–11-second output is trimmed from that window. Takes run sequentially, with one seed per take. English prompts produce stereo 44.1 kHz PCM16 WAV files. Qwen produces mono 24 kHz PCM16 WAV files. Qwen splits longer text into bounded segments with a 256-codec-token budget per segment to retain the tested memory settings.
 
-Stable Audio requires accepting its [model conditions](https://huggingface.co/stabilityai/stable-audio-open-small). Its settings detail view accepts a Hugging Face read token and shares the existing WhisperX credential service. Remembered credentials use the OS keyring; session credentials remain in memory. Tokens are never written to projects, commands or logs.
+Stable Audio requires accepting its [model conditions](https://huggingface.co/stabilityai/stable-audio-open-small). Add the shared Hugging Face read token under Settings → Preferences, below Show info icons. Both Stable Audio and speaker diarization use the existing credential service. Remembered credentials use the OS keyring; session credentials remain in memory. Tokens are never written to projects, commands or logs.
 
 ## Voice references and samples
 
@@ -36,7 +36,7 @@ Python recipes use the tested Qwen 3.12.12/PyTorch 2.8 CUDA 12.6 and Stable Audi
 
 - [Voice preset](https://www.figma.com/design/oWxG33CIZ4hQsNfMmrImUt/app?node-id=771-35750), [cloning](https://www.figma.com/design/oWxG33CIZ4hQsNfMmrImUt/app?node-id=771-35961), [sound effects](https://www.figma.com/design/oWxG33CIZ4hQsNfMmrImUt/app?node-id=771-36353).
 - [Voice samples](https://www.figma.com/design/oWxG33CIZ4hQsNfMmrImUt/app?node-id=800-37695), [advanced settings](https://www.figma.com/design/oWxG33CIZ4hQsNfMmrImUt/app?node-id=800-37650), [result review](https://www.figma.com/design/oWxG33CIZ4hQsNfMmrImUt/app?node-id=796-37437).
-- [Qwen setup detail](https://www.figma.com/design/oWxG33CIZ4hQsNfMmrImUt/app?node-id=795-37260), [model access](https://www.figma.com/design/oWxG33CIZ4hQsNfMmrImUt/app?node-id=775-36660). Audio Editing/Generative tabs follow the user's explicit implementation request.
+- [Qwen setup detail](https://www.figma.com/design/oWxG33CIZ4hQsNfMmrImUt/app?node-id=795-37260), [model access](https://www.figma.com/design/oWxG33CIZ4hQsNfMmrImUt/app?node-id=775-36660). All audio models share one Audio catalog.
 
 Private validation artifacts live in `private-test-evidence/audio-generative/`. Native command tests cover CUDA generation, distinct takes, project copying/reopening, repair/uninstall/reinstall, playback access without models, and cancellation. UI checks at 1600×1000 and 1280×800 use Chromium with commands forwarded to the real Linux Tauri backend; the native bridge cannot capture Linux compositor contents in this session. Platform-specific native screenshots and Windows remain unverified. Automated quality checks establish file validity and intelligibility/semantic matches, not a listening-based naturalness rating.
 
@@ -50,8 +50,10 @@ Advanced settings use the shared sliders: Temperature 0.1–2.0, Top-p 0.1–1.0
 
 Playback settings and Play selection only are available only in the bottom-right gear. Fullscreen controls are removed from audio playback. Preset samples, references and result waveforms dim the unplayed part. The generative audio comparison feature has been removed; existing exported media is retained.
 
-VoiceDesign uses the approved compact person-icon popover for voice traits and emotion/delivery in one description. After generation, **Use for cloning** carries the generated WAV, its exact spoken text and language into Clone Voice, clears the new speech prompt, and prefers installed Base 1.7B, falling back to Base 0.6B. References must be 0.5–30 seconds. Missing model setup stays in Settings → Audio → Generative. Prompted emotions are qualitative model instructions, not calibrated emotion sliders. Cloning Base does not accept a separate delivery-instruction argument.
+VoiceDesign uses the approved compact person-icon popover for voice traits and emotion/delivery in one description. After generation, **Use for cloning** carries the generated WAV, its exact spoken text and language into Clone Voice, clears the new speech prompt, and prefers installed Base 1.7B, falling back to Base 0.6B. References must be 0.5–30 seconds. Missing model setup stays in Settings → Tool catalog → Audio. Prompted emotions are qualitative model instructions, not calibrated emotion sliders. Cloning Base does not accept a separate delivery-instruction argument.
 
 The approved frames are recorded in [DESIGN.md](../DESIGN.md). The flow reuses `AudioStemTracks`, `AudioTransport`, `WorkspaceInspector`, the shared popovers and the WAN/FLUX `GenerativePromptBox`.
 
-The prompt model picker switches compatible variants for the selected voice mode: 0.6B/1.7B CustomVoice for presets, 0.6B/1.7B Base for cloning, and VoiceDesign for design. It contains no model-management entry; setup remains in Settings → Audio → Generative. Generative audio field and popover titles use the shared information icons and respect Show info icons.
+The prompt model picker switches compatible variants for the selected voice mode: 0.6B/1.7B CustomVoice for presets, 0.6B/1.7B Base for cloning, and VoiceDesign for design. It contains no model-management entry; setup remains in Settings → Tool catalog → Audio. Generative audio field and popover titles use the shared information icons and respect Show info icons.
+
+The library groups each generated project into one row, with duration and `YY/MM/DD` date; sound effects show a variation count. Multi-take projects open as stacked waveforms with the existing stem switches, one shared ruler and transport. Enabled variations are heard together and included in Save Project. Saving with none enabled is blocked; selected-only copies preserve seeds and reopen without the excluded WAVs. The automatically exported source project remains unchanged. Advanced Qwen sliders display 0.90 / 1.00 / 1.05 when no override is supplied; Reset clears overrides.

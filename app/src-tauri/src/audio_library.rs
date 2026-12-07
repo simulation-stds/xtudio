@@ -164,6 +164,7 @@ pub(crate) struct LibraryAudio {
     path: String,
     project_path: String,
     take: usize,
+    variations: usize,
     label: String,
     prompt: String,
     duration: f64,
@@ -228,17 +229,14 @@ pub(crate) async fn list_generated_audio(
                 .and_then(|d| d.duration_since(UNIX_EPOCH).ok())
                 .map(|d| d.as_secs())
                 .unwrap_or(0);
-            for (take, audio) in project.outputs.iter().enumerate() {
+            for (take, audio) in project.outputs.iter().enumerate().take(1) {
                 if let Ok(info) = crate::probe_audio(audio.path.clone()) {
                     result.push(LibraryAudio {
                         path: audio.path.clone(),
                         project_path: path.clone(),
                         take,
-                        label: Path::new(&audio.path)
-                            .file_name()
-                            .unwrap_or_default()
-                            .to_string_lossy()
-                            .into(),
+                        variations: project.outputs.len(),
+                        label: project.options.output_name.clone(),
                         prompt: project.options.prompt.clone(),
                         duration: info.duration,
                         created_at: date,

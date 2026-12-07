@@ -5,7 +5,6 @@ type GeneralTab = "folders" | "devices" | "interface";
 
 export function useSettingsState() {
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
-  const [audioTab, setAudioTab] = useState("editing");
   const [settingsTab, setSettingsTab] = useState("general");
   const [mustHaveTab, setMustHaveTab] = useState<MustHaveTab>("tools");
   const [generalTab, setGeneralTab] = useState<GeneralTab>("interface");
@@ -30,8 +29,6 @@ export function useSettingsState() {
   return {
     isSettingsOpen,
     settingsTab,
-    audioTab,
-    setAudioTab,
     mustHaveTab,
     generalTab,
     expandedTool,

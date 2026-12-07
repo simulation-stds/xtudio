@@ -60,16 +60,7 @@ export function TranscriptionTools({ tools: t, installationOnly = false }: { too
 }
 
 function SpeakerDetectionSettings({ tools: t }: { tools: Transcription }) {
-  const [token, setToken] = useState("");
-  const [remember, setRemember] = useState(true);
-  const [working, setWorking] = useState(false);
   const [error, setError] = useState("");
-  async function credential(action: () => Promise<void>) {
-    setWorking(true); setError("");
-    try { await action(); setToken(""); }
-    catch (failure) { setError(String(failure)); }
-    finally { setWorking(false); }
-  }
   return <section className="transcription-setup speaker-detection-settings" aria-label="Automatic speaker detection setup">
     <h3>Automatic speaker detection</h3>
     <p>WhisperX uses pyannote Community-1 to detect different voices locally. Accept the model conditions with your Hugging Face account, then add a token with read access.</p>
@@ -77,21 +68,11 @@ function SpeakerDetectionSettings({ tools: t }: { tools: Transcription }) {
       <SecondaryButton type="button" onClick={() => void openUrl("https://huggingface.co/pyannote/speaker-diarization-community-1").catch(() => setError("Could not open the model conditions."))}>Model conditions</SecondaryButton>
       <SecondaryButton type="button" onClick={() => void openUrl("https://huggingface.co/settings/tokens").catch(() => setError("Could not open Hugging Face token settings."))}>Get a read token</SecondaryButton>
     </div>
-    <FormRow label="Hugging Face token" help="Used to download the speaker-detection model after its access terms are accepted.">
-      <Input type="password" autoComplete="off" spellCheck={false} aria-label="Hugging Face token" placeholder={t.status?.tokenConfigured ? "Token configured · enter to replace" : "hf_…"} value={token} disabled={working || t.busy} onChange={event => setToken(event.target.value)} />
-    </FormRow>
-    <SwitchRow help="Save the token in this computer’s credential store for future speaker detection." checked={remember} onCheckedChange={setRemember}>Remember securely on this computer</SwitchRow>
-    <small>Remembered tokens use the system credential store. Otherwise the token lasts for this app session. Tokens are excluded from subtitle projects and logs.</small>
-    <div className="catalog-package-actions">
-      <SecondaryButton className="danger-action" disabled={working || t.busy || !t.status?.tokenConfigured} onClick={() => void credential(t.clearHuggingFaceToken)}>Remove token</SecondaryButton>
-      <SecondaryButton disabled={working || t.busy || !token.trim()} onClick={() => void credential(() => t.saveHuggingFaceToken(token, remember))}>Save token</SecondaryButton>
-    </div>
-    <p role="status">{t.status?.tokenConfigured ? t.status.tokenPersistent ? "Token stored securely" : "Token available for this session" : "No token configured"} · {t.status?.speakerModelReady ? "Speaker model ready" : "Speaker model needs setup"}</p>
-    {t.status?.credentialError && !t.status.tokenConfigured && <p role="status">{t.status.credentialError}</p>}
+    <p role="status">{t.status?.tokenConfigured ? "Shared Hugging Face token configured" : "Add a Hugging Face read token in Settings → Preferences."} · {t.status?.speakerModelReady ? "Speaker model ready" : "Speaker model needs setup"}</p>
     {error && <p role="alert" className="transcription-error">{error}</p>}
     <div className="catalog-package-actions">
-      {t.status?.speakerModelReady && <SecondaryButton className="danger-action" type="button" disabled={t.busy || t.blocked || working} onClick={() => void t.removeSpeakers()}>Remove speaker model</SecondaryButton>}
-      <PrimaryButton type="button" disabled={t.busy || t.blocked || working || !t.status?.installed || !t.status.tokenConfigured} onClick={() => void t.setupSpeakers()}>{t.status?.speakerModelReady ? "Verify / repair speaker model" : "Set up speaker detection"}</PrimaryButton>
+      {t.status?.speakerModelReady && <SecondaryButton className="danger-action" type="button" disabled={t.busy || t.blocked} onClick={() => void t.removeSpeakers()}>Remove speaker model</SecondaryButton>}
+      <PrimaryButton type="button" disabled={t.busy || t.blocked || !t.status?.installed || !t.status.tokenConfigured} onClick={() => void t.setupSpeakers()}>{t.status?.speakerModelReady ? "Verify / repair speaker model" : "Set up speaker detection"}</PrimaryButton>
     </div>
     {!t.status?.installed && <small>Set up the selected WhisperX processing runtime first.</small>}
     <small>Model: pyannote/speaker-diarization-community-1 · CC BY 4.0. Once set up, detection uses downloaded models without uploading your recording.</small>

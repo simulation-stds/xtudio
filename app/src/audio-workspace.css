@@ -336,10 +336,10 @@
 .audio-library > header { display: flex; align-items: center; gap: 8px; padding: 16px; }
 .audio-library h2 { flex: 1; margin: 0; font-size: 16px; font-weight: 500; }
 .audio-library-items { min-height: 0; overflow: auto; }
-.audio-library-item { display: grid; width: 100%; gap: 8px; padding: 16px; border: 0; border-top: 1px solid var(--border); text-align: left; background: transparent; color: var(--app-text); cursor: pointer; }
+.audio-library-item { display: grid; width: 100%; gap: var(--app-space-2); padding: var(--app-space-2); border: 0; border-top: 1px solid var(--border); text-align: left; background: transparent; color: var(--app-text); cursor: pointer; }
 .audio-library-item:hover, .audio-library-item[aria-pressed="true"] { background: var(--app-selected); }
 .audio-library-item strong { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.audio-library-item span { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; line-height: 20px; }
+.audio-library-item .audio-library-prompt { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; font-size: 12px; line-height: 16px; }
 .audio-library-item small, .audio-library-empty, .audio-voice-group, .audio-voice-empty { color: var(--app-text-muted); font-size: 12px; }
 .audio-library-empty { padding: 0 16px; }
 .audio-voice-group { margin: 8px 8px 4px; font-weight: 500; }
@@ -351,3 +351,13 @@
 
 .audio-save-voice-dialog[data-slot="dialog-content"] { width: 400px; max-width: calc(100vw - 32px); }
 .audio-save-voice-heading { display: flex; align-items: center; gap: 8px; }
+
+.audio-library-item-heading { display: flex; align-items: center; gap: var(--app-space-1); min-width: 0; }
+.audio-library-item-heading strong { flex: 1; min-width: 0; font-size: 14px; }
+.audio-library-item-heading small { flex: none; white-space: nowrap; }
+.audio-library-item [data-slot="badge"] { flex: none; border: 0; padding: 0 var(--app-space-1); font: 12px/16px var(--app-mono-font); border-radius: 0; }
+.audio-duration-control { gap: var(--app-space-2); }
+.settings-shared-credential { display: grid; gap: var(--app-space-3); padding: var(--app-space-4) 0; }
+.settings-shared-credential h3, .settings-shared-credential p { margin: 0; }
+.audio-library-item-heading strong { color: var(--primary); }
+.audio-library-item [data-slot="badge"] { background: var(--background); color: var(--app-text-muted); }

@@ -62,7 +62,7 @@ export function AudioSidebar({ onSetTrimRange, transcription, audioTools, modelR
   const resultOutput = audioTools.modelOutputs.find(output => output.label !== "Original");
   const dialogue = audioTools.modelOutputs.find(output => output.label === "Dialogue");
   const ready = !!audioTools.metadata && !!audioTools.audioPath;
-  const setupRequired = ready && usesModel && !modelReady;
+  const setupRequired = usesModel && !modelReady;
   const duration = audioTools.metadata?.duration ?? 0;
   const range = Math.max(0, audioTools.trimEnd - audioTools.trimStart);
   const disabled = !ready || audioTools.isRunning || audioTools.isLoading || setupRequired

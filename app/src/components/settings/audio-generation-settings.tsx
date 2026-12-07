@@ -5,9 +5,7 @@ import {
   PrimaryButton,
   SecondaryButton,
   SelectControl,
-  SwitchRow,
 } from "@/components/app-controls";
-import { Input } from "@/components/ui/input";
 import { CatalogRow } from "./catalog-tool-row";
 import { SettingsPath } from "./settings-path";
 import {
@@ -24,27 +22,13 @@ export function AudioGenerationSettings({
   generation: AudioGeneration;
   transcription: Transcription;
 }) {
-  const [token, setToken] = useState("");
-  const [remember, setRemember] = useState(true);
   const [credentialError, setCredentialError] = useState("");
-  const [saving, setSaving] = useState(false);
+  useEffect(() => { void t.refresh(); }, [t.refresh]);
   const model = g.managedModel === "stable_audio" ? "qwen_06" : g.managedModel;
   useEffect(() => {
     void g.refresh(model);
     void g.refresh("stable_audio");
   }, [g.refresh, model]);
-  async function saveToken() {
-    setSaving(true);
-    setCredentialError("");
-    try {
-      await t.saveHuggingFaceToken(token, remember);
-      setToken("");
-    } catch (e) {
-      setCredentialError(String(e));
-    } finally {
-      setSaving(false);
-    }
-  }
   return ([model, "stable_audio"] as GenerationModel[]).map((id) => {
     const status = g.statuses[id];
     const busy = g.busy === id;
@@ -154,45 +138,7 @@ export function AudioGenerationSettings({
                 Model conditions
               </SecondaryButton>
             </div>
-            <FormRow
-              label="Hugging Face token"
-              help="Used only for the gated model download. Tokens are excluded from projects and logs."
-            >
-              <Input
-                type="password"
-                autoComplete="off"
-                spellCheck={false}
-                aria-label="Hugging Face token"
-                value={token}
-                placeholder={
-                  t.status?.tokenConfigured
-                    ? "Token configured · enter to replace"
-                    : "hf_…"
-                }
-                onChange={(event) => setToken(event.target.value)}
-                disabled={saving || blocked}
-              />
-            </FormRow>
-            <SwitchRow
-              checked={remember}
-              onCheckedChange={setRemember}
-              help="Save the token in the system credential store; otherwise keep it for this app session."
-            >
-              Remember securely on this computer
-            </SwitchRow>
-            <div className="catalog-package-actions">
-              <SecondaryButton
-                disabled={saving || blocked || !token.trim()}
-                onClick={() => void saveToken()}
-              >
-                Save token
-              </SecondaryButton>
-            </div>
-            <small>
-              {t.status?.tokenConfigured
-                ? "Hugging Face token configured"
-                : "No token configured"}
-            </small>
+            <small>{t.status?.tokenConfigured ? "Shared Hugging Face token configured" : "Add your Hugging Face read token in Settings → Preferences."}</small>
             {credentialError && <p role="alert">{credentialError}</p>}
           </section>
         )}

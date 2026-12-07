@@ -64,8 +64,9 @@ function start(playback: StemPlayback, offset: number, rate: number) {
   }
 }
 
-export function AudioStemTracks({ outputs, speed, onSpeedChange, renderSettings, independent = false, initialEnabled, onEnabledChange, insetWaveforms = false, loopPlayback = false, hideTransportSettings = false }: {
+export function AudioStemTracks({ outputs, speed, onSpeedChange, label, renderSettings, independent = false, initialEnabled, onEnabledChange, insetWaveforms = false, loopPlayback = false, hideTransportSettings = false }: {
   outputs: AudioStemOutput[];
+  label?: string;
   independent?: boolean;
   initialEnabled?: string[];
   onEnabledChange?: (ids: string[]) => void;
@@ -231,7 +232,7 @@ export function AudioStemTracks({ outputs, speed, onSpeedChange, renderSettings,
   }
 
   return (
-    <section className="audio-stem-mixer" aria-label={independent ? "Audio comparison tracks" : "Audio results"} ref={playerRef}>
+    <section className="audio-stem-mixer" aria-label={label ?? "Audio results"} ref={playerRef}>
       <div className="audio-stem-tracks">
         <AudioTimeRuler start={0} end={duration} hoverTime={hoverTime} currentTime={time} onSeek={seekTo}
           onPointerMove={hover} onPointerLeave={clearHover} onPointerDown={seek} />

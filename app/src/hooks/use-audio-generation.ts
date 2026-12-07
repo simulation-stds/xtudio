@@ -79,6 +79,7 @@ export function useAudioGeneration({
   const sound = action === "sound_effects";
   const options = sound ? effects : voice;
   const library = useAudioLibrary(sound, visible);
+  const [enabledTakes, setEnabledTakes] = useState<string[]>([]);
   const [selectedVoice, setSelectedVoice] = useState("");
   const [voiceMode, setVoiceMode] = useState<VoiceMode>("preset");
   const [results, setResults] = useState<
@@ -115,6 +116,9 @@ export function useAudioGeneration({
     if (/Linux/i.test(navigator.userAgent)) void invoke("set_audio_generation_context", { model: null }).catch(() => {});
   }, []);
   const result = results[sound ? "effects" : "voice"];
+  useEffect(() => {
+    if (result) setEnabledTakes(previous => previous.some(path => result.outputs.some(t => t.path === path)) ? previous : [result.outputs[0].path]);
+  }, [result?.projectPath]);
   const running = activeJobs.find(
     (job) =>
       job.category === "audio" &&
@@ -253,6 +257,7 @@ export function useAudioGeneration({
       setResults((old) => ({ ...old, [key]: output }));
       if (activeAction.current === action) {
         setReview(true);
+        setEnabledTakes([output.outputs[0].path]);
         setTake(0);
       }
       appendLog(`Audio complete: ${output.projectPath}`);
@@ -308,6 +313,7 @@ export function useAudioGeneration({
         [effects ? "effects" : "voice"]: output,
       }));
       const selected = Math.min(takeIndex, output.outputs.length - 1);
+      setEnabledTakes([output.outputs[selected].path]);
       setTake(selected);
       setReview(true);
       setError("");
@@ -318,7 +324,7 @@ export function useAudioGeneration({
     }
   }
   async function saveProject() {
-    if (!result) return;
+    if (!result || !enabledTakes.length) return;
     try {
       const directory = await open({
         directory: true,
@@ -328,9 +334,11 @@ export function useAudioGeneration({
       if (typeof directory !== "string") return;
       const output = await invoke<GenerationResult>(
         "save_audio_generation_project",
-        { path: result.projectPath, directory },
+        { path: result.projectPath, directory, takes: result.outputs.flatMap((t, i) => enabledTakes.includes(t.path) ? [i] : []) },
       );
       setResults((old) => ({ ...old, [sound ? "effects" : "voice"]: output }));
+      setTake(0); setEnabledTakes(output.outputs.map(t => t.path));
+      void library.refresh();
       appendLog(`Saved audio project: ${output.projectPath}`);
     } catch (e) {
       setError(String(e));
@@ -397,7 +405,7 @@ export function useAudioGeneration({
   }
   return {
     previewVoice,
-    library, selectedVoice, useSavedVoice, saveVoice,
+    enabledTakes, setEnabledTakes, library, selectedVoice, useSavedVoice, saveVoice,
     reuseForCloning,
     reuseError,
     options,

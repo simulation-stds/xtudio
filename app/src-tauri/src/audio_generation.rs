@@ -188,7 +188,7 @@ pub(crate) async fn manage_audio_generation(
                 let (token,_)=crate::transcription_credentials::read()?;
                 if let Some(token)=token { download.env("HF_TOKEN",token); }
             }
-            stage(&app,&model,&mut download,&mut log).map_err(|error| if model=="stable_audio" {format!("{error}\nAccept the Stable Audio model conditions on Hugging Face and save a read token in the model's Settings page.")}else{error})?;
+            stage(&app,&model,&mut download,&mut log).map_err(|error| if model=="stable_audio" {format!("{error}\nAccept the Stable Audio model conditions on Hugging Face and save a read token in Settings → Preferences.")}else{error})?;
             crate::linux_runtimes::require_probe(&log,&["ready","modelReady"])?;
             install.publish()?;
             audio_generation_status(model)
@@ -377,10 +377,18 @@ pub(crate) async fn save_audio_generation_project(
     app: tauri::AppHandle,
     path: String,
     directory: String,
+    takes: Option<Vec<usize>>,
 ) -> Result<GenerationResult, String> {
     jobs::spawn(None, move || {
         let source = Path::new(&path);
-        let data = project(source)?;
+        let mut data = project(source)?;
+        if let Some(indices) = takes {
+            if indices.is_empty() || indices.iter().any(|i| *i >= data.takes.len()) {
+                return Err("Enable at least one valid variation to save.".into());
+            }
+            data.takes = data.takes.into_iter().enumerate().filter_map(|(i, t)| indices.contains(&i).then_some(t)).collect();
+            data.options.variations = data.takes.len() as u32;
+        }
         let destination = Path::new(&directory);
         if !destination.is_dir() {
             return Err("Choose an existing folder for the project.".into());
@@ -400,7 +408,7 @@ pub(crate) async fn save_audio_generation_project(
             )
             .map_err(|e| e.to_string())?;
         }
-        fs::copy(source, scratch.path().join("project.audio-generation.json"))
+        fs::write(scratch.path().join("project.audio-generation.json"), serde_json::to_vec_pretty(&data).map_err(|e| e.to_string())?)
             .map_err(|e| e.to_string())?;
         let folder = exports::publish_folder(scratch.path(), &destination.join("audio-project"))?;
         let path = folder.join("project.audio-generation.json");
@@ -424,7 +432,7 @@ pub(crate) async fn run_audio_generation(
         let root = root(&options.model)?;
         if !ready(&root) {
             return Err(format!(
-                "Install or repair {} in Settings → Audio → Generative.",
+                "Install or repair {} in Settings → Tool catalog → Audio.",
                 label(&options.model)
             ));
         }
@@ -597,7 +605,7 @@ pub(crate) async fn preview_audio_voice(
         let _guard=LOCK.try_lock().map_err(|_|"A generative audio operation is already running.")?;
         if !["qwen_06","qwen_17"].contains(&model.as_str()) || !["Ryan","Aiden","Vivian","Serena","Uncle_Fu","Dylan","Eric","Ono_Anna","Sohee"].contains(&speaker.as_str()){return Err("Choose an installed preset model and a supported voice.".into());}
         let model_root=root(&model)?;
-        if !ready(&model_root){return Err("Install the preset voice model in Settings → Audio → Generative.".into());}
+        if !ready(&model_root){return Err("Install the preset voice model in Settings → Tool catalog → Audio.".into());}
         #[cfg(target_os="linux")]
         let cache=crate::linux_runtimes::profile_data("audio-voice-samples",&format!("v2-{model}"))?;
         #[cfg(not(target_os="linux"))]

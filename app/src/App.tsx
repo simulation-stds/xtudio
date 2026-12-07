@@ -229,15 +229,15 @@ function App() {
         )}
 
         {toolCategory === "audio" && isAudioGeneration(audioAction) && (
-          <AudioGenerationWorkspace generation={audioGeneration} preview={generatedAudio} transcription={transcription} log={log}
-            onSettings={model => { audioGeneration.setManagedModel(model); settingsState.setAudioTab("generative"); settingsState.openToolSettings("audio", "", model === "stable_audio" ? "Stable Audio Open Small" : "Qwen3-TTS"); }} />
+          <AudioGenerationWorkspace settingsOpen={settingsState.isSettingsOpen} generation={audioGeneration} preview={generatedAudio} transcription={transcription} log={log}
+            onSettings={model => { audioGeneration.setManagedModel(model); settingsState.openToolSettings("audio", "", model === "stable_audio" ? "Stable Audio Open Small" : "Qwen3-TTS"); }} />
         )}
         {toolCategory === "audio" && !isAudioGeneration(audioAction) && (
           <AudioWorkspace
             transcription={transcription}
             audioTools={audioTools}
             modelReady={isAudioModel(audioAction) && Boolean(audioModels.statuses[audioAction]?.installed) && !audioModels.busy}
-            onOpenAudioSettings={() => { settingsState.setAudioTab("editing"); settingsState.openToolSettings("audio", "", audioAction === "bandit" ? "BANDIT" : "DeepFilterNet"); }}
+            onOpenAudioSettings={() => { settingsState.openToolSettings("audio", "", audioAction === "bandit" ? "BANDIT" : "DeepFilterNet"); }}
             onOpenFonts={openFontSettings}
             log={log}
             onRetryToolChecks={retryToolChecks}
