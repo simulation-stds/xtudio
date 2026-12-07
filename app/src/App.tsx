@@ -3,7 +3,7 @@ import { RunningJobsContext, useRunningJobs } from "@/hooks/use-running-jobs";
 import { useEffect, useRef } from "react";
 import { HelpProvider } from "@/components/app-controls";
 import { AppHeader } from "@/components/app-header";
-import { useAudioGeneration, isAudioGeneration } from "@/hooks/use-audio-generation";
+import { useAudioGeneration, isAudioGeneration, generationVariantTitles } from "@/hooks/use-audio-generation";
 import { AudioGenerationWorkspace } from "@/components/audio-generation-workspace";
 import { AudioWorkspace } from "@/components/audio-workspace";
 import { ImageWorkspace } from "@/components/image-workspace";
@@ -230,7 +230,7 @@ function App() {
 
         {toolCategory === "audio" && isAudioGeneration(audioAction) && (
           <AudioGenerationWorkspace settingsOpen={settingsState.isSettingsOpen} generation={audioGeneration} preview={generatedAudio} transcription={transcription} log={log}
-            onSettings={model => { audioGeneration.setManagedModel(model); settingsState.openToolSettings("audio", "", model === "stable_audio" ? "Stable Audio Open Small" : "Qwen3-TTS"); }} />
+            onSettings={model => { settingsState.openToolSettings("audio", "", generationVariantTitles[model]); }} />
         )}
         {toolCategory === "audio" && !isAudioGeneration(audioAction) && (
           <AudioWorkspace

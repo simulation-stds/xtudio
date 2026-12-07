@@ -9,7 +9,7 @@ import { SidebarAlert } from "@/components/sidebar-alert";
 import { SavedOutputAlert } from "@/components/saved-output-alert";
 import { PreviewRangeActions } from "@/components/previews/video-player-shell";
 import { VideoPreview } from "@/components/previews/video-preview";
-import { FormRow, SelectControl } from "@/components/app-controls";
+import { FormRow, RangeControl, SelectControl } from "@/components/app-controls";
 import { StepBack, StepForward } from "lucide-react";
 import { stepVideoFrame } from "@/lib/video-comparison";
 import { VideoResultCompare } from "@/components/previews/video-result-compare";
@@ -109,8 +109,8 @@ export function VideoWorkspace({
   const comparisonControls = reviewingInterpolation && <>
     <FormRow label="Comparison view" help="Choose how the processed video and original are displayed during comparison."><SelectControl value={comparisonView} onChange={value => setComparisonView(value as typeof comparisonView)}
       options={[{ value: "split", label: "Before / After" }, { value: "before", label: "Before only" }, { value: "after", label: "After only" }]} /></FormRow>
-    <FormRow label="Playback speed" help="Changes preview playback speed without changing the saved video."><SelectControl value={comparisonSpeed} onChange={setComparisonSpeed}
-      options={[{ value: "0.25", label: "0.25× · Slow motion" }, { value: "0.5", label: "0.5× · Slow motion" }, { value: "1", label: "1× · Normal" }]} /></FormRow>
+    <RangeControl label="Playback speed" help="Changes preview playback speed without changing the saved video."
+      min={0.25} max={1} step={0.05} value={comparisonSpeed} displayValue={`${Number(Number(comparisonSpeed).toFixed(2))}×`} onChange={setComparisonSpeed} />
     <p className="audio-settings-note">Step through the interpolated frames using the arrows beside Play. The original holds its source frames.</p>
   </>;
 

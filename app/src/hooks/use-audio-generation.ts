@@ -14,6 +14,14 @@ export const generationModels = {
   qwen_design: "1.7B VoiceDesign · Voice description",
   stable_audio: "Stable Audio Open Small",
 } as const;
+export const generationVariantTitles = {
+  qwen_06: "Qwen3-TTS · 0.6B CustomVoice",
+  qwen_17: "Qwen3-TTS · 1.7B CustomVoice",
+  qwen_clone_06: "Qwen3-TTS · 0.6B Base",
+  qwen_clone_17: "Qwen3-TTS · 1.7B Base",
+  qwen_design: "Qwen3-TTS · 1.7B VoiceDesign",
+  stable_audio: "Stable Audio Open Small",
+} as const;
 export type GenerationModel = keyof typeof generationModels;
 export type VoiceMode = "preset" | "clone" | "design";
 export type GenerationOptions = {
@@ -98,7 +106,6 @@ export function useAudioGeneration({
   const [busy, setBusy] = useState<GenerationModel>();
   const [setupStep, setSetupStep] = useState("");
   const [setupJob, setSetupJob] = useState("");
-  const [managedModel, setManagedModel] = useState<GenerationModel>("qwen_06");
   const guard = useRef(false);
   const activeAction = useRef(action);
   activeAction.current = action;
@@ -427,8 +434,6 @@ export function useAudioGeneration({
     manage,
     busy,
     setupStep,
-    managedModel,
-    setManagedModel,
     chooseReference,
     run,
     openProject,

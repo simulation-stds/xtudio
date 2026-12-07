@@ -2,7 +2,7 @@ import { Dialog, DialogContent, DialogTitle, DialogDescription } from "@/compone
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Popover } from "radix-ui";
 import {
-  AudioLines,
+  Timer,
   RefreshCw,
   FolderOpen,
   UserRound,
@@ -503,7 +503,7 @@ export function AudioGenerationWorkspace({
           </>
         ) : sound ? (
           <>
-            <div className="skin-mask-size audio-duration-control"><AudioLines aria-hidden="true" className="app-icon" /><RangeControl label="Duration" help="Choose 1–11 seconds. Output is stereo at 44.1 kHz." min={1} max={11} step={0.5}
+            <div className="skin-mask-size audio-duration-control"><Timer aria-hidden="true" className="app-icon" /><RangeControl label="Duration" help="Choose 1–11 seconds. Output is stereo at 44.1 kHz." min={1} max={11} step={0.5}
               value={o.duration} displayValue={`${o.duration} s`} onChange={value => g.update({ duration: Number(value) })} /></div>
             <FormRow label="Variations" help="Generate several separate sound samples from the same prompt.">
               <SelectControl

@@ -1,12 +1,11 @@
-import { FormRow, SelectControl, SwitchRow } from "@/components/app-controls";
+import { RangeControl, SwitchRow } from "@/components/app-controls";
 import type { useAudioTools } from "@/hooks/use-audio-tools";
 
 export function AudioPlaybackSpeed({ value, onChange }: { value: number; onChange: (value: number) => void }) {
   return (
-    <FormRow label="Playback speed" help="Changes how fast you listen in the preview. Saved audio keeps its original speed.">
-      <SelectControl value={String(value)} onChange={(next) => onChange(Number(next))}
-        options={[0.5, 0.75, 1, 1.25, 1.5, 2].map((rate) => ({ value: String(rate), label: `${rate}×` }))} />
-    </FormRow>
+    <RangeControl label="Playback speed" help="Changes how fast you listen in the preview. Saved audio keeps its original speed."
+      min={0.5} max={2} step={0.05} value={value} displayValue={`${Number(value.toFixed(2))}×`}
+      onChange={next => onChange(Number(next))} />
   );
 }
 
