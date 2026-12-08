@@ -1,6 +1,8 @@
 mod interpolation;
 #[cfg(target_os = "linux")]
 mod linux_video_tools;
+#[cfg(target_os = "linux")]
+mod musetalk;
 mod jobs;
 mod scratch;
 mod preview_cache;
@@ -12,6 +14,10 @@ mod system_fonts;
 mod subtitle_fonts;
 mod caption_export;
 mod audio_models;
+mod audio_generation;
+mod audio_library;
+#[cfg(target_os = "linux")]
+mod audio_generation_session;
 mod transcription;
 mod transcription_credentials;
 #[cfg(target_os = "linux")]
@@ -9820,6 +9826,17 @@ fn parse_fps(value: &str) -> f64 {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    // Set this before GTK, WebKit and Python workers initialize their temp paths.
+    // Use the configured parent, leaving the clearable owned scratch folder
+    // separate from desktop-process temporary files.
+    if let Ok(settings) = get_app_settings() {
+        let temp = PathBuf::from(settings.temp_folder);
+        if fs::create_dir_all(&temp).is_ok() {
+            std::env::set_var("TMPDIR", &temp);
+            std::env::set_var("TMP", &temp);
+            std::env::set_var("TEMP", &temp);
+        }
+    }
     let mut builder = tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
@@ -9921,11 +9938,33 @@ pub fn run() {
             caption_export::finish_caption_export,
             caption_export::cancel_caption_export,
             transcription::remove_transcription,
+            audio_generation::preview_audio_voice,
+            audio_library::inspect_audio_source,
+            audio_library::list_saved_audio_voices,
+            audio_library::save_audio_voice,
+            audio_library::list_generated_audio,
+            #[cfg(target_os = "linux")]
+            musetalk::musetalk_status,
+            #[cfg(target_os = "linux")]
+            musetalk::manage_musetalk,
+            #[cfg(target_os = "linux")]
+            musetalk::run_musetalk_job,
+            audio_generation::audio_generation_status,
+            #[cfg(target_os = "linux")]
+            audio_generation_session::set_audio_generation_context,
+            #[cfg(target_os = "linux")]
+            audio_generation_session::audio_generation_session_status,
+            audio_generation::manage_audio_generation,
+            audio_generation::run_audio_generation,
+            audio_generation::analyze_voice_delivery,
+            audio_generation::open_audio_generation_project,
+            audio_generation::save_audio_generation_project,
             audio_models::audio_model_status,
             audio_models::manage_audio_model,
             audio_models::run_audio_model,
             audio_models::open_audio_project,
             audio_models::prepare_video_audio,
+            audio_models::prepare_voice_to_voice_source,
             audio_models::audio_playback_url,
             audio_models::cancel_audio_model,
             run_social_export_job,
@@ -9981,6 +10020,10 @@ pub fn run() {
             linux_video_tools::check_linux_video_runtime,
             compare_realesrgan_models
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running tauri application");
+        .build(tauri::generate_context!())
+        .expect("error while building tauri application")
+        .run(|_, event| {
+            #[cfg(target_os = "linux")]
+            if matches!(event, tauri::RunEvent::Exit) { audio_generation_session::shutdown(); }
+        });
 }

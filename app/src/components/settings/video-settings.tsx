@@ -1,3 +1,4 @@
+import { MuseTalkSettings } from "./musetalk-settings";
 import { SettingsPath } from "./settings-path";
 import type { ReactNode } from "react";
 import { CatalogFamily, CatalogToolRow } from "./catalog-tool-row";
@@ -136,6 +137,7 @@ export function VideoSettings({
       <CatalogFamily value="flashvsr" title="FlashVSR" description="Multi-frame video restoration" count={tools?.flashvsr ? "1/1 installed" : "0/1 installed"}>
         <FlashVsrRuntimeSettings path={tools?.flashvsr} />
       </CatalogFamily>
+      <MuseTalkSettings />
       <FaceFusionToolSection
         faceFusionStatus={faceFusionStatus}
         faceFusionRuntime={faceFusionRuntime}

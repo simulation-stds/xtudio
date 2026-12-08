@@ -3,6 +3,8 @@ import { RunningJobsContext, useRunningJobs } from "@/hooks/use-running-jobs";
 import { useEffect, useRef } from "react";
 import { HelpProvider } from "@/components/app-controls";
 import { AppHeader } from "@/components/app-header";
+import { useAudioGeneration, isAudioGeneration, generationVariantTitles } from "@/hooks/use-audio-generation";
+import { AudioGenerationWorkspace } from "@/components/audio-generation-workspace";
 import { AudioWorkspace } from "@/components/audio-workspace";
 import { ImageWorkspace } from "@/components/image-workspace";
 import { ModelCompareDialog } from "@/components/previews/model-compare-dialog";
@@ -50,6 +52,8 @@ function App() {
     jobs: runningJobs.tracker,
     activeJobs: runningJobs.active,
   });
+  const generatedAudio = useAudioTools({ appendLog, resetJobProgress, jobs: runningJobs.tracker, activeJobs: runningJobs.active });
+  const audioGeneration = useAudioGeneration({ action: audioTools.action, visible: toolCategory === "audio", jobs: runningJobs.tracker, activeJobs: runningJobs.active, appendLog, loadPreview: path => generatedAudio.loadAudio(path, undefined, true) });
   const { refresh: refreshAudioModel } = audioModels;
   const audioAction = audioTools.action;
   useEffect(() => {
@@ -194,6 +198,7 @@ function App() {
               const selected = installModelCatalog[family].find(model => model.name === name);
               if (selected) settingsState.openToolSettings("video", family, selected.label);
             }}
+            onOpenMuseTalkSetup={() => settingsState.openToolSettings("video", "", "MuseTalk")}
             onOpenWanSetup={() => {
               const title = videoForm.action === "wan21_generate" ? "Wan 2.1 · T2V-1.3B" : "Wan 2.2 · TI2V-5B";
               settingsState.openToolSettings("video", "wan", title);
@@ -224,12 +229,18 @@ function App() {
             jobStep={jobStep} />
         )}
 
-        {toolCategory === "audio" && (
+        {toolCategory === "audio" && isAudioGeneration(audioAction) && (
+          <AudioGenerationWorkspace settingsOpen={settingsState.isSettingsOpen} generation={audioGeneration} preview={generatedAudio} transcription={transcription} log={log}
+            onSettings={model => { settingsState.openToolSettings("audio", "", generationVariantTitles[model]); }}
+            onWhisperSettings={() => settingsState.openToolSettings("audio", "", "WhisperX")}
+            onAudioModelSettings={model => settingsState.openToolSettings("audio", "", model === "bandit" ? "BANDIT" : "DeepFilterNet")} />
+        )}
+        {toolCategory === "audio" && !isAudioGeneration(audioAction) && (
           <AudioWorkspace
             transcription={transcription}
             audioTools={audioTools}
             modelReady={isAudioModel(audioAction) && Boolean(audioModels.statuses[audioAction]?.installed) && !audioModels.busy}
-            onOpenAudioSettings={() => settingsState.openToolSettings("audio", "", audioAction === "bandit" ? "BANDIT" : "DeepFilterNet")}
+            onOpenAudioSettings={() => { settingsState.openToolSettings("audio", "", audioAction === "bandit" ? "BANDIT" : "DeepFilterNet"); }}
             onOpenFonts={openFontSettings}
             log={log}
             onRetryToolChecks={retryToolChecks}
@@ -243,6 +254,7 @@ function App() {
         <SettingsDialog
           transcription={transcription}
           audioModels={audioModels}
+          audioGeneration={audioGeneration}
           settingsState={settingsState}
           appSettingsState={appSettingsState}
           filePickers={filePickers}

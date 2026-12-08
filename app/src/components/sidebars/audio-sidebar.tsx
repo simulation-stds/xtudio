@@ -5,7 +5,6 @@ import { useId } from "react";
 import { SubtitleOptions, SubtitleSettingsActions, TranscriptionTools } from "@/components/transcription-tools";
 import { FormRow, PrimaryButton, SelectControl } from "@/components/app-controls";
 import { SidebarAlert } from "@/components/sidebar-alert";
-import { AudioPlaybackPreferences } from "@/components/audio-playback-preferences";
 import { outputFileName } from "@/lib/output-filename";
 import { fileName } from "@/lib/media-utils";
 import { SavedOutputAlert, ShowInFolder } from "@/components/saved-output-alert";
@@ -63,7 +62,7 @@ export function AudioSidebar({ onSetTrimRange, transcription, audioTools, modelR
   const resultOutput = audioTools.modelOutputs.find(output => output.label !== "Original");
   const dialogue = audioTools.modelOutputs.find(output => output.label === "Dialogue");
   const ready = !!audioTools.metadata && !!audioTools.audioPath;
-  const setupRequired = ready && usesModel && !modelReady;
+  const setupRequired = usesModel && !modelReady;
   const duration = audioTools.metadata?.duration ?? 0;
   const range = Math.max(0, audioTools.trimEnd - audioTools.trimStart);
   const disabled = !ready || audioTools.isRunning || audioTools.isLoading || setupRequired
@@ -157,10 +156,6 @@ export function AudioSidebar({ onSetTrimRange, transcription, audioTools, modelR
               )}
             </section>
           )}
-          {isConvert && <section className="audio-playback-preferences" aria-label="Playback">
-            <h3>Playback</h3>
-            <AudioPlaybackPreferences audio={audioTools} />
-          </section>}
         </>
       )}
     </WorkspaceInspector>

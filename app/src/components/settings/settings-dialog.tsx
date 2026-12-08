@@ -11,8 +11,11 @@ import { Button } from "@/components/ui/button";
 import { SidebarAlert } from "@/components/sidebar-alert";
 import type { Transcription } from "@/hooks/use-transcription";
 import { TranscriptionTools } from "@/components/transcription-tools";
+import { AudioGenerationSettings } from "./audio-generation-settings";
+import type { AudioGeneration } from "@/hooks/use-audio-generation";
 import { AudioModelSettings } from "@/components/settings/audio-model-settings";
 import type { useAudioModels } from "@/hooks/use-audio-models";
+import { HuggingFaceSettings } from "./hugging-face-settings";
 import { GeneralSettings } from "@/components/settings/general-settings";
 import { MustHaveSettings, type RuntimeTab } from "@/components/settings/must-have-settings";
 import { SettingsSidebar, type SettingsSection } from "@/components/settings/settings-sidebar";
@@ -38,6 +41,7 @@ import { settingsTools } from "@/lib/tool-loading";
 type SettingsDialogProps = {
   transcription: Transcription;
   audioModels: ReturnType<typeof useAudioModels>;
+  audioGeneration: AudioGeneration;
   settingsState: ReturnType<typeof useSettingsState>;
   appSettingsState: ReturnType<typeof useAppSettings>;
   filePickers: ReturnType<typeof useFilePickers>;
@@ -58,6 +62,7 @@ const updateCheckLabels: Record<ToolUpdateCheck["status"], string> = {
 export function SettingsDialog({
   transcription,
   audioModels,
+  audioGeneration,
   settingsState,
   appSettingsState,
   filePickers,
@@ -295,6 +300,7 @@ export function SettingsDialog({
                   onChangeFolderPaths={appSettingsState.updateAppSettings}
                   onFlushTempFolder={appSettingsState.flushTempFolder} />
 
+                {settingsState.generalTab === "interface" && <HuggingFaceSettings tools={transcription} />}
               </TabsContent>
 
               <TabsContent value="must" className="settings-tab-content">
@@ -399,13 +405,12 @@ export function SettingsDialog({
                 <AboutSettings />
               </TabsContent>
               <TabsContent value="audio" className="settings-tab-content">
-
                 <AudioModelSettings audioModels={audioModels} />
                 <CatalogRow title="WhisperX" description="Transcription and word alignment" fact="Speaker labels · Optional pyannote model" installed={Boolean(transcription.status?.installed)}
                   status={transcription.busy ? transcription.step : transcription.status?.installed ? "Installed" : transcription.status ? "Not installed" : transcription.error ? "Check failed" : "Checking…"}>
                   <TranscriptionTools tools={transcription} installationOnly />
                 </CatalogRow>
-
+                <AudioGenerationSettings generation={audioGeneration} transcription={transcription} />
               </TabsContent>
             </div>
             </CatalogNavigation.Provider>

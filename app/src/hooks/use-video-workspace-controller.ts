@@ -111,6 +111,7 @@ export function useVideoWorkspaceController({
     preferredCudaDevice: cudaDevice,
     devices: toolState.devices,
     faceFusionSourcePath: filePickers.faceFusionSourcePath,
+    lipSyncAudioPath: filePickers.lipSyncAudioPath,
     wan22ReferencePath: filePickers.wan22ReferencePath,
     onVideoOutput: videoMedia.loadVideo,
     appendLog,

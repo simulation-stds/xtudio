@@ -27,6 +27,7 @@ export const workspaceTools: Record<ToolCategory, { label: string; icon: typeof 
           { id: "choose_upscale", label: "Upscale video", description: "Choose an upscaler, compare models, and increase video resolution." },
           { id: "rife_interpolate", label: "Interpolate frames", description: "Generate intermediate frames to smooth motion." },
           { id: "facefusion", label: "Swap or enhance faces", description: "Process faces using FaceFusion." },
+          { id: "lipsync", label: "Lip Sync", description: "Match the speaker’s mouth to a selected audio track." },
         ] },
       ],
       [
@@ -83,6 +84,10 @@ export const workspaceTools: Record<ToolCategory, { label: string; icon: typeof 
         { label: "Enhance", icon: WandSparkles, tools: [
           { id: "bandit", label: "Separate into stems", description: "Separate dialogue, music, and effects with BANDIT." },
           { id: "deepfilter", label: "Clean up speech", description: "Reduce background noise with DeepFilterNet." },
+        ] },
+        { label: "Generate", icon: Sparkles, tools: [
+          { id: "generate_voice", label: "Generate voice", description: "Create speech locally with Qwen3-TTS." },
+          { id: "sound_effects", label: "Sound effects", description: "Generate sound effects with Stable Audio Open Small." },
         ] },
       ],
     ],

@@ -74,10 +74,15 @@ export function GenerativeSizeControls({
 type GenerativePromptBoxProps = {
   prompt: string;
   placeholder?: string;
+  promptReadOnly?: boolean;
+  promptLabel?: string;
   submitTitle?: string;
+  submitText?: string;
+  allowEmptyPrompt?: boolean;
   isRunning: boolean;
   disabled?: boolean;
   modelPicker: ReactNode;
+  utilities?: ReactNode;
   attachments?: {
     references: GenerativeReferenceItem[];
     onChoose: () => void;
@@ -94,10 +99,11 @@ type GenerativePromptBoxProps = {
   onCancel: () => void;
 };
 
-export function ModelPicker({ value, options, onChange, disabled }: {
+export function ModelPicker({ value, options, onChange, disabled, onManage }: {
   value: string;
   options: { value: string; label: string }[];
   onChange?: (value: string) => void;
+  onManage?: () => void;
   disabled?: boolean;
 }) {
   const label = options.find(option => option.value === value)?.label || "Choose model";
@@ -113,6 +119,7 @@ export function ModelPicker({ value, options, onChange, disabled }: {
           <DropdownMenu.RadioGroup value={value} onValueChange={onChange}>
             {options.map(option => <DropdownMenu.RadioItem key={option.value} value={option.value}>{option.label}</DropdownMenu.RadioItem>)}
           </DropdownMenu.RadioGroup>
+          {onManage && <DropdownMenu.Item onSelect={onManage}>Manage model…</DropdownMenu.Item>}
         </DropdownMenu.Content>
       </DropdownMenu.Portal>
     </DropdownMenu.Root>
@@ -122,11 +129,16 @@ export function ModelPicker({ value, options, onChange, disabled }: {
 export function GenerativePromptBox({
   prompt,
   placeholder = "Describe the image you want to create...",
+  promptReadOnly = false,
+  promptLabel = "Generation prompt",
   submitTitle = "Generate image",
+  submitText,
+  allowEmptyPrompt = false,
   isRunning,
   disabled,
   modelPicker,
   attachments,
+  utilities,
   onPromptChange,
   onSubmit,
   onCancel,
@@ -145,7 +157,7 @@ export function GenerativePromptBox({
         event.preventDefault();
         if (isRunning) {
           onCancel();
-        } else if (!disabled && prompt.trim()) {
+        } else if (!disabled && (allowEmptyPrompt || prompt.trim())) {
           onSubmit();
         }
       }}
@@ -172,7 +184,8 @@ export function GenerativePromptBox({
         </TooltipProvider>
       )}
       <textarea
-        aria-label="Generation prompt"
+        aria-label={promptLabel}
+        readOnly={promptReadOnly}
         value={prompt}
         placeholder={placeholder}
         onChange={(event) => onPromptChange(event.currentTarget.value)}
@@ -180,6 +193,7 @@ export function GenerativePromptBox({
         disabled={isRunning} />
       <div className="generative-prompt-actions">
         <div className="generation-attachment-actions">
+          {utilities}
           {attachments && (
             <TooltipProvider delayDuration={350}>
               <Tooltip>
@@ -206,8 +220,8 @@ export function GenerativePromptBox({
             <Square className="app-icon" />
           </SecondaryButton>
         ) : (
-          <Button type="submit" className="generative-send-button" disabled={disabled || !prompt.trim()} aria-label={submitTitle} title={submitTitle}>
-            <ArrowUp className="app-icon" />
+          <Button type="submit" className={submitText ? "generative-send-button generative-process-button" : "generative-send-button"} disabled={disabled || (!allowEmptyPrompt && !prompt.trim())} aria-label={submitTitle} title={submitTitle}>
+            {submitText || <ArrowUp className="app-icon" />}
           </Button>
         )}
       </div>

@@ -1,3 +1,5 @@
+import { SecondaryButton } from "@/components/app-controls";
+import { fileName } from "@/lib/media-utils";
 import { cudaPreference, vulkanPreference } from "@/lib/model-devices";
 import { FaceFusionSettings } from "@/components/sidebars/video-actions/facefusion-settings";
 import { RealEsrganSettings } from "@/components/sidebars/video-actions/realesrgan-settings";
@@ -160,6 +162,19 @@ export function VideoActionSettings({
         onSetRifeTtaTemporal={videoForm.setRifeTtaTemporal}
         onSetRifeUhd={videoForm.setRifeUhd} />
     );
+  }
+
+  if (videoForm.action === "lipsync") {
+    return <div className="settings-grid">
+      <FormRow label="Source audio" help="Choose the audio track that will drive the speaker’s mouth movements.">
+        <SecondaryButton type="button" aria-label={filePickers.lipSyncAudioPath ? "Change audio" : "Choose audio"} onClick={filePickers.chooseLipSyncAudio}>{filePickers.lipSyncAudioPath ? "Change audio" : "Choose audio"}</SecondaryButton>
+      </FormRow>
+      {filePickers.lipSyncAudioPath && <p title={filePickers.lipSyncAudioPath}>Selected audio: {fileName(filePickers.lipSyncAudioPath)}</p>}
+      <FormRow label="Model"><SelectControl value="musetalk" onChange={() => {}} disabled options={[{ value: "musetalk", label: "MuseTalk 1.5" }]} /></FormRow>
+      <FormRow label="Detected provider" help="MuseTalk uses NVIDIA CUDA on Linux."><SelectControl value="cuda" onChange={() => {}} disabled options={[{ value: "cuda", label: "NVIDIA CUDA" }]} /></FormRow>
+      <p>Target: current video selection. Choose up to 30 seconds.</p>
+      <p>Audio starts at the beginning of the selection. Shorter audio is padded with silence; longer audio is limited to the selection.</p>
+    </div>;
   }
 
   if (videoForm.action === "facefusion") {

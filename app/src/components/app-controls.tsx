@@ -1,4 +1,4 @@
-import { createContext, useContext } from "react";
+import { createContext, useContext, useState } from "react";
 import { ToolCheckContext } from "@/components/settings/tool-check-context";
 import type { ToolKey } from "@/hooks/use-tool-state";
 import type { ComponentProps, CSSProperties, ReactNode } from "react";
@@ -36,15 +36,17 @@ export function HelpProvider({ showInfoIcons, children }: { showInfoIcons: boole
 
 export function InfoTooltip({ text }: { text: string }) {
   const visible = useContext(InfoIconsVisibility);
+  const [hovered, setHovered] = useState(false);
   if (!visible) return null;
 
   return (
-    <Tooltip>
+    <Tooltip open={hovered}>
       <TooltipTrigger asChild>
-        <Info className="app-icon help-icon" role="img" aria-label={text} tabIndex={0}
-          onClick={event => event.preventDefault()} />
+        <Info className="app-icon help-icon" role="img" aria-label={text} tabIndex={-1}
+          onPointerEnter={() => setHovered(true)} onPointerLeave={() => setHovered(false)}
+          onClick={event => { event.preventDefault(); event.stopPropagation(); }} />
       </TooltipTrigger>
-      <TooltipContent side="top" className="max-w-[280px]">
+      <TooltipContent side="top" sideOffset={6} style={{ zIndex: 200 }} className="max-w-[280px]">
         {text}
       </TooltipContent>
     </Tooltip>
@@ -110,7 +112,7 @@ export function SwitchRow({
 }) {
   return (
     <label className="switch-row">
-      <Switch checked={checked} onCheckedChange={onCheckedChange} />
+      <Switch aria-label={typeof children === "string" ? children : undefined} checked={checked} onCheckedChange={onCheckedChange} />
       {help ? <FieldLabel help={help}>{children}</FieldLabel> : <span>{children}</span>}
     </label>
   );

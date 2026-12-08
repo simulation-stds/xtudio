@@ -13,12 +13,14 @@ import { SwitchRow } from "@/components/app-controls";
 import { PreviewRangeActions } from "@/components/previews/video-player-shell";
 
 type AudioPreviewProps = {
+  showCaptions?: boolean;
+  showOutputRange?: boolean;
   startInput: Ref<HTMLInputElement>;
   transcription: Transcription;
   audioTools: ReturnType<typeof useAudioTools>;
 };
 
-export function AudioPreview({ transcription, audioTools, startInput }: AudioPreviewProps) {
+export function AudioPreview({ transcription, audioTools, startInput, showCaptions = true, showOutputRange = true }: AudioPreviewProps) {
   const { playbackSpeed: speed, setPlaybackSpeed: setSpeed } = audioTools;
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const timelineRef = useRef<HTMLDivElement | null>(null);
@@ -51,14 +53,14 @@ export function AudioPreview({ transcription, audioTools, startInput }: AudioPre
           selectedColor: style.getPropertyValue("--app-accent").trim(),
           selectionStart: width * trimStartPercent / 100,
           selectionEnd: rangeMarked ? width * trimEndPercent / 100 : -1,
-        });
+        }, audioTools.currentTime);
     };
     draw();
     const observer = new ResizeObserver(draw);
     observer.observe(canvas);
     return () => observer.disconnect();
   }, [audioTools.peaks, audioTools.showSeparateChannels, audioTools.modelOutputs.length, visibleStart, visibleEnd, duration,
-    trimStartPercent, trimEndPercent, rangeMarked]);
+    trimStartPercent, trimEndPercent, rangeMarked, audioTools.currentTime]);
   const playheadPercent = visiblePercent(audioTools.currentTime, visibleStart, visibleDuration);
   const hoverPercent = hoverTime !== null ? visiblePercent(hoverTime, visibleStart, visibleDuration) : null;
 
@@ -127,10 +129,7 @@ export function AudioPreview({ transcription, audioTools, startInput }: AudioPre
   const seekEnd = audioTools.shouldPlaySelection ? audioTools.trimEnd : duration;
   const playbackDuration = Math.max(0, seekEnd - seekStart);
   const playbackTime = Math.max(0, Math.min(playbackDuration, audioTools.currentTime - seekStart));
-  function toggleFullScreen() {
-    if (document.fullscreenElement) void document.exitFullscreen().catch(() => {});
-    else void playerRef.current?.requestFullscreen().catch(() => {});
-  }
+
 
   return (
     <section className="preview">
@@ -173,20 +172,18 @@ export function AudioPreview({ transcription, audioTools, startInput }: AudioPre
                   onPointerCancel={stopTrimDrag}
                   aria-label="Drag trim end" />
                 <div className="audio-playhead" style={{ left: `${playheadPercent}%` }} />
-                <SubtitleCaption tools={transcription} />
+                {showCaptions && <SubtitleCaption tools={transcription} />}
               </div>
               <AudioTransport
                 ready={duration > 0} playing={audioTools.isPlaying} muted={audioTools.isMuted}
                 currentTime={playbackTime} duration={playbackDuration}
                 onToggle={audioTools.togglePlayback} onMute={audioTools.toggleMute}
                 onStart={() => audioTools.seekTo(seekStart)} onEnd={() => audioTools.seekTo(seekEnd)}
-                selection={audioTools.playSelectionOnly} onToggleSelection={rangeMarked ? () => audioTools.setPlaySelectionOnly(!audioTools.playSelectionOnly) : undefined}
-                onFullScreen={document.fullscreenEnabled ? toggleFullScreen : undefined}
                 floating={audioTools.action === "convert"}
                 settings={<AudioPreviewSettings audioTools={audioTools} />} />
             </div>
-            <SubtitleTimeline tools={transcription} visibleStart={visibleStart} visibleEnd={visibleEnd} />
-            {audioTools.action !== "transcribe" && <AudioOutputBar startInput={startInput} audio={audioTools} />}
+            {showCaptions && <SubtitleTimeline tools={transcription} visibleStart={visibleStart} visibleEnd={visibleEnd} />}
+            {showOutputRange && audioTools.action !== "transcribe" && <AudioOutputBar startInput={startInput} audio={audioTools} />}
             <audio
               ref={audioTools.audioRef}
               src={audioTools.audioSrc}
