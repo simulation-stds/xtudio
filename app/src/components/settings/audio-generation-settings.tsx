@@ -15,6 +15,8 @@ const descriptions: Record<GenerationModel, string> = {
   qwen_clone_17: "Voice cloning · Larger model",
   qwen_design: "Create a voice from a description",
   stable_audio: "Sound effects · Up to 11 s",
+  sensevoice: "Voice-to-voice · Emotion and speech event analysis",
+  phoneme_aligner: "Voice-to-voice · English phoneme timing",
 };
 
 function GenerationModelRow({ id, generation: g, transcription: t }: {
@@ -27,16 +29,18 @@ function GenerationModelRow({ id, generation: g, transcription: t }: {
   const blocked = Boolean(g.busy || g.generating);
   const error = g.setupErrors[id];
   const stable = id === "stable_audio";
+  const sense = id === "sensevoice";
+  const phoneme = id === "phoneme_aligner";
   const title = generationVariantTitles[id];
   return <CatalogRow title={title} description={descriptions[id]} installed={Boolean(status?.installed)}
     status={working ? "Working…" : error ? "Check failed" : status?.installed ? "Installed" : status ? "Not installed" : "Checking…"}
     disabled={blocked} action="Check installation" onAction={() => void g.refresh(id)}
     secondaryActions={status?.hasFiles && !removing && <SecondaryButton className="danger-action" disabled={blocked} onClick={() => setRemoving(true)}>Remove model…</SecondaryButton>}
     primaryActions={<PrimaryButton disabled={blocked || !status} onClick={() => void g.manage(id, false)}>{status?.hasFiles ? "Repair" : "Install"}</PrimaryButton>}>
-    <FormRow label="Runtime" help="The verified NVIDIA CUDA runtime for this model variant.">
-      <SelectControl value="cuda" onChange={() => {}} disabled options={[{ value: "cuda", label: "NVIDIA GPU · CUDA 12.6" }]} />
+    <FormRow label="Runtime" help={sense ? "SenseVoice analyzes source audio on the CPU." : "The verified NVIDIA CUDA runtime for this model variant."}>
+      <SelectControl value={sense ? "cpu" : "cuda"} onChange={() => {}} disabled options={[{ value: sense ? "cpu" : "cuda", label: sense ? "CPU" : "NVIDIA GPU · CUDA 12.6" }]} />
     </FormRow>
-    <p className="settings-note">{stable ? "FP16 · 8 steps · Batch 1 · English prompts · Stereo 44.1 kHz WAV" : "BF16 · PyTorch SDPA · Batch 1 · Mono 24 kHz WAV"}</p>
+    <p className="settings-note">{sense ? "CPU · Broad emotion and speech event tags" : phoneme ? "English · eSpeak NG and Rubber Band system libraries required" : stable ? "FP16 · 8 steps · Batch 1 · English prompts · Stereo 44.1 kHz WAV" : "BF16 · PyTorch SDPA · Batch 1 · Mono 24 kHz WAV"}</p>
     {stable && <section className="audio-generation-access" aria-label="Stable Audio model access">
       <p>Accept the model conditions on Hugging Face. Manage the shared read-only token in Settings → Preferences.</p>
       <SecondaryButton onClick={() => void openUrl("https://huggingface.co/stabilityai/stable-audio-open-small").catch(() => setLinkError("Could not open model conditions."))}>Model conditions</SecondaryButton>
@@ -55,7 +59,7 @@ function GenerationModelRow({ id, generation: g, transcription: t }: {
 
 export function AudioGenerationSettings({ generation: g, transcription: t }: { generation: AudioGeneration; transcription: Transcription }) {
   useEffect(() => { void t.refresh(); }, [t.refresh]);
-  useEffect(() => { for (const id of [...qwenVariants, "stable_audio"] as GenerationModel[]) void g.refresh(id); }, [g.refresh]);
+  useEffect(() => { for (const id of [...qwenVariants, "stable_audio", "sensevoice", "phoneme_aligner"] as GenerationModel[]) void g.refresh(id); }, [g.refresh]);
   const count = qwenVariants.filter(id => g.statuses[id]?.installed).length;
   return <>
     <Accordion type="single" collapsible defaultValue="qwen" className="settings-accordion">
@@ -63,6 +67,8 @@ export function AudioGenerationSettings({ generation: g, transcription: t }: { g
         {qwenVariants.map(id => <GenerationModelRow key={id} id={id} generation={g} transcription={t} />)}
       </CatalogFamily>
     </Accordion>
+    <GenerationModelRow id="sensevoice" generation={g} transcription={t} />
+    <GenerationModelRow id="phoneme_aligner" generation={g} transcription={t} />
     <GenerationModelRow id="stable_audio" generation={g} transcription={t} />
   </>;
 }

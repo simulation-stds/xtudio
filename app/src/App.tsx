@@ -198,6 +198,7 @@ function App() {
               const selected = installModelCatalog[family].find(model => model.name === name);
               if (selected) settingsState.openToolSettings("video", family, selected.label);
             }}
+            onOpenMuseTalkSetup={() => settingsState.openToolSettings("video", "", "MuseTalk")}
             onOpenWanSetup={() => {
               const title = videoForm.action === "wan21_generate" ? "Wan 2.1 · T2V-1.3B" : "Wan 2.2 · TI2V-5B";
               settingsState.openToolSettings("video", "wan", title);
@@ -230,7 +231,9 @@ function App() {
 
         {toolCategory === "audio" && isAudioGeneration(audioAction) && (
           <AudioGenerationWorkspace settingsOpen={settingsState.isSettingsOpen} generation={audioGeneration} preview={generatedAudio} transcription={transcription} log={log}
-            onSettings={model => { settingsState.openToolSettings("audio", "", generationVariantTitles[model]); }} />
+            onSettings={model => { settingsState.openToolSettings("audio", "", generationVariantTitles[model]); }}
+            onWhisperSettings={() => settingsState.openToolSettings("audio", "", "WhisperX")}
+            onAudioModelSettings={model => settingsState.openToolSettings("audio", "", model === "bandit" ? "BANDIT" : "DeepFilterNet")} />
         )}
         {toolCategory === "audio" && !isAudioGeneration(audioAction) && (
           <AudioWorkspace

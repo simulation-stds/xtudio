@@ -12,6 +12,7 @@ export function useFilePickers({
   appendLog,
 }: UseFilePickersArgs) {
   const [faceFusionSourcePath, setFaceFusionSourcePath] = useState("");
+  const [lipSyncAudioPath, setLipSyncAudioPath] = useState("");
   const [wan22ReferencePath, setWan22ReferencePath] = useState("");
 
   async function chooseFaceFusionSource() {
@@ -30,6 +31,11 @@ export function useFilePickers({
       setFaceFusionSourcePath(selected);
       appendLog(`FaceFusion source: ${selected}`);
     }
+  }
+
+  async function chooseLipSyncAudio() {
+    const selected = await openDialog({ multiple: false, directory: false, filters: [{ name: "Audio", extensions: ["wav", "mp3", "flac", "m4a", "aac", "ogg", "opus"] }] });
+    if (typeof selected === "string") { setLipSyncAudioPath(selected); appendLog(`Lip Sync audio: ${selected}`); }
   }
 
   async function chooseWan22Reference() {
@@ -73,6 +79,8 @@ export function useFilePickers({
 
   return {
     faceFusionSourcePath,
+    lipSyncAudioPath,
+    chooseLipSyncAudio,
     wan22ReferencePath,
     chooseFaceFusionSource,
     chooseWan22Reference,

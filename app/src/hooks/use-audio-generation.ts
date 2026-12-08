@@ -13,6 +13,8 @@ export const generationModels = {
   qwen_clone_17: "1.7B Base · Voice cloning",
   qwen_design: "1.7B VoiceDesign · Voice description",
   stable_audio: "Stable Audio Open Small",
+  sensevoice: "SenseVoice",
+  phoneme_aligner: "Phoneme alignment",
 } as const;
 export const generationVariantTitles = {
   qwen_06: "Qwen3-TTS · 0.6B CustomVoice",
@@ -21,9 +23,12 @@ export const generationVariantTitles = {
   qwen_clone_17: "Qwen3-TTS · 1.7B Base",
   qwen_design: "Qwen3-TTS · 1.7B VoiceDesign",
   stable_audio: "Stable Audio Open Small",
+  sensevoice: "SenseVoice",
+  phoneme_aligner: "Phoneme alignment",
 } as const;
 export type GenerationModel = keyof typeof generationModels;
-export type VoiceMode = "preset" | "clone" | "design";
+export type VoiceMode = "preset" | "clone" | "design" | "voice_to_voice";
+type TimedWord = { word: string; start: number; end: number };
 export type GenerationOptions = {
   model: GenerationModel;
   prompt: string;
@@ -39,6 +44,13 @@ export type GenerationOptions = {
   temperature: number | null;
   topP: number | null;
   repetitionPenalty: number | null;
+  voiceMode?: string;
+  sourceAudioPath?: string;
+  originalSourcePath?: string;
+  timingSummary?: {sourceDuration:number; duration:number; maxStartShift:number; method?: "phoneme" | "phrase_fallback"} | null;
+  sourceDuration?: number;
+  sourceWords?: TimedWord[];
+  deliveryAnalysis?: {start:number; end:number; emotion:string | null; event:string | null; rms:number}[];
 };
 export type GenerationOutput = { label: string; path: string; seed: number };
 export type GenerationResult = {
@@ -89,7 +101,16 @@ export function useAudioGeneration({
   const library = useAudioLibrary(sound, visible);
   const [enabledTakes, setEnabledTakes] = useState<string[]>([]);
   const [selectedVoice, setSelectedVoice] = useState("");
+  const [referencePreview, setReferencePreview] = useState<{source:string; audio:string} | null>(null);
   const [voiceMode, setVoiceMode] = useState<VoiceMode>("preset");
+  const [transcribingSource, setTranscribingSource] = useState(false);
+  const [sourceSelection, setSourceSelection] = useState("");
+  const [transcriptApproved, setTranscriptApproved] = useState(false);
+  const [whisperMissing, setWhisperMissing] = useState(false);
+  const [missingPrepModel, setMissingPrepModel] = useState<"bandit" | "deepfilter" | null>(null);
+  const [sourceStep, setSourceStep] = useState("");
+  const sourceJob = useRef<string | null>(null);
+  const sourceCancel = useRef(false);
   const [results, setResults] = useState<
     Partial<Record<"voice" | "effects", GenerationResult>>
   >({});
@@ -151,6 +172,16 @@ export function useAudioGeneration({
   useEffect(() => {
     if (isAudioGeneration(action)) void refresh(options.model);
   }, [action, options.model, refresh]);
+  const refreshPrep = useCallback(async () => {
+    const [bandit, deep] = await Promise.all([invoke<Status>("audio_model_status", {model:"bandit"}), invoke<Status>("audio_model_status", {model:"deepfilter"})]);
+    setMissingPrepModel(!bandit.installed ? "bandit" : !deep.installed ? "deepfilter" : null);
+  }, []);
+  useEffect(() => {
+    if (voiceMode === "voice_to_voice") void refreshPrep().catch(() => {});
+  }, [voiceMode, refreshPrep]);
+  useEffect(() => {
+    if (voiceMode === "voice_to_voice") { void refresh("sensevoice"); void refresh("phoneme_aligner"); }
+  }, [voiceMode, refresh]);
   useEffect(() => {
     if (!busy) return;
     const unlisten = listen<{ stage: string; message: string }>(
@@ -158,7 +189,7 @@ export function useAudioGeneration({
       ({ payload }) => {
         if (
           payload.stage ===
-          (busy === "stable_audio" ? "Stable Audio Open Small" : "Qwen3-TTS")
+          (busy === "stable_audio" ? "Stable Audio Open Small" : busy === "sensevoice" ? "SenseVoice" : busy === "phoneme_aligner" ? "Phoneme alignment" : "Qwen3-TTS")
         )
           setSetupStep(payload.message);
       },
@@ -173,8 +204,9 @@ export function useAudioGeneration({
     setVoiceMode(value);
     setVoice((old) => ({
       ...old,
+      voiceMode: value,
       model:
-        value === "clone"
+        value === "voice_to_voice" ? "qwen_17" : value === "clone"
           ? "qwen_clone_06"
           : value === "design"
             ? "qwen_design"
@@ -198,19 +230,13 @@ export function useAudioGeneration({
         jobId: id,
       });
       setStatuses((old) => ({ ...old, [model]: status }));
-      if (!uninstall && model !== "stable_audio") {
+      if (!uninstall && model !== "stable_audio" && model !== "sensevoice" && model !== "phoneme_aligner") {
         setVoice((old) => ({
           ...old,
           model,
           instruction: model === "qwen_06" ? "" : old.instruction,
         }));
-        setVoiceMode(
-          model.includes("clone")
-            ? "clone"
-            : model === "qwen_design"
-              ? "design"
-              : "preset",
-        );
+        setVoiceMode(previous => previous === "voice_to_voice" ? previous : model.includes("clone") ? "clone" : model === "qwen_design" ? "design" : "preset");
       }
     } catch (e) {
       await refresh(model);
@@ -227,16 +253,72 @@ export function useAudioGeneration({
         multiple: false,
         filters: [
           {
-            name: "Reference audio",
-            extensions: ["wav", "mp3", "flac", "m4a", "ogg", "opus"],
+            name: "Reference audio or video",
+            extensions: ["wav", "mp3", "flac", "m4a", "ogg", "opus", "mp4", "mov", "mkv", "webm"],
           },
         ],
       });
-      if (typeof path === "string") { setSelectedVoice(""); update({ referencePath: path }); }
+      if (typeof path === "string") {
+        const audio = /\.(mp4|mov|mkv|webm)$/i.test(path)
+          ? await invoke<string>("prepare_video_audio", { path, preserveChannels: true, purpose: "reference" })
+          : path;
+        setReferencePreview({source: path, audio});
+        setSelectedVoice(""); setError(""); update({ referencePath: path });
+      }
     } catch (e) {
       setError(String(e));
     }
   }
+  async function chooseSource() {
+    if (guard.current) return;
+    try {
+      const chosen = await open({ multiple: false, filters: [{ name: "Audio or video", extensions: ["wav", "mp3", "flac", "m4a", "ogg", "opus", "mp4", "mov", "mkv", "webm"] }] });
+      if (typeof chosen !== "string") return;
+      setSourceSelection(chosen); setTranscriptApproved(false); setError(""); setReview(false);
+      setVoice(old => ({ ...old, prompt: "", sourceAudioPath: "", originalSourcePath: "", sourceWords: [], deliveryAnalysis: [] }));
+    } catch (e) { setError(String(e)); }
+  }
+  async function processSource() {
+    if (guard.current || !sourceSelection) return;
+    const chosen = sourceSelection;
+    try {
+      setError(""); setTranscriptApproved(false);
+      setVoice(old => ({ ...old, prompt: "", sourceAudioPath: "", originalSourcePath: "", sourceWords: [], deliveryAnalysis: [] }));
+      const sense = await invoke<Status>("audio_generation_status", {model:"sensevoice"});
+      setStatuses(previous => ({ ...previous, sensevoice: sense }));
+      if (!sense.installed) return;
+      const status = await invoke<Status>("transcription_status", { device: "cpu" });
+      setWhisperMissing(!status.installed);
+      if (!status.installed) return;
+      const [bandit, deep] = await Promise.all([invoke<Status>("audio_model_status", {model:"bandit"}), invoke<Status>("audio_model_status", {model:"deepfilter"})]);
+      const missing = !bandit.installed ? "bandit" : !deep.installed ? "deepfilter" : null;
+      setMissingPrepModel(missing); if (missing) return;
+      guard.current = true; sourceCancel.current = false; setTranscribingSource(true);
+      const id = jobs.begin({ category: "audio", action: "voice_to_voice_transcribe", source:chosen, label: "Preparing source", sourceLabel: fileName(chosen) });
+      if (!id) throw new Error("This source is already being processed.");
+      sourceJob.current = id; setSourceStep("Separating and cleaning dialogue…");
+      const prepared = await invoke<{originalPath:string; cleanedPath:string; duration:number}>("prepare_voice_to_voice_source", {path:chosen, jobId:id});
+      if (sourceCancel.current) { setCancelled(true); return; }
+      const source = prepared.cleanedPath;
+      setSourceStep("Transcribing cleaned dialogue…");
+      const project = await invoke<{ language: string; cues: { words?: {word:string; start?:number; end?:number}[] }[]; warnings?: string[] }>("run_transcription", { jobId: id, options: { source, start: 0, end: prepared.duration, model: "small", device: "cpu", language: "auto", saveProject: false } });
+      if (sourceCancel.current) { setCancelled(true); return; }
+      const rawWords = project.cues.flatMap(cue => cue.words ?? []);
+      const words = rawWords.filter((w): w is TimedWord => typeof w.word === "string" && typeof w.start === "number" && typeof w.end === "number");
+      if (words.length !== rawWords.length || !words.length) throw new Error("Word timing is unavailable. Check WhisperX alignment setup and retry.");
+      if (words.map(w => w.word.trim()).join(" ").length > 4000) throw new Error("The transcript is too long. Choose a shorter source clip (up to 4,000 characters).");
+      const languages: Record<string, string> = { en: "English", zh: "Chinese", ja: "Japanese", ko: "Korean", de: "German", fr: "French", ru: "Russian", pt: "Portuguese", es: "Spanish", it: "Italian" };
+      setSourceStep("Analyzing source delivery…");
+      const analysis = await invoke<NonNullable<GenerationOptions["deliveryAnalysis"]>>("analyze_voice_delivery", {source, duration:prepared.duration, words, jobId:id});
+      if (sourceCancel.current) { setCancelled(true); return; }
+      if (!analysis.length) throw new Error("Delivery analysis returned no speech segments. Try a different source.");
+      setVoice(old => ({ ...old, voiceMode: "voice_to_voice", sourceAudioPath: source, originalSourcePath: prepared.originalPath, sourceDuration: prepared.duration, sourceWords: words, deliveryAnalysis: analysis, prompt: words.map(w => w.word.trim()).join(" "), language: languages[project.language] ?? "Auto" }));
+      setReview(false);
+      if (project.warnings?.length) appendLog(`Voice transcription: ${project.warnings.join(" ")}`);
+    } catch (e) { const message = String(e); if (/cancelled/i.test(message)) setCancelled(true); else setError(message); }
+    finally { if (sourceJob.current) { jobs.finish(sourceJob.current); sourceJob.current = null; } guard.current = false; setTranscribingSource(false); }
+  }
+  async function cancelSource() { sourceCancel.current = true; if (sourceJob.current) await jobs.cancel(sourceJob.current); }
   async function run() {
     if (guard.current || generating) return;
     guard.current = true;
@@ -244,7 +326,16 @@ export function useAudioGeneration({
     setError("");
     setCancelled(false);
     const key = sound ? "effects" : "voice";
-    const snapshot = { ...options };
+    const snapshot = { ...options, voiceMode: sound ? "" : voiceMode };
+    if (voiceMode === "voice_to_voice" && !sound) {
+      if (!transcriptApproved) { setError("Review and approve the transcript before changing the voice."); guard.current = false; return; }
+      const original = snapshot.sourceWords ?? [];
+      const edited = snapshot.prompt.trim().split(/\s+/);
+      if (!snapshot.sourceAudioPath || !original.length || edited.length !== original.length) {
+        setError("Choose a source and keep the transcript word count unchanged so timing can be preserved."); guard.current = false; return;
+      }
+      snapshot.sourceWords = original.map((word, i) => ({ ...word, word: edited[i] }));
+    }
     const id = jobs.begin({
       category: "audio",
       action,
@@ -285,6 +376,27 @@ export function useAudioGeneration({
       guard.current = false;
     }
   }
+  function newTask() {
+    if (guard.current || generating || transcribingSource) return;
+    if (sound) setEffects(initial(true));
+    else {
+      const model: GenerationModel = voiceMode === "voice_to_voice" ? "qwen_17" : voiceMode === "clone" ? "qwen_clone_06" : voiceMode === "design" ? "qwen_design" : "qwen_06";
+      setVoice({ ...initial(), voiceMode, model });
+      setSelectedVoice("");
+      setReferencePreview(null);
+      setSourceSelection("");
+      setTranscriptApproved(false);
+      setWhisperMissing(false);
+      setSourceStep("");
+    }
+    setResults(previous => {
+      const next = { ...previous };
+      delete next[sound ? "effects" : "voice"];
+      return next;
+    });
+    setReview(false); setTake(0); setEnabledTakes([]);
+    setError(""); setCancelled(false); setReuseError("");
+  }
   async function selectTake(index: number) {
     if (!result?.outputs[index]) return;
     setTake(index);
@@ -307,9 +419,10 @@ export function useAudioGeneration({
           `Open this project from ${effects ? "Sound effects" : "Generate voice"} in the Audio menu.`,
         );
       (effects ? setEffects : setVoice)(output.options);
+      if (!effects && output.options.voiceMode === "voice_to_voice") { setSourceSelection(output.options.originalSourcePath || output.options.sourceAudioPath || ""); setTranscriptApproved(false); }
       if (!effects)
         setVoiceMode(
-          output.options.model.includes("clone")
+          output.options.voiceMode === "voice_to_voice" ? "voice_to_voice" : output.options.model.includes("clone")
             ? "clone"
             : output.options.model === "qwen_design"
               ? "design"
@@ -370,11 +483,16 @@ export function useAudioGeneration({
     setReuseError("");
     try {
       const preferred = await invoke<Status>("audio_generation_status", { model: "qwen_clone_17" });
-      mode("clone");
+      if (voiceMode !== "voice_to_voice") mode("clone");
       const model: GenerationModel = preferred.installed ? "qwen_clone_17" : "qwen_clone_06";
-      setVoice(old => ({ ...old, model, referencePath: saved.path, referenceText: saved.transcript, language: saved.language }));
+      setVoice(old => ({ ...old, model, referencePath: saved.path, referenceText: saved.transcript, language: voiceMode === "voice_to_voice" ? old.language : saved.language }));
       setSelectedVoice(saved.id); setReview(false); await refresh(model);
     } catch (e) { setReuseError(String(e)); }
+  }
+  function usePresetVoice(speaker: string) {
+    setSelectedVoice("");
+    if (voiceMode === "voice_to_voice") setVoice(old => ({ ...old, model: "qwen_17", speaker, referencePath: "", referenceText: "" }));
+    else { mode("preset"); setVoice(old => ({ ...old, model: statuses.qwen_06?.installed ? "qwen_06" : statuses.qwen_17?.installed ? "qwen_17" : "qwen_06", speaker })); }
   }
   async function saveVoice(name: string, transcript: string) {
     const designed = review && result?.options.model === "qwen_design";
@@ -411,7 +529,8 @@ export function useAudioGeneration({
     }
   }
   return {
-    previewVoice,
+    previewVoice, chooseSource, processSource, sourceSelection, transcriptApproved, setTranscriptApproved, cancelSource, transcribingSource, whisperMissing, missingPrepModel, sourceStep, refreshPrep, usePresetVoice,
+    referencePreviewPath: referencePreview?.source === options.referencePath ? referencePreview.audio : options.referencePath,
     enabledTakes, setEnabledTakes, library, selectedVoice, useSavedVoice, saveVoice,
     reuseForCloning,
     reuseError,
@@ -436,6 +555,7 @@ export function useAudioGeneration({
     setupStep,
     chooseReference,
     run,
+    newTask,
     openProject,
     saveProject,
     cancel: () => {

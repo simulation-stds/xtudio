@@ -55,6 +55,7 @@ export function outputSuffix(action: string, audioFormat: string) {
   if (action === "social_export") return "social";
   if (action === "rife_interpolate") return "rife_2x";
   if (action === "facefusion") return "facefusion";
+  if (action === "lipsync") return "lipsync";
   if (action === "flashvsr_upscale") return "flashvsr";
   return "trimmed";
 }

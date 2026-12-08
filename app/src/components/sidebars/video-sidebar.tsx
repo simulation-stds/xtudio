@@ -1,3 +1,4 @@
+import { invoke } from "@tauri-apps/api/core";
 import { WorkspaceInspector } from "@/components/workspace-inspector";
 import { SidebarAlert } from "@/components/sidebar-alert";
 import { workspaceTool } from "@/lib/workspace-tools";
@@ -8,7 +9,7 @@ import { UpscaleChooser, type UpscaleEngine } from "@/components/sidebars/video-
 import { FlashVsrSettings } from "@/components/sidebars/video-actions/flashvsr-settings";
 import { cudaPreference } from "@/lib/model-devices";
 import { flashVsrOutputSize } from "@/lib/flashvsr";
-import { useEffect, useId, type ReactNode } from "react";
+import { useEffect, useId, useState, type ReactNode } from "react";
 import { PrimaryButton, SecondaryButton } from "@/components/app-controls";
 import { VideoActionSettings } from "@/components/sidebars/video-action-settings";
 import { VideoTrimSettings } from "@/components/sidebars/video-trim-settings";
@@ -40,6 +41,7 @@ type VideoSidebarProps = {
   onTrimStart: (seconds: number) => void;
   onTrimEnd: (seconds: number) => void;
   onOpenUpscaleSetup: (engine?: UpscaleEngine) => void;
+  onOpenMuseTalkSetup: () => void;
   onOpenFonts: () => void;
   generationStatus: ReactNode;
   generationResult: ReactNode;
@@ -65,6 +67,7 @@ export function VideoSidebar({
   onTrimStart,
   onTrimEnd,
   onOpenUpscaleSetup,
+  onOpenMuseTalkSetup,
   onOpenFonts,
   generationStatus,
   generationResult,
@@ -75,6 +78,13 @@ export function VideoSidebar({
   jobStep,
 }: VideoSidebarProps) {
   useEffect(() => { transcription.videoEffects.update({enabled:videoForm.action === "video_effects"}); }, [videoForm.action,videoMedia.inputPath]);
+  const [museReady, setMuseReady] = useState<boolean | null>(null);
+  useEffect(() => {
+    if (videoForm.action !== "lipsync") return;
+    const refresh = () => { void invoke<{ installed: boolean }>("musetalk_status").then(s => setMuseReady(s.installed)).catch(() => setMuseReady(false)); };
+    refresh(); window.addEventListener("musetalk-status-changed", refresh);
+    return () => window.removeEventListener("musetalk-status-changed", refresh);
+  }, [videoForm.action]);
   const faceFusionSourceSrc = localAssetSrc(filePickers.faceFusionSourcePath);
   const faceFusionSourceName = fileName(filePickers.faceFusionSourcePath);
   const selectedFramesLabel = videoMetrics.selectedFrames ? `${videoMetrics.selectedFrames.toLocaleString()} frames` : "No frames yet";
@@ -116,6 +126,7 @@ export function VideoSidebar({
     || missingFlash
     || invalidFlashOutput
     || missingRifeModel
+    || (videoForm.action === "lipsync" && (!filePickers.lipSyncAudioPath.trim() || !museReady || videoMetrics.selectedDuration <= 0 || videoMetrics.selectedDuration > 30))
     || (videoForm.action === "facefusion" && (!filePickers.faceFusionSourcePath.trim() || toolState.faceFusionStatus?.state !== "installed"))
     || (isWan21 && !videoForm.wan21Prompt.trim())
     || (isWan22 && !videoForm.wan22Prompt.trim());
@@ -123,9 +134,11 @@ export function VideoSidebar({
   const selectedTool = workspaceTool("video", videoForm.action);
   const actionLabel = isGenerativeVideo ? "Generate video"
     : videoForm.action === "trim_mp4" ? "Export trimmed video"
-    : videoForm.action === "facefusion" ? "Process selection" : selectedTool?.label ?? "Run action";
+    : ["facefusion", "lipsync"].includes(videoForm.action) ? "Process selection" : selectedTool?.label ?? "Run action";
   const currentJob = videoJobs.currentJob;
-  const status = generationStatus || (!reviewingResult && needsUpscaleSetup && currentJob?.kind !== "running" ? (
+  const status = generationStatus || (!reviewingResult && videoForm.action === "lipsync" && museReady === false && !currentJob ? (
+    <SidebarAlert severity="setup" title="Lip Sync model missing" actions={<Button type="button" onClick={onOpenMuseTalkSetup}>Set up model</Button>}><p>Install MuseTalk in Settings to use Lip Sync.</p></SidebarAlert>
+  ) : !reviewingResult && needsUpscaleSetup && currentJob?.kind !== "running" ? (
     <SidebarAlert severity="setup" title={isRife ? "Interpolation model missing" : "Upscale model missing"}
       detail={[isRife ? "RIFE" : "Real-ESRGAN", setupModel].filter(Boolean).join(" · ")}
       actions={<Button type="button" onClick={() => onOpenUpscaleSetup()}>Set up model</Button>}>

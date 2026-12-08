@@ -28,7 +28,7 @@ const DEEP_RELEASE: &str = "https://github.com/Rikorose/DeepFilterNet/releases/d
 static AUDIO_MODEL_LOCK: Mutex<()> = Mutex::new(());
 static CANCEL_MODEL_JOB: AtomicBool = AtomicBool::new(false);
 #[derive(Default)]
-pub(crate) struct VideoAudioPreview(Mutex<Option<tempfile::TempPath>>);
+pub(crate) struct VideoAudioPreview(Mutex<[Option<tempfile::TempPath>; 2]>, Mutex<Option<tempfile::TempDir>>);
 
 const BANDIT_STEMS: [(&str, &str); 3] = [
     ("speech.wav", "Dialogue"),
@@ -926,17 +926,20 @@ pub(crate) async fn prepare_video_audio(
     app: tauri::AppHandle,
     path: String,
     preserve_channels: Option<bool>,
+    purpose: Option<String>,
 ) -> Result<String, String> {
     tauri::async_runtime::spawn_blocking(move || {
+        let slot = match purpose.as_deref() { None | Some("source") => 0, Some("reference") => 1, Some(_) => return Err("Unknown audio preview purpose.".into()) };
         let _guard = AUDIO_MODEL_LOCK
             .try_lock()
             .map_err(|_| "An audio model is busy.")?;
         let ffmpeg = find_tool("ffmpeg").ok_or("FFmpeg was not found.")?;
         // The extracted track can be the source of a later export while it is loaded.
+        let lease = crate::scratch::configured()?;
         let output = tempfile::Builder::new()
             .prefix("xtudio-audio-preview-")
             .suffix(".wav")
-            .tempfile()
+            .tempfile_in(lease.path())
             .map_err(|error| error.to_string())?
             .into_temp_path();
         checked(&mut decode_audio(
@@ -951,20 +954,65 @@ pub(crate) async fn prepare_video_audio(
             .allow_file(&output)
             .map_err(|error| error.to_string())?;
         let display_path = output.display().to_string();
-        *app.state::<VideoAudioPreview>()
+        app.state::<VideoAudioPreview>()
             .0
             .lock()
-            .map_err(|_| "Video audio preview is unavailable.")? = Some(output);
+            .map_err(|_| "Video audio preview is unavailable.")?[slot] = Some(output);
         Ok(display_path)
     })
     .await
     .map_err(|error| error.to_string())?
 }
 
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct PreparedVoiceSource { original_path: String, cleaned_path: String, duration: f64 }
+
+#[tauri::command]
+pub(crate) async fn prepare_voice_to_voice_source(app: tauri::AppHandle, path: String, job_id: Option<String>) -> Result<PreparedVoiceSource, String> {
+    crate::jobs::spawn(job_id, move || {
+        let _guard = AUDIO_MODEL_LOCK.try_lock().map_err(|_| "An audio model is busy.")?;
+        let _generation_guard = crate::audio_generation::LOCK.try_lock().map_err(|_| "A generative audio operation is already running.")?;
+        #[cfg(target_os = "linux")]
+        crate::audio_generation_session::shutdown();
+        let bandit = audio_directory(AudioModel::Bandit)?;
+        let deep = audio_directory(AudioModel::Deepfilter)?;
+        if !status(AudioModel::Bandit, &bandit).installed { return Err("Install Bandit v2 in Settings → Tool catalog → Audio.".into()); }
+        if !status(AudioModel::Deepfilter, &deep).installed { return Err("Install DeepFilterNet in Settings → Tool catalog → Audio.".into()); }
+        let ffmpeg = find_tool("ffmpeg").ok_or("FFmpeg is required for voice-to-voice.")?;
+        let lease = crate::scratch::configured()?;
+        let scratch = tempfile::Builder::new().prefix("voice-source-").tempdir_in(lease.path()).map_err(|e|e.to_string())?;
+        let original = scratch.path().join("original.wav");
+        emit_progress_detail(&app, "Audio", "Preparing source audio".into(), Some(5.0), Some("Preparing source"));
+        run_child(&mut decode_audio(&ffmpeg, Path::new(&path), &original, None, true))?;
+        verify_wav(&original)?;
+        let duration = probe_audio(original.display().to_string())?.duration;
+        if !duration.is_finite() || !(0.1..=3600.0).contains(&duration) { return Err("Choose a source between 0.1 seconds and one hour.".into()); }
+        let stems = scratch.path().join("stems"); fs::create_dir(&stems).map_err(|e|e.to_string())?;
+        let device = active_bandit_device(&bandit);
+        emit_progress_detail(&app, "Audio", "Separating dialogue with Bandit".into(), Some(15.0), Some("Separating dialogue"));
+        run_child(bandit_command(&bandit, device).arg(&original).arg(&stems))?;
+        let speech = stems.join("speech.wav"); verify_wav(&speech)?;
+        let cleaned = scratch.path().join("cleaned.wav");
+        emit_progress_detail(&app, "Audio", "Cleaning dialogue with DeepFilterNet".into(), Some(70.0), Some("Cleaning dialogue"));
+        clean_voice(&deep, &ffmpeg, &speech, &cleaned, run_child)?; verify_wav(&cleaned)?;
+        crate::jobs::check_cancelled(&CANCEL_MODEL_JOB)?;
+        // Only retain the inputs needed for review and generation.
+        fs::remove_dir_all(&stems).map_err(|e|e.to_string())?;
+        app.asset_protocol_scope().allow_file(&original).map_err(|e|e.to_string())?;
+        app.asset_protocol_scope().allow_file(&cleaned).map_err(|e|e.to_string())?;
+        let result=PreparedVoiceSource{original_path:original.display().to_string(),cleaned_path:cleaned.display().to_string(),duration};
+        *app.state::<VideoAudioPreview>().1.lock().map_err(|_| "Voice source is unavailable.")? = Some(scratch);
+        Ok(result)
+    }).await
+}
+
 fn run_child(command: &mut Command) -> Result<(), String> {
     crate::jobs::check_cancelled(&CANCEL_MODEL_JOB)?;
     crate::jobs::isolate_process(command);
-    let mut log = tempfile::tempfile().map_err(|error| error.to_string())?;
+    let lease = crate::scratch::configured()?;
+    command.env("TMPDIR", lease.path()).env("TMP", lease.path()).env("TEMP", lease.path());
+    let mut log = tempfile::tempfile_in(lease.path()).map_err(|error| error.to_string())?;
     let stderr = log.try_clone().map_err(|error| error.to_string())?;
     let mut child = command
         .stdin(Stdio::null())

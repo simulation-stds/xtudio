@@ -14,17 +14,27 @@ use std::{
 };
 use tauri::Manager;
 
-static LOCK: Mutex<()> = Mutex::new(());
+pub(crate) static LOCK: Mutex<()> = Mutex::new(());
 const WORKER: &str = include_str!("audio_generation_runner.py");
+const SENSE_WORKER: &str = include_str!("sensevoice_runner.py");
+const SENSE_EXTRA: &str = include_str!("../audio-generation/sensevoice-extra.txt");
+const PHONEME_SETUP: &str = include_str!("phoneme_setup.py");
+const PHONEME_WORKER: &str = include_str!("voice_phoneme_worker.py");
+const PHONEME_TIMING: &str = include_str!("voice_phoneme_timing.py");
+const PHONEME_REQUIREMENTS: &str = include_str!("../audio-generation/phoneme.txt");
+const VOICE_WORKER: &str = include_str!("voice_to_voice_runner.py");
+const VOICE_TIMING: &str = include_str!("voice_to_voice_timing.py");
 const QWEN_REQUIREMENTS: &str = include_str!("../audio-generation/qwen.txt");
 const STABLE_REQUIREMENTS: &str = include_str!("../audio-generation/stable.txt");
-const VARIANTS: [&str; 6] = [
+const VARIANTS: [&str; 8] = [
     "qwen_06",
     "qwen_clone_06",
     "qwen_17",
     "qwen_clone_17",
     "qwen_design",
     "stable_audio",
+    "sensevoice",
+    "phoneme_aligner",
 ];
 
 fn variant(value: &str) -> Result<&str, String> {
@@ -34,14 +44,20 @@ fn variant(value: &str) -> Result<&str, String> {
         .ok_or("Unknown audio generation model.".into())
 }
 fn label(value: &str) -> &'static str {
-    if value == "stable_audio" {
+    if value == "phoneme_aligner" {
+        "Phoneme alignment"
+    } else if value == "sensevoice" {
+        "SenseVoice"
+    } else if value == "stable_audio" {
         "Stable Audio Open Small"
     } else {
         "Qwen3-TTS"
     }
 }
 fn requirements(value: &str) -> &'static str {
-    if value == "stable_audio" {
+    if value == "phoneme_aligner" {
+        PHONEME_REQUIREMENTS
+    } else if value == "stable_audio" {
         STABLE_REQUIREMENTS
     } else {
         QWEN_REQUIREMENTS
@@ -58,12 +74,13 @@ fn python_version(value: &str) -> &'static str {
 fn runtime(value: &str) -> Result<crate::linux_runtimes::Runtime, String> {
     use sha2::{Digest, Sha256};
     variant(value)?;
+    let worker_hash = if value == "sensevoice" { format!("{SENSE_WORKER}\n{SENSE_EXTRA}") } else if value == "phoneme_aligner" { format!("{PHONEME_SETUP}\n{PHONEME_WORKER}\n{PHONEME_TIMING}") } else { WORKER.to_string() };
     crate::linux_runtimes::Runtime::new(
         &format!("audio-{value}"),
         &format!(
             "{:x}",
             Sha256::digest(format!(
-                "{value}\n{}\n{WORKER}\n{}",
+                "{value}\n{}\n{worker_hash}\n{}",
                 python_version(value),
                 requirements(value)
             ))
@@ -88,7 +105,7 @@ fn python(root: &Path) -> PathBuf {
 fn ready(root: &Path) -> bool {
     root.join(".verified").is_file()
         && python(root).is_file()
-        && root.join("models/model.safetensors").is_file()
+        && (root.join("models/model.safetensors").is_file() || root.join("models/model.pt").is_file() || root.join("models/pytorch_model.bin").is_file())
         && root.join("model-revision.json").is_file()
 }
 #[derive(Serialize)]
@@ -109,10 +126,10 @@ pub(crate) fn audio_generation_status(model: String) -> Result<ModelStatus, Stri
 }
 fn worker(path: &Path, operation: &str, model: &str) -> Command {
     let mut command = Command::new(python(path));
+    if model == "phoneme_aligner" { command.arg(path.join("phoneme_setup.py")).arg(path); }
+    else if model == "sensevoice" { command.arg(path.join("sensevoice_runner.py")).arg(operation).arg(path); }
+    else { command.arg(path.join("audio_generation_runner.py")).args([operation, model]).arg(path); }
     command
-        .arg(path.join("audio_generation_runner.py"))
-        .args([operation, model])
-        .arg(path)
         .env("PYTHONNOUSERSITE", "1")
         .env("PYTHONUNBUFFERED", "1")
         .env("TOKENIZERS_PARALLELISM", "false")
@@ -173,6 +190,8 @@ pub(crate) async fn manage_audio_generation(
             let target=install.path();
             fs::write(target.join("audio_generation_runner.py"),WORKER).map_err(|e|e.to_string())?;
             fs::write(target.join("requirements.txt"),requirements(&model)).map_err(|e|e.to_string())?;
+            if model == "phoneme_aligner" { fs::write(target.join("phoneme_setup.py"),PHONEME_SETUP).map_err(|e|e.to_string())?; fs::write(target.join("voice_phoneme_worker.py"),PHONEME_WORKER).map_err(|e|e.to_string())?; fs::write(target.join("voice_phoneme_timing.py"),PHONEME_TIMING).map_err(|e|e.to_string())?; }
+            if model == "sensevoice" { fs::write(target.join("sensevoice_runner.py"),SENSE_WORKER).map_err(|e|e.to_string())?; fs::write(target.join("sensevoice-extra.txt"),SENSE_EXTRA).map_err(|e|e.to_string())?; }
             let uv=match crate::linux_runtimes::previous_uv() { Some(path)=>path, None=>crate::vosr::installer(&app,target)? };
             let mut log=String::new();
             let mut create=Command::new(&uv);
@@ -182,8 +201,14 @@ pub(crate) async fn manage_audio_generation(
             libraries.args(["pip","install","--python"]).arg(python(target)).args(["--extra-index-url","https://download.pytorch.org/whl/cu126","--index-strategy","unsafe-best-match","-r"]).arg(target.join("requirements.txt"));
             libraries.env("UV_HTTP_TIMEOUT","180");
             crate::linux_runtimes::configure_uv(&mut libraries)?;stage(&app,&model,&mut libraries,&mut log)?;
+            if model == "sensevoice" {
+                let mut extra=Command::new(&uv);
+                extra.args(["pip","install","--no-deps","--python"]).arg(python(target)).arg("-r").arg(target.join("sensevoice-extra.txt"));
+                crate::linux_runtimes::configure_uv(&mut extra)?; stage(&app,&model,&mut extra,&mut log)?;
+            }
             let mut download=worker(target,"setup",&model);
             download.env("HF_HOME",crate::linux_runtimes::store()?.join("assets/audio-generation/hf"));
+            if model == "phoneme_aligner" { download.env("HF_HUB_DISABLE_XET", "1"); }
             if model=="stable_audio" {
                 let (token,_)=crate::transcription_credentials::read()?;
                 if let Some(token)=token { download.env("HF_TOKEN",token); }
@@ -195,6 +220,36 @@ pub(crate) async fn manage_audio_generation(
         }
         #[cfg(not(target_os="linux"))]
         { let _=app; let _=uninstall; Err("Generative audio setup currently requires Linux and an NVIDIA CUDA GPU.".into()) }
+    }).await
+}
+
+#[tauri::command]
+pub(crate) async fn analyze_voice_delivery(app: tauri::AppHandle, source: String, duration: f64, words: Vec<serde_json::Value>, job_id: Option<String>) -> Result<Vec<serde_json::Value>, String> {
+    jobs::spawn(job_id, move || {
+        let _guard = LOCK.try_lock().map_err(|_| "A generative audio operation is already running.")?;
+        if !Path::new(&source).is_file() || !duration.is_finite() || !(0.1..=3600.0).contains(&duration) || words.is_empty() || words.len() > 10000 { return Err("Choose and transcribe a valid source first.".into()); }
+        let sense_root = self::root("sensevoice")?;
+        if !ready(&sense_root) { return Err("Install SenseVoice in Settings → Tool catalog → Audio.".into()); }
+        #[cfg(target_os = "linux")]
+        crate::audio_generation_session::shutdown();
+        let lease = crate::scratch::configured()?;
+        let scratch = tempfile::Builder::new().prefix("voice-analysis-").tempdir_in(lease.path()).map_err(|e|e.to_string())?;
+        let ffmpeg = crate::find_tool("ffmpeg").ok_or("FFmpeg is required for voice analysis.")?;
+        let input = scratch.path().join("source.wav");
+        let mut decode = Command::new(ffmpeg);
+        decode.args(["-nostdin", "-v", "error", "-y", "-i"]).arg(source).args(["-vn", "-ac", "1", "-ar", "16000", "-c:a", "pcm_s16le"]).arg(&input);
+        let mut log = String::new();
+        stage(&app, "sensevoice", &mut decode, &mut log)?;
+        let script = scratch.path().join("sensevoice_runner.py");
+        fs::write(&script, SENSE_WORKER).map_err(|e|e.to_string())?;
+        fs::write(scratch.path().join("voice_to_voice_timing.py"), VOICE_TIMING).map_err(|e|e.to_string())?;
+        let request = scratch.path().join("request.json");
+        let output = scratch.path().join("analysis.json");
+        fs::write(&request, serde_json::to_vec(&serde_json::json!({"source": input, "duration": duration, "words": words})).map_err(|e|e.to_string())?).map_err(|e|e.to_string())?;
+        let mut command = Command::new(python(&sense_root));
+        command.arg(script).arg("analyze").arg(&sense_root).arg("--request").arg(request).arg("--output").arg(&output).env("TMPDIR",scratch.path()).env("TMP",scratch.path()).env("TEMP",scratch.path()).env("HF_HUB_OFFLINE","1").env("PYTHONNOUSERSITE","1").env_remove("PYTHONPATH").env_remove("PYTHONHOME");
+        stage(&app,"sensevoice",&mut command,&mut log)?;
+        serde_json::from_slice(&fs::read(output).map_err(|e|e.to_string())?).map_err(|e|e.to_string())
     }).await
 }
 
@@ -222,6 +277,20 @@ pub(crate) struct GenerationOptions {
     pub temperature: Option<f64>,
     pub top_p: Option<f64>,
     pub repetition_penalty: Option<f64>,
+    #[serde(default)]
+    pub voice_mode: String,
+    #[serde(default)]
+    pub source_audio_path: String,
+    #[serde(default)]
+    pub original_source_path: String,
+    #[serde(default)]
+    pub timing_summary: Option<serde_json::Value>,
+    #[serde(default)]
+    pub source_duration: f64,
+    #[serde(default)]
+    pub source_words: Vec<serde_json::Value>,
+    #[serde(default)]
+    pub delivery_analysis: Vec<serde_json::Value>,
 }
 fn default_language() -> String {
     "English".into()
@@ -237,6 +306,16 @@ fn default_variations() -> u32 {
 }
 fn validate(options: &GenerationOptions) -> Result<(), String> {
     variant(&options.model)?;
+    if matches!(options.model.as_str(), "sensevoice" | "phoneme_aligner") { return Err("Analysis models cannot generate audio.".into()); }
+    if options.voice_mode == "voice_to_voice" {
+        if options.original_source_path.is_empty() || !Path::new(&options.original_source_path).is_file() || options.original_source_path == options.source_audio_path { return Err("Choose the source again to separate and clean dialogue before generation.".into()); }
+        if !matches!(options.model.as_str(), "qwen_17" | "qwen_clone_06" | "qwen_clone_17") {
+            return Err("Choose an instruction-capable preset or a saved cloned voice.".into());
+        }
+        if !Path::new(&options.source_audio_path).is_file() || !options.source_duration.is_finite() || !(0.1..=3600.0).contains(&options.source_duration) || options.source_words.is_empty() || options.source_words.len() > 10000 {
+            return Err("Choose source audio and transcribe it before generating.".into());
+        }
+    }
     if options.instruction.chars().count() > 2000 || options.reference_text.chars().count() > 4000 {
         return Err(
             "Use up to 2000 characters for voice instructions and 4000 for a reference transcript."
@@ -283,7 +362,7 @@ struct Project {
 }
 fn project(path: &Path) -> Result<Project, String> {
     let file = fs::File::open(path).map_err(|e| e.to_string())?;
-    let data: Project = serde_json::from_reader(file.take(128 * 1024))
+    let data: Project = serde_json::from_reader(file.take(2 * 1024 * 1024))
         .map_err(|e| format!("Invalid generated audio project: {e}"))?;
     if data.version != 1
         || data.kind != "audio-generation"
@@ -299,6 +378,10 @@ fn project(path: &Path) -> Result<Project, String> {
     if !data.options.reference_path.is_empty() {
         local_file(path, &data.options.reference_path)?;
     }
+    if !data.options.source_audio_path.is_empty() {
+        local_file(path, &data.options.source_audio_path)?;
+    }
+    if !data.options.original_source_path.is_empty() { local_file(path, &data.options.original_source_path)?; }
     Ok(data)
 }
 pub(crate) fn local_file(project: &Path, name: &str) -> Result<PathBuf, String> {
@@ -342,6 +425,16 @@ fn opened(app: &tauri::AppHandle, path: &Path, data: Project) -> Result<Generati
         options.reference_path = local_file(path, &options.reference_path)?
             .display()
             .to_string();
+    }
+    if !options.source_audio_path.is_empty() {
+        let source = local_file(path, &options.source_audio_path)?;
+        app.asset_protocol_scope().allow_file(&source).map_err(|e| e.to_string())?;
+        options.source_audio_path = source.display().to_string();
+    }
+    if !options.original_source_path.is_empty() {
+        let source = local_file(path, &options.original_source_path)?;
+        app.asset_protocol_scope().allow_file(&source).map_err(|e|e.to_string())?;
+        options.original_source_path = source.display().to_string();
     }
     let mut outputs = data.takes;
     for take in &mut outputs {
@@ -408,6 +501,10 @@ pub(crate) async fn save_audio_generation_project(
             )
             .map_err(|e| e.to_string())?;
         }
+        if !data.options.source_audio_path.is_empty() {
+            fs::copy(local_file(source, &data.options.source_audio_path)?, scratch.path().join(&data.options.source_audio_path)).map_err(|e| e.to_string())?;
+        }
+        if !data.options.original_source_path.is_empty() { fs::copy(local_file(source, &data.options.original_source_path)?, scratch.path().join(&data.options.original_source_path)).map_err(|e|e.to_string())?; }
         fs::write(scratch.path().join("project.audio-generation.json"), serde_json::to_vec_pretty(&data).map_err(|e| e.to_string())?)
             .map_err(|e| e.to_string())?;
         let folder = exports::publish_folder(scratch.path(), &destination.join("audio-project"))?;
@@ -448,6 +545,18 @@ pub(crate) async fn run_audio_generation(
         let export = scratch.path().join("export");
         fs::create_dir(&export).map_err(|e| e.to_string())?;
         let mut request = options.clone();
+        if options.voice_mode != "voice_to_voice" {
+            request.source_audio_path.clear();
+            request.original_source_path.clear();
+            request.timing_summary = None;
+            request.source_duration = 0.0;
+            request.source_words.clear();
+        } else {
+            let info = crate::probe_audio(options.source_audio_path.clone())?;
+            if !info.duration.is_finite() || (info.duration - options.source_duration).abs() > 0.1 {
+                return Err("The source audio changed. Choose it again and retranscribe.".into());
+            }
+        }
         if !options.model.starts_with("qwen_clone") {
             request.reference_path.clear();
             request.reference_text.clear();
@@ -502,7 +611,60 @@ pub(crate) async fn run_audio_generation(
         );
         let result = {
             #[cfg(target_os = "linux")]
-            if options.model != "stable_audio" {
+            if options.voice_mode == "voice_to_voice" {
+                crate::audio_generation_session::shutdown();
+                let worker_path = scratch.path().join("voice_to_voice_runner.py");
+                fs::write(&worker_path, VOICE_WORKER).map_err(|e| e.to_string())?;
+                fs::write(scratch.path().join("voice_to_voice_timing.py"), VOICE_TIMING).map_err(|e| e.to_string())?;
+                let ffmpeg = crate::find_tool("ffmpeg").ok_or("FFmpeg is required for voice-to-voice.")?;
+                let sense_root = self::root("sensevoice")?;
+                if !ready(&sense_root) { return Err("Install SenseVoice in Settings → Tool catalog → Audio to analyze the source delivery.".into()); }
+                let source = scratch.path().join("analysis.wav");
+                let mut decode = Command::new(&ffmpeg);
+                decode.args(["-nostdin", "-v", "error", "-y", "-i"]).arg(&options.source_audio_path).args(["-vn", "-ac", "1", "-ar", "16000", "-c:a", "pcm_s16le"]).arg(&source);
+                let mut log = String::new();
+                stage(&app, "sensevoice", &mut decode, &mut log)?;
+                if request.delivery_analysis.is_empty() {
+                fs::write(scratch.path().join("sensevoice_runner.py"), SENSE_WORKER).map_err(|e|e.to_string())?;
+                let analysis_path = scratch.path().join("analysis.json");
+                let analysis_request = serde_json::json!({"source": source, "duration": options.source_duration, "words": options.source_words});
+                fs::write(&request_file, serde_json::to_vec(&analysis_request).map_err(|e|e.to_string())?).map_err(|e|e.to_string())?;
+                let mut analyze = Command::new(python(&sense_root));
+                analyze.arg(scratch.path().join("sensevoice_runner.py")).arg("analyze").arg(&sense_root).arg("--request").arg(&request_file).arg("--output").arg(&analysis_path).env("TMPDIR", scratch.path()).env("TMP", scratch.path()).env("TEMP", scratch.path()).env("HF_HUB_OFFLINE", "1").env("PYTHONNOUSERSITE", "1").env_remove("PYTHONPATH").env_remove("PYTHONHOME");
+                emit_progress_detail(&app, label(&options.model), "Analyzing source delivery".into(), Some(5.0), Some("Analyzing source delivery"));
+                stage(&app, "sensevoice", &mut analyze, &mut log)?;
+                request.delivery_analysis = serde_json::from_slice(&fs::read(analysis_path).map_err(|e|e.to_string())?).map_err(|e|e.to_string())?;
+                }
+                let voice_request = serde_json::json!({"duration": options.source_duration, "words": options.source_words, "analysis": request.delivery_analysis, "model": options.model, "referencePath": request.reference_path, "referenceText": request.reference_text, "language": options.language, "speaker": options.speaker, "instruction": options.instruction, "seed": options.seed.unwrap_or(42)});
+                fs::write(&request_file, serde_json::to_vec(&voice_request).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
+                let mut voice_command = Command::new(python(&root));
+                voice_command.arg(worker_path).arg("--model-path").arg(root.join("models")).arg("--output").arg(export.join("take-1.wav")).arg("--ffmpeg").arg(ffmpeg).arg("--request").arg(&request_file).env("TMPDIR", scratch.path()).env("TMP", scratch.path()).env("TEMP", scratch.path()).env("HF_HUB_OFFLINE", "1").env("PYTHONNOUSERSITE", "1").env_remove("PYTHONPATH").env_remove("PYTHONHOME");
+                let mut log = String::new();
+                stage(&app, &options.model, &mut voice_command, &mut log)?;
+                let generated = log.lines().rev().find_map(|line| line.strip_prefix("XTUDIO_VOICE_TO_VOICE ").and_then(|value|serde_json::from_str::<serde_json::Value>(value).ok())).ok_or("Voice-to-voice worker returned no timing information.")?;
+                let mut method = "phrase_fallback";
+                let align_root = self::root("phoneme_aligner")?;
+                if options.language.eq_ignore_ascii_case("english") && ready(&align_root) {
+                    let generated_wav = export.join("take-1.wav");
+                    let aligned_wav = export.join("aligned.wav");
+                    let alignment_request = scratch.path().join("phoneme-request.json");
+                    let payload = serde_json::json!({"source": source, "generated": generated_wav, "phrases": generated["phrases"]});
+                    fs::write(&alignment_request, serde_json::to_vec(&payload).map_err(|e|e.to_string())?).map_err(|e|e.to_string())?;
+                    let mut align = Command::new(python(&align_root));
+                    align.arg(align_root.join("voice_phoneme_worker.py")).arg("--request").arg(&alignment_request).arg("--model-path").arg(align_root.join("models")).arg("--output").arg(&aligned_wav).env("TMPDIR",scratch.path()).env("TMP",scratch.path()).env("TEMP",scratch.path()).env("HF_HUB_OFFLINE","1").env("PYTHONNOUSERSITE","1").env_remove("PYTHONPATH").env_remove("PYTHONHOME");
+                    emit_progress_detail(&app, label(&options.model), "Aligning phonemes".into(), Some(85.0), Some("Aligning phonemes"));
+                    let mut alignment_log = String::new();
+                    let aligned = stage(&app, "phoneme_aligner", &mut align, &mut alignment_log);
+                    jobs::check_cancelled(&CANCEL_UPSCALE)?;
+                    if aligned.is_ok() && alignment_log.lines().rev().any(|line| line.strip_prefix("XTUDIO_PHONEME_ALIGNMENT ").and_then(|value|serde_json::from_str::<serde_json::Value>(value).ok()).is_some_and(|v|v.is_object())) && verify_wav(&aligned_wav).is_ok() {
+                        fs::rename(&aligned_wav, &generated_wav).map_err(|e|e.to_string())?;
+                        method = "phoneme";
+                    }
+                }
+                let actual_duration = crate::probe_audio(export.join("take-1.wav").to_string_lossy().to_string())?.duration;
+                request.timing_summary = Some(serde_json::json!({"sourceDuration": generated["sourceDuration"], "duration": actual_duration, "maxStartShift": generated["maxStartShift"], "method": method}));
+                serde_json::json!({"files":[{"seed":options.seed.unwrap_or(42)}]})
+            } else if options.model != "stable_audio" {
                 crate::audio_generation_session::generate(&app, &root, &options.model, &serde_json::to_value(&request).map_err(|e| e.to_string())?, &export)?
             } else {
                 crate::audio_generation_session::shutdown();
@@ -558,6 +720,23 @@ pub(crate) async fn run_audio_generation(
                 .ok_or("Could not name the reference audio.")?;
             fs::copy(&request.reference_path, &reference).map_err(|e| e.to_string())?;
             saved.reference_path = reference.file_name().unwrap().to_string_lossy().to_string();
+        }
+        if options.voice_mode == "voice_to_voice" {
+            let ffmpeg = crate::find_tool("ffmpeg").ok_or("FFmpeg is required for voice-to-voice.")?;
+            let source = (0..).map(|index| exports::candidate(&export.join("source.wav"), index)).find(|path| !path.exists()).ok_or("Could not name the source audio.")?;
+            let mut decode = Command::new(ffmpeg);
+            decode.args(["-nostdin", "-v", "error", "-y", "-i"]).arg(&options.source_audio_path).args(["-vn", "-ac", "1", "-ar", "24000", "-c:a", "pcm_s16le"]).arg(&source);
+            let mut log = String::new();
+            stage(&app, &options.model, &mut decode, &mut log)?;
+            verify_wav(&source)?;
+            saved.source_audio_path = source.file_name().unwrap().to_string_lossy().to_string();
+            if !options.original_source_path.is_empty() {
+                let original = export.join("original-source.wav");
+                verify_wav(Path::new(&options.original_source_path))?;
+                fs::copy(&options.original_source_path, &original).map_err(|e|e.to_string())?;
+                verify_wav(&original)?;
+                saved.original_source_path = "original-source.wav".into();
+            }
         }
         let data = Project {
             version: 1,
@@ -669,6 +848,48 @@ mod tests {
         assert_eq!(opened.takes[0].seed, 42);
         assert!(validate(&opened.options).is_ok());
     }
+    #[test]
+    fn voice_project_requires_a_local_source_and_preserves_word_timing() {
+        let folder = tempfile::tempdir().unwrap();
+        let mut wav = vec![0u8; 44];
+        wav[..4].copy_from_slice(b"RIFF");
+        wav[8..12].copy_from_slice(b"WAVE");
+        fs::write(folder.path().join("source.wav"), &wav).unwrap();
+        fs::write(folder.path().join("take-1.wav"), &wav).unwrap();
+        let options: GenerationOptions = serde_json::from_value(serde_json::json!({
+            "model":"qwen_17", "prompt":"Hello.", "outputName":"voice.wav",
+            "voiceMode":"voice_to_voice", "sourceAudioPath":"source.wav", "sourceDuration":2.0,
+            "sourceWords":[{"word":"Hello.","start":0.1,"end":0.8}]
+        })).unwrap();
+        let mut data = Project { version:1, kind:"audio-generation".into(), options, takes:vec![Take {label:"Take 1".into(),path:"take-1.wav".into(),seed:42}] };
+        let path = folder.path().join("project.audio-generation.json");
+        fs::write(&path, serde_json::to_vec(&data).unwrap()).unwrap();
+        let reopened = project(&path).unwrap();
+        assert_eq!(reopened.options.voice_mode, "voice_to_voice");
+        assert_eq!(reopened.options.source_words[0]["word"], "Hello.");
+        data.options.source_audio_path = "../outside.wav".into();
+        fs::write(&path, serde_json::to_vec(&data).unwrap()).unwrap();
+        assert!(project(&path).is_err());
+    }
+    #[test]
+    fn voice_conversion_requires_distinct_prepared_and_original_files() {
+        let folder = tempfile::tempdir().unwrap();
+        let original = folder.path().join("original.wav");
+        let cleaned = folder.path().join("cleaned.wav");
+        fs::write(&original, b"original").unwrap();
+        fs::write(&cleaned, b"cleaned").unwrap();
+        let mut options: GenerationOptions = serde_json::from_value(serde_json::json!({
+            "model":"qwen_17", "prompt":"Hello.", "outputName":"voice.wav",
+            "voiceMode":"voice_to_voice", "sourceAudioPath":cleaned, "sourceDuration":2.0,
+            "sourceWords":[{"word":"Hello.","start":0.1,"end":0.8}]
+        })).unwrap();
+        assert!(validate(&options).unwrap_err().contains("separate and clean"));
+        options.original_source_path = options.source_audio_path.clone();
+        assert!(validate(&options).is_err());
+        options.original_source_path = original.display().to_string();
+        assert!(validate(&options).is_ok());
+    }
+
     #[test]
     fn rejects_empty_prompt_and_invalid_generation_dimensions() {
         let mut options: GenerationOptions = serde_json::from_value(serde_json::json!({

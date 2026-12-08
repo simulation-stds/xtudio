@@ -40,6 +40,7 @@ type UseVideoJobsArgs = {
   preferredCudaDevice: string;
   devices: RealEsrganDevice[];
   faceFusionSourcePath: string;
+  lipSyncAudioPath: string;
   wan22ReferencePath: string;
   onVideoOutput: (path: string) => Promise<void>;
   appendLog: (message: string) => void;
@@ -62,6 +63,7 @@ export function useVideoJobs({
   preferredCudaDevice,
   devices,
   faceFusionSourcePath,
+  lipSyncAudioPath,
   wan22ReferencePath,
   onVideoOutput,
   appendLog,
@@ -236,6 +238,8 @@ export function useVideoJobs({
                     trimEnd: videoInteraction.trimEnd,
                   },
                 })
+              : videoForm.action === "lipsync"
+                ? await request("run_musetalk_job", { options: { inputPath: inputPath.trim(), audioPath: lipSyncAudioPath.trim(), outputName: videoForm.outputName, trimStart: videoInteraction.trimStart, trimEnd: videoInteraction.trimEnd } })
               : videoForm.action === "facefusion"
                 ? await request("run_facefusion_job", {
                     options: {
@@ -290,7 +294,7 @@ export function useVideoJobs({
   }, [
     appendLog,
     currentTime,
-    faceFusionSourcePath,
+    faceFusionSourcePath, lipSyncAudioPath,
     wan22ReferencePath,
     onVideoOutput,
     inputPath,

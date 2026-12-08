@@ -41,6 +41,8 @@ pub(crate) struct Options {
     language: String,
     start: f64,
     end: f64,
+    #[serde(default)]
+    save_project: Option<bool>,
 }
 
 fn private_directory(path: &Path) -> Result<(), String> {
@@ -756,7 +758,8 @@ pub(crate) async fn run_transcription(
         if !active_environment(&root, &options.device)?.join("ready").is_file() {
             return Err("Set up transcription first.".into());
         }
-        let temp = tempfile::tempdir().map_err(|e| e.to_string())?;
+        let lease = crate::scratch::configured()?;
+        let temp = tempfile::tempdir_in(lease.path()).map_err(|e| e.to_string())?;
         let audio = temp.path().join("audio.wav");
         let output = temp.path().join("transcript.json");
         report(&app, "Preparing selected audio");
@@ -775,6 +778,7 @@ pub(crate) async fn run_transcription(
                 .arg(&audio),
         )?;
         let mut cmd = worker(&root, &options.device, "transcribe")?;
+        cmd.env("TMPDIR", temp.path()).env("TMP", temp.path()).env("TEMP", temp.path());
         cmd.arg("--model")
             .arg(options.model)
             .arg("--language")
@@ -792,7 +796,7 @@ pub(crate) async fn run_transcription(
         run(&app, &mut cmd)?;
         let project: Value = serde_json::from_slice(&fs::read(output).map_err(|e| e.to_string())?)
             .map_err(|e| e.to_string())?;
-        save_transcript(app, project.clone())?;
+        if options.save_project.unwrap_or(true) { save_transcript(app, project.clone())?; }
         Ok(project)
     })
     .await
@@ -966,7 +970,8 @@ pub(crate) async fn detect_transcript_speakers(
         let root = root(&app)?;
         if !speakers_ready(&root, &device) { return Err("Set up speaker detection for the selected processing device in Settings → Audio → Editing.".into()); }
         let (start, end) = detection_range(&project)?;
-        let temp = tempfile::tempdir().map_err(|e| e.to_string())?;
+        let lease = crate::scratch::configured()?;
+        let temp = tempfile::tempdir_in(lease.path()).map_err(|e| e.to_string())?;
         let audio = temp.path().join("audio.wav");
         let input = temp.path().join("project.json");
         let output = temp.path().join("labeled.json");
@@ -976,6 +981,7 @@ pub(crate) async fn detect_transcript_speakers(
         run(&app, Command::new(ffmpeg).args(["-nostdin", "-v", "error", "-y", "-ss"]).arg(start.to_string()).arg("-i").arg(source)
             .arg("-t").arg((end - start).to_string()).args(["-vn", "-ac", "1", "-ar", "16000", "-c:a", "pcm_s16le"]).arg(&audio))?;
         let mut command = worker(&root, &device, "diarize")?;
+        command.env("TMPDIR", temp.path()).env("TMP", temp.path()).env("TEMP", temp.path());
         command.arg("--input").arg(&audio).arg("--project").arg(&input).arg("--output").arg(&output).arg("--start").arg(start.to_string())
             .env("HF_HUB_OFFLINE", "1").env("TRANSFORMERS_OFFLINE", "1");
         if let Some(count) = speaker_count { command.arg("--speaker-count").arg(count.to_string()); }

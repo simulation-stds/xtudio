@@ -12,6 +12,7 @@ const stemColors: Readonly<Record<string, string>> = {
   Effects: "#f1bb70",
   Original: "#77c5ff",
   Cleaned: "#a7f06b",
+  Generated: "#a7f06b",
 };
 
 export type AudioStemOutput = AudioModelOutput & { id?: string; details?: string };

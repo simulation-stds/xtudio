@@ -52,6 +52,7 @@ type VideoWorkspaceProps = {
   log: string[];
   onRetryToolChecks?: () => void;
   onOpenUpscaleSetup: (engine?: "realesrgan" | "flashvsr") => void;
+  onOpenMuseTalkSetup: () => void;
   onOpenFonts: () => void;
   onOpenWanSetup: () => void;
   jobProgress: number;
@@ -76,6 +77,7 @@ export function VideoWorkspace({
   log,
   onRetryToolChecks,
   onOpenUpscaleSetup,
+  onOpenMuseTalkSetup,
   onOpenFonts,
   onOpenWanSetup,
   jobProgress,
@@ -87,7 +89,7 @@ export function VideoWorkspace({
   const [generationSetupPath, setGenerationSetupPath] = useState("");
   const [comparingResult, setComparingResult] = useState(false);
   const isTrim = videoForm.action === "trim_mp4";
-  const comparisonResult = ["realesrgan_upscale", "flashvsr_upscale", "rife_interpolate"].includes(videoForm.action) && videoJobs.currentJob?.kind === "saved" ? videoJobs.currentJob : null;
+  const comparisonResult = ["realesrgan_upscale", "flashvsr_upscale", "rife_interpolate", "lipsync"].includes(videoForm.action) && videoJobs.currentJob?.kind === "saved" ? videoJobs.currentJob : null;
   const reviewingResult = Boolean(comparisonResult && videoMedia.inputPath === comparisonResult.outputPath);
   const reviewingInterpolation = reviewingResult && videoForm.action === "rife_interpolate";
   const [comparisonView, setComparisonView] = useState<"split" | "before" | "after">("split");
@@ -114,7 +116,7 @@ export function VideoWorkspace({
     <p className="audio-settings-note">Step through the interpolated frames using the arrows beside Play. The original holds its source frames.</p>
   </>;
 
-  const resultReviewActions = comparisonResult && (
+  const resultReviewActions = comparisonResult && (videoForm.action === "lipsync" ? (!reviewingResult && <SecondaryButton type="button" disabled={videoMedia.isLoading} onClick={() => { setComparingResult(false); void videoMedia.loadVideo(comparisonResult.outputPath); }}>Review result</SecondaryButton>) : (
     <SecondaryButton type="button" disabled={videoMedia.isLoading} onClick={() => {
       if (reviewingResult) {
         setComparingResult(value => !value);
@@ -124,7 +126,7 @@ export function VideoWorkspace({
         void videoMedia.loadVideo(comparisonResult.outputPath);
       }
     }}>{reviewingResult && comparingResult ? "Done comparing" : "Compare result"}</SecondaryButton>
-  );
+  ));
   const isWan22 = videoForm.action === "wan22_generate";
   const isGenerating = isWan22 || videoForm.action === "wan21_generate";
   const generated = videoJobs.generatedVideo;
@@ -222,6 +224,7 @@ export function VideoWorkspace({
         onTrimStart={videoPlayback.setStart}
         onTrimEnd={videoPlayback.setEnd}
         onOpenUpscaleSetup={onOpenUpscaleSetup}
+        onOpenMuseTalkSetup={onOpenMuseTalkSetup}
         onOpenFonts={onOpenFonts}
         generationStatus={generationStatus}
         generationResult={reviewingGeneration && currentGeneration && (

@@ -27,6 +27,7 @@ export const workspaceTools: Record<ToolCategory, { label: string; icon: typeof 
           { id: "choose_upscale", label: "Upscale video", description: "Choose an upscaler, compare models, and increase video resolution." },
           { id: "rife_interpolate", label: "Interpolate frames", description: "Generate intermediate frames to smooth motion." },
           { id: "facefusion", label: "Swap or enhance faces", description: "Process faces using FaceFusion." },
+          { id: "lipsync", label: "Lip Sync", description: "Match the speaker’s mouth to a selected audio track." },
         ] },
       ],
       [

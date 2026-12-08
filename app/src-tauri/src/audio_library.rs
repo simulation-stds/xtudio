@@ -46,12 +46,13 @@ pub(crate) struct AudioSource {
     duration: f64,
 }
 #[tauri::command]
-pub(crate) async fn inspect_audio_source(path: String) -> Result<AudioSource, String> {
+pub(crate) async fn inspect_audio_source(app: tauri::AppHandle, path: String) -> Result<AudioSource, String> {
     crate::jobs::spawn(None, move || {
         let info = crate::probe_audio(path.clone())?;
         if !info.duration.is_finite() || info.duration <= 0.0 {
             return Err("Choose a recording containing audio.".into());
         }
+        app.asset_protocol_scope().allow_file(Path::new(&path)).map_err(|e| e.to_string())?;
         Ok(AudioSource {
             path,
             duration: info.duration,

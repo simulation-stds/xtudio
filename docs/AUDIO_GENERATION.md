@@ -42,7 +42,7 @@ Private validation artifacts live in `private-test-evidence/audio-generative/`. 
 
 ## Saved voices and generated audio library
 
-The right sidebar shows generated results for the current tool category: Voice or Sound effects. Each result includes its prompt, duration and date. Selecting an entry restores its project and selected take for playback. Newly completed jobs are registered automatically. Existing projects in the configured audio output folder are discovered, and explicitly opened or saved projects are remembered. Missing or invalid projects are skipped.
+The right sidebar shows generated results for the current tool category: Voice or Sound effects. Each result includes its prompt and duration, grouped under sticky date dividers. New task clears the current workspace while keeping saved projects in the library. Selecting an entry restores its project and selected take for playback. Newly completed jobs are registered automatically. Existing projects in the configured audio output folder are discovered, and explicitly opened or saved projects are remembered. Missing or invalid projects are skipped.
 
 **Save voice…** stores an owned 24 kHz mono reference and its transcript, language and name in the current profile. Clone references may be saved before generation; VoiceDesign results can be saved after generation. References must be 0.5–30 seconds. Saved voices survive restarts and appear in separate Cloned and Created groups above Preset voices in the same dropdown. Selecting a saved voice opens Clone Voice with its owned reference and transcript, preferring installed Base 1.7B and falling back to Base 0.6B. Saved voices do not require retraining.
 
@@ -59,3 +59,17 @@ The prompt model picker switches compatible variants for the selected voice mode
 The library groups each generated project into one row, with duration and `YY/MM/DD` date; sound effects show a variation count. Multi-take projects open as stacked waveforms with the existing stem switches, one shared ruler and transport. Enabled variations are heard together and included in Save Project. Saving with none enabled is blocked; selected-only copies preserve seeds and reopen without the excluded WAVs. The automatically exported source project remains unchanged. Advanced Qwen sliders display 0.90 / 1.00 / 1.05 when no override is supplied; Reset clears overrides.
 
 Qwen Settings lists all five variants in a RIFE-style family; each has its own installed status and management page. The workspace setup action opens the exact required variant. Audio playback speed is a 0.5–2× slider (0.05 steps); RIFE review uses a 0.25–1× slider. The duration icon is Timer. The shared Hugging Face field explains read-only access in its tooltip and saves to the system credential store; existing credentials are retained until replaced or removed.
+
+## Voice-to-voice
+
+Voice-to-voice accepts audio or video. Selecting a source prepares it for an explicit Process action. Processing runs Bandit v2 to isolate dialogue, DeepFilterNet to clean it, WhisperX to transcribe it, and SenseVoice to analyze delivery. The transcript is read-only in the composer and appears in a captions-style sidebar for correction and approval before generation. Bandit, DeepFilterNet, and SenseVoice are managed in Settings → Tool catalog → Audio. The original recording and the cleaned dialogue are copied into generated projects so they remain available after temporary files are cleared.
+
+Qwen generates speech in timed phrases. When a phrase does not fit its original slot, the worker limits speed-up and carries the excess into the following slot instead of cutting speech. The saved project records the largest start shift and output duration; the workspace reports a meaningful shift or extension. This can change synchronization with the original video. SenseVoice provides broad source analysis; emotion labels may be absent, and Base voice cloning cannot accept emotion instructions directly.
+
+Voice preparation, transcription and worker temporary files use the configured temporary folder. The application also selects that folder before desktop initialization, so the system temporary directory does not have to hold the workflow's files. The configured folder itself still needs sufficient space.
+
+### Phoneme alignment and Lip Sync
+
+For English voice-to-voice, the optional Phoneme alignment runtime in Settings → Tool catalog → Audio aligns the cleaned source and synthesized phrases and applies a bounded time map to the complete generated audio. When alignment is unavailable or not reliable, the existing phrase-timing method remains the fallback and the result identifies it. The aligner requires the system eSpeak NG and Rubber Band libraries.
+
+Video → Lip Sync uses the separately managed MuseTalk 1.5 CUDA runtime in Settings → Tool catalog → Video. Choose a video, select up to 30 seconds, and choose the replacement audio. The result is exported at 25 fps; audio starts at the beginning of the selection, shorter audio is padded with silence, and longer audio is limited to the selection. See the [approved Lip Sync design](https://www.figma.com/design/oWxG33CIZ4hQsNfMmrImUt/app?node-id=988-43799).

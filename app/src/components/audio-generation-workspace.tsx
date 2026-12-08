@@ -29,6 +29,7 @@ import { AudioStemTracks } from "@/components/previews/audio-stem-tracks";
 import { AudioPlaybackSpeed } from "@/components/audio-playback-preferences";
 import { Badge } from "@/components/ui/badge";
 import { formatAudioLibraryDate } from "@/lib/audio-library";
+import type { LibraryAudio } from "@/hooks/use-audio-library";
 import { AudioPreview } from "@/components/previews/audio-preview";
 import {
   createAudioContext,
@@ -124,8 +125,8 @@ function PromptNote({
     </Popover.Root>
   );
 }
-function ReferencePreview({ path, compact = false, autoPlay = false, onPlayed, active = true, onActivate, label = "Reference" }: {
-  path: string; compact?: boolean; autoPlay?: boolean; onPlayed?: () => void;
+function ReferencePreview({ path, displayName, compact = false, autoPlay = false, onPlayed, active = true, onActivate, label = "Reference" }: {
+  path: string; displayName?: string; compact?: boolean; autoPlay?: boolean; onPlayed?: () => void;
   active?: boolean; onActivate?: () => void; label?: string;
 }) {
   const canvas = useRef<HTMLCanvasElement>(null);
@@ -212,7 +213,7 @@ function ReferencePreview({ path, compact = false, autoPlay = false, onPlayed, a
     frame = requestAnimationFrame(tick); return () => cancelAnimationFrame(frame);
   }, [playing]);
   return <section className="audio-reference-preview" data-compact={compact || undefined} aria-label={`${label} audio preview`}>
-    {!compact && <header><span>{fileName(path)}</span><code>{time.toFixed(1)} / {duration.toFixed(1)} s</code></header>}
+    {!compact && <header><span>{displayName ?? fileName(path)}</span><code>{time.toFixed(1)} / {duration.toFixed(1)} s</code></header>}
     <div>
       <Button type="button" size="icon" variant="ghost" disabled={!duration}
         aria-label={`${playing ? "Pause" : "Play"} ${label.toLowerCase()}${compact ? " sample" : ""}`} onClick={() => playing ? pause() : void play()}>
@@ -242,7 +243,7 @@ function VoicePicker({
   const [loading, setLoading] = useState("");
   const [autoPlay, setAutoPlay] = useState("");
   const [activeSpeaker, setActiveSpeaker] = useState("");
-  useEffect(() => { if (open) { void g.refresh("qwen_06"); void g.refresh("qwen_17"); } }, [open, g.refresh]);
+  useEffect(() => { if (open) { void g.refresh("qwen_06"); void g.refresh("qwen_17"); void g.library.refreshVoices().catch(() => {}); } }, [open, g.refresh, g.library.refreshVoices]);
   const menuOpen = useRef(open);
   menuOpen.current = open;
   useEffect(() => {
@@ -279,7 +280,7 @@ function VoicePicker({
           className="sidebar-select-trigger audio-voice-trigger"
           disabled={g.generating || Boolean(g.busy)}
         >
-          {g.library.voices.find(v => v.id === g.selectedVoice)?.name ?? (g.voiceMode === "preset" ? g.options.speaker.replace(/_/g, " ") : "Choose voice…")}
+          {g.library.voices.find(v => v.id === g.selectedVoice)?.name ?? ((g.voiceMode === "preset" || (g.voiceMode === "voice_to_voice" && !g.options.model.includes("clone"))) ? g.options.speaker.replace(/_/g, " ") : (g.options.referencePath ? fileName(g.options.referencePath) : "Choose voice…"))}
           <ChevronDown aria-hidden="true" />
         </Button>
       </Popover.Trigger>
@@ -291,23 +292,23 @@ function VoicePicker({
           sideOffset={4}
           aria-label="Voice choices"
         >
-          {([['cloned','Cloned voices'],['created','Created voices']] as const).map(([kind,title]) => g.library.voices.some(v => v.kind === kind) && <div key={kind}>
+          {([['cloned','Cloned voices'],['created','Created voices']] as const).map(([kind,title]) => <div key={kind}>
             <p className="audio-voice-group">{title}</p>
             {g.library.voices.filter(v => v.kind === kind).length ? g.library.voices.filter(v => v.kind === kind).map(voice => <div className="audio-voice-choice" key={voice.id}>
               <Button variant="ghost" title={voice.name} aria-pressed={g.selectedVoice === voice.id} onClick={() => { void g.useSavedVoice(voice); setOpen(false); }}>{voice.name}</Button>
               <ReferencePreview compact path={voice.path} label={voice.name} active={activeSpeaker === voice.id} onActivate={() => setActiveSpeaker(voice.id)} />
             </div>) : <p className="audio-voice-empty">No saved voices</p>}
           </div>)}
+          {g.options.referencePath && !g.selectedVoice && (g.voiceMode === "clone" || (g.voiceMode === "voice_to_voice" && g.options.model.includes("clone"))) && <div><p className="audio-voice-group">Current reference</p><div className="audio-voice-choice"><Button type="button" variant="ghost" aria-pressed="true" title={fileName(g.options.referencePath)}>{fileName(g.options.referencePath)}</Button><ReferencePreview compact path={g.referencePreviewPath} label="Current reference" active={activeSpeaker === "current-reference"} onActivate={() => setActiveSpeaker("current-reference")} /></div></div>}
           <p className="audio-voice-group">Preset voices</p>
           {speakers.map((speaker) => (
             <div className="audio-voice-choice" key={speaker}>
               <Button
                 type="button"
                 variant="ghost"
-                aria-pressed={g.voiceMode === "preset" && g.options.speaker === speaker}
+                aria-pressed={(g.voiceMode === "preset" || g.voiceMode === "voice_to_voice") && !g.selectedVoice && g.options.speaker === speaker}
                 onClick={() => {
-                  if (g.voiceMode !== "preset") { g.mode("preset"); g.update({ model: g.statuses.qwen_06?.installed ? "qwen_06" : g.statuses.qwen_17?.installed ? "qwen_17" : "qwen_06", speaker }); }
-                  else g.update({ speaker });
+                  g.usePresetVoice(speaker);
                   setOpen(false);
                 }}
               >
@@ -357,12 +358,43 @@ function VoicePicker({
     </Popover.Root>
   );
 }
+function libraryDateLabel(seconds: number) {
+  const date = new Date(seconds * 1000);
+  const today = new Date();
+  const yesterday = new Date(today.getFullYear(), today.getMonth(), today.getDate() - 1);
+  if (date.toDateString() === today.toDateString()) return "Today";
+  if (date.toDateString() === yesterday.toDateString()) return "Yesterday";
+  return new Intl.DateTimeFormat(undefined, { year: "numeric", month: "short", day: "numeric" }).format(date);
+}
+type TranscriptWord = {word:string; start:number; end:number};
+type TranscriptSegment = {start:number; end:number; text:string; words:TranscriptWord[]};
+function formatTranscriptTime(time:number) { const minutes = Math.floor(time / 60); return `${minutes}:${(time % 60).toFixed(2).padStart(5, "0")}`; }
+function groupTranscript(words:TranscriptWord[]):TranscriptSegment[] {
+  const groups:TranscriptSegment[] = [];
+  for (const word of words) {
+    let last = groups[groups.length - 1];
+    if (!last || word.start - last.end >= 0.35 || last.words.length >= 24 || word.end - last.start > 12 || /[.!?。！？]$/.test(last.text)) {
+      last = {start:word.start, end:word.end, text:"", words:[]}; groups.push(last);
+    }
+    last.words.push(word); last.end = word.end; last.text = last.words.map(item => item.word.trim()).join(" ");
+  }
+  return groups;
+}
+function applyTranscript(groups:TranscriptSegment[]):TranscriptWord[] {
+  return groups.flatMap(group => {
+    const tokens = group.text.trim().split(/\s+/).filter(Boolean);
+    if (tokens.length === group.words.length) return tokens.map((word, i) => ({...group.words[i], word}));
+    return tokens.map((word, i) => ({word, start:group.start + (group.end - group.start) * i / tokens.length, end:group.start + (group.end - group.start) * (i + 1) / tokens.length}));
+  });
+}
 export function AudioGenerationWorkspace({
   generation: g,
   settingsOpen,
   preview,
   transcription,
   onSettings,
+  onWhisperSettings,
+  onAudioModelSettings,
   log,
 }: {
   generation: AudioGeneration;
@@ -371,12 +403,33 @@ export function AudioGenerationWorkspace({
   transcription: Transcription;
   log: string[];
   onSettings: (model: GenerationModel) => void;
+  onWhisperSettings: () => void;
+  onAudioModelSettings: (model: "bandit" | "deepfilter") => void;
 }) {
+  useEffect(() => { if (!settingsOpen && g.voiceMode === "voice_to_voice") void g.refreshPrep().catch(() => {}); }, [settingsOpen, g.voiceMode, g.refreshPrep]);
   const [variationSpeed, setVariationSpeed] = useState(1);
   const [variationLoop, setVariationLoop] = useState(false);
   const variationOutputs = useMemo(() => g.result?.outputs.map(t => ({ ...t, details: `Seed ${t.seed}` })) ?? [], [g.result]);
   const [descriptionOpen, setDescriptionOpen] = useState(false);
   const [saveVoiceOpen, setSaveVoiceOpen] = useState(false);
+  const [expandedTranscript, setExpandedTranscript] = useState<number | null>(null);
+  const [transcriptDraft, setTranscriptDraft] = useState<{start:number; end:number; text:string; words:{word:string; start:number; end:number}[]}[]>([]);
+  useEffect(() => { setTranscriptDraft(groupTranscript(g.options.sourceWords ?? [])); setExpandedTranscript(null); }, [g.options.sourceWords]);
+  const libraryGroups = useMemo(() => {
+    const groups = new Map<string, { label: string; items: LibraryAudio[] }>();
+    for (const item of g.library.audio) {
+      const date = formatAudioLibraryDate(item.createdAt);
+      if (!groups.has(date)) groups.set(date, { label: libraryDateLabel(item.createdAt), items: [] });
+      groups.get(date)!.items.push(item);
+    }
+    return [...groups.entries()];
+  }, [g.library.audio]);
+  function startNewTask() {
+    preview.audioRef.current?.pause();
+    setDescriptionOpen(false); setSaveVoiceOpen(false); setExpandedTranscript(null);
+    setVariationSpeed(1); setVariationLoop(false);
+    g.newTask();
+  }
   const [voiceName, setVoiceName] = useState("");
   const [voiceTranscript, setVoiceTranscript] = useState("");
   const [voiceSaveError, setVoiceSaveError] = useState("");
@@ -392,17 +445,30 @@ export function AudioGenerationWorkspace({
   const reviewing = g.review && Boolean(g.result);
   const ready = g.statuses[o.model]?.installed;
   const clone = g.voiceMode === "clone" && !sound;
+  const voiceToVoice = g.voiceMode === "voice_to_voice" && !sound;
   const instructionUnsupported =
     o.model === "qwen_06" && Boolean(o.instruction.trim());
   const disabled =
     g.generating ||
+    g.transcribingSource ||
     Boolean(g.busy) ||
     !ready ||
     !o.prompt.trim() ||
     instructionUnsupported ||
     (!sound && g.voiceMode === "design" && !o.instruction.trim()) ||
-    (clone && (!o.referencePath || !o.referenceText.trim()));
-  const status = g.running ? (
+    ((clone || (voiceToVoice && o.model.includes("clone"))) && (!o.referencePath || !o.referenceText.trim())) ||
+    (voiceToVoice && (!o.sourceAudioPath || !o.sourceWords?.length || !g.statuses.sensevoice?.installed || !g.transcriptApproved));
+  const processedSource = voiceToVoice && Boolean(o.sourceAudioPath && o.sourceWords?.length && o.deliveryAnalysis?.length);
+  const processDisabled = g.generating || g.transcribingSource || Boolean(g.busy) || !g.sourceSelection || Boolean(g.missingPrepModel) || g.statuses.sensevoice?.installed === false;
+  const status = g.transcribingSource ? (
+    <SidebarAlert severity="running" title="Preparing source" actions={<Button variant="outline" onClick={() => void g.cancelSource()}>Cancel</Button>}><p>{g.sourceStep || "Preparing speech…"}</p></SidebarAlert>
+  ) : voiceToVoice && g.missingPrepModel ? (
+    <SidebarAlert severity="setup" title={`${g.missingPrepModel === "bandit" ? "Bandit v2" : "DeepFilterNet"} setup required`} actions={<Button onClick={() => onAudioModelSettings(g.missingPrepModel!)}>Set up model</Button>}><p>Voice-to-voice separates and cleans the dialogue before transcription.</p></SidebarAlert>
+  ) : voiceToVoice && g.whisperMissing ? (
+    <SidebarAlert severity="setup" title="WhisperX setup required" actions={<Button onClick={onWhisperSettings}>Set up transcription</Button>}><p>Install the CPU transcription runtime, then choose the source again.</p></SidebarAlert>
+  ) : voiceToVoice && g.statuses.sensevoice && !g.statuses.sensevoice.installed ? (
+    <SidebarAlert severity="setup" title="SenseVoice setup required" actions={<Button onClick={() => onSettings("sensevoice")}>Set up SenseVoice</Button>}><p>Install SenseVoice to analyze the source delivery.</p></SidebarAlert>
+  ) : g.running ? (
     <SidebarAlert
       severity="running"
       title={sound ? "Generating sound effects" : "Generating voice"}
@@ -422,14 +488,14 @@ export function AudioGenerationWorkspace({
   ) : g.error ? (
     <SidebarAlert
       severity="failure"
-      title="Audio generation failed"
+      title={voiceToVoice && !processedSource ? "Source processing failed" : "Audio generation failed"}
       detail={g.error
         .split(/\r?\n/)
         .filter(Boolean)
         .slice(-1)[0]
         ?.slice(0, 240)}
       actions={
-        <Button disabled={disabled} onClick={() => void g.run()}>
+        <Button disabled={voiceToVoice && !processedSource ? processDisabled : disabled} onClick={() => void (voiceToVoice && !processedSource ? g.processSource() : g.run())}>
           Retry
         </Button>
       }
@@ -444,7 +510,7 @@ export function AudioGenerationWorkspace({
     <SavedOutputAlert
       path={output.path}
       title="Audio ready"
-      description="Your WAV and project were saved to the Audio output folder."
+      description={g.result?.options.timingSummary?.method === "phoneme" ? "Your WAV and project were saved with phoneme alignment." : g.result?.options.timingSummary?.method === "phrase_fallback" ? "Saved using phrase timing. Phoneme alignment was unavailable or could not align this source." : g.result?.options.timingSummary && (g.result.options.timingSummary.maxStartShift > 0.02 || g.result.options.timingSummary.duration - g.result.options.timingSummary.sourceDuration > 0.02) ? `Saved. Timing shifted by up to ${g.result.options.timingSummary.maxStartShift.toFixed(2)} s; output duration ${g.result.options.timingSummary.duration.toFixed(2)} s.` : "Your WAV and project were saved to the Audio output folder."}
     />
   ) : !ready ? (
     <SidebarAlert
@@ -456,6 +522,8 @@ export function AudioGenerationWorkspace({
     >
       <p>Install the selected model in Settings → Tool catalog → Audio.</p>
     </SidebarAlert>
+  ) : voiceToVoice && o.language === "English" && g.statuses.phoneme_aligner && !g.statuses.phoneme_aligner.installed ? (
+    <SidebarAlert severity="setup" title="Phoneme alignment unavailable" actions={<Button onClick={() => onSettings("phoneme_aligner")}>Set up model</Button>}><p>Install phoneme alignment for closer timing. Phrase timing remains available.</p></SidebarAlert>
   ) : null;
   return (
     <section className="workspace audio-workspace audio-generation-workspace">
@@ -548,15 +616,16 @@ export function AudioGenerationWorkspace({
           </>
         ) : (
           <>
-            <FormRow label="Voice mode" help="Choose a preset voice, clone a reference recording, or design a voice from a description.">
+            <FormRow label="Voice mode" help="Choose a preset, clone or design a voice, or change the voice in an existing recording.">
               <SelectControl
                 value={g.voiceMode}
-                disabled={g.generating}
+                disabled={g.generating || g.transcribingSource}
                 onChange={(value) => g.mode(value as VoiceMode)}
                 options={[
                   { value: "preset", label: "Preset Voice" },
                   { value: "clone", label: "Clone Voice" },
                   { value: "design", label: "Voice Design" },
+                  { value: "voice_to_voice", label: "Voice-to-voice" },
                 ]}
               />
             </FormRow>
@@ -573,7 +642,7 @@ export function AudioGenerationWorkspace({
                 <VoicePicker generation={g} ready={Boolean(g.voiceMode === "preset" ? ready : g.statuses.qwen_06?.installed || g.statuses.qwen_17?.installed)} />
               </FormRow>
             )}
-            {clone && o.referencePath && <SecondaryButton disabled={g.generating} onClick={beginSaveVoice}>Save voice…</SecondaryButton>}
+            {(clone || (voiceToVoice && o.model.includes("clone"))) && o.referencePath && !g.selectedVoice && <SecondaryButton disabled={g.generating} onClick={beginSaveVoice}>Save voice…</SecondaryButton>}
             <InspectorPopover label="Advanced settings" help="Sampling controls. Reset restores the model defaults." disabled={g.generating}>
               {(
                 [
@@ -610,11 +679,11 @@ export function AudioGenerationWorkspace({
           <>
             <MediaSourceBar name={fileName(output.path)} path={output.path}
               metadata={sound ? "Stereo · 44.1 kHz WAV" : "Mono · 24 kHz WAV"}
-              actions={<SecondaryButton type="button" onClick={() => {
+              actions={<><SecondaryButton type="button" disabled={g.generating || g.transcribingSource} onClick={startNewTask}>New task</SecondaryButton><SecondaryButton type="button" onClick={() => {
                 preview.audioRef.current?.pause(); g.setReview(false);
-              }}>Back to tool</SecondaryButton>} />
+              }}>Back to tool</SecondaryButton></>} />
             <div className="preview-stack audio-preview-stack">
-              {variationOutputs.length > 1 ? <AudioStemTracks label="Generated variations" key={g.result!.projectPath} outputs={variationOutputs} independent insetWaveforms
+              {g.result?.options.voiceMode === "voice_to_voice" && g.result.options.sourceAudioPath && output ? <AudioStemTracks label="Original and generated audio" key={g.result.projectPath} outputs={[{label:"Original", path:g.result.options.originalSourcePath || g.result.options.sourceAudioPath}, {label:"Generated", path:output.path}]} initialEnabled={[output.path]} insetWaveforms speed={variationSpeed} onSpeedChange={setVariationSpeed} loopPlayback={variationLoop} renderSettings={onChange => <><AudioPlaybackSpeed value={variationSpeed} onChange={onChange} /><SwitchRow checked={variationLoop} onCheckedChange={setVariationLoop}>Loop playback</SwitchRow></>} /> : variationOutputs.length > 1 ? <AudioStemTracks label="Generated variations" key={g.result!.projectPath} outputs={variationOutputs} independent insetWaveforms
                 initialEnabled={g.enabledTakes} onEnabledChange={g.setEnabledTakes} speed={variationSpeed} onSpeedChange={setVariationSpeed} loopPlayback={variationLoop}
                 renderSettings={onChange => <><AudioPlaybackSpeed value={variationSpeed} onChange={onChange} /><SwitchRow checked={variationLoop} onCheckedChange={setVariationLoop}>Loop playback</SwitchRow></>} /> : <AudioPreview
                 startInput={null}
@@ -626,27 +695,33 @@ export function AudioGenerationWorkspace({
             </div>
           </>
         ) : (
+          <>
+          {g.result && output && <MediaSourceBar name={fileName(output.path)} path={output.path}
+            metadata={sound ? "Stereo · 44.1 kHz WAV" : "Mono · 24 kHz WAV"}
+            actions={<><SecondaryButton type="button" disabled={g.generating || g.transcribingSource} onClick={startNewTask}>New task</SecondaryButton><SecondaryButton type="button" disabled={g.generating || g.transcribingSource} onClick={() => { g.setReview(true); void g.selectTake(g.take); }}>Review generated audio</SecondaryButton></>} />}
           <div className="audio-generation-stage">
             <div className="audio-generation-composer">
               <GenerativePromptBox
                 prompt={o.prompt}
+                promptReadOnly={voiceToVoice}
+                promptLabel={voiceToVoice ? "Source transcript" : "Generation prompt"}
                 placeholder={
                   sound
                     ? "Describe the sound you want to create…"
-                    : "Enter the words you want spoken…"
+                    : voiceToVoice ? "Choose source audio or video to transcribe…" : "Enter the words you want spoken…"
                 }
-                submitTitle={
-                  sound ? "Generate sound effects" : "Generate voice"
-                }
+                submitTitle={sound ? "Generate sound effects" : voiceToVoice ? (g.transcriptApproved ? "Change voice" : processedSource ? "Review transcript" : "Process source") : "Generate voice"}
+                submitText={voiceToVoice && !g.transcriptApproved ? (processedSource ? "Review" : "Process") : undefined}
+                allowEmptyPrompt={voiceToVoice && !processedSource}
                 isRunning={Boolean(g.running)}
-                disabled={disabled}
+                disabled={voiceToVoice && !processedSource ? processDisabled : disabled}
                 onPromptChange={(prompt) => g.update({ prompt })}
-                onSubmit={() => void g.run()}
+                onSubmit={() => void (voiceToVoice && !processedSource ? g.processSource() : g.run())}
                 onCancel={g.cancel}
                 modelPicker={
                   <ModelPicker
                     value={o.model}
-                    options={(sound ? ["stable_audio"] : g.voiceMode === "clone" ? ["qwen_clone_06", "qwen_clone_17"] : g.voiceMode === "design" ? ["qwen_design"] : ["qwen_06", "qwen_17"]).map(model => ({ value: model, label: generationModels[model as GenerationModel] }))}
+                    options={(sound ? ["stable_audio"] : voiceToVoice ? (o.model.includes("clone") ? ["qwen_clone_06", "qwen_clone_17"] : ["qwen_17"]) : g.voiceMode === "clone" ? ["qwen_clone_06", "qwen_clone_17"] : g.voiceMode === "design" ? ["qwen_design"] : ["qwen_06", "qwen_17"]).map(model => ({ value: model, label: generationModels[model as GenerationModel] }))}
                     onChange={model => g.update({ model: model as GenerationModel, instruction: model === "qwen_06" ? "" : o.instruction })}
                     disabled={g.generating}
                   />
@@ -654,19 +729,20 @@ export function AudioGenerationWorkspace({
                 utilities={
                   !sound && (
                     <>
+                      {voiceToVoice && <Button type="button" variant="ghost" size="icon" disabled={g.generating || g.transcribingSource} aria-label="Choose source audio or video" onClick={() => void g.chooseSource()}><FolderOpen aria-hidden="true" /></Button>}
                       {clone && (
                         <Button
                           type="button"
                           variant="ghost"
                           size="icon"
                           disabled={g.generating}
-                          aria-label="Choose reference audio"
+                          aria-label="Choose reference audio or video"
                           onClick={() => void g.chooseReference()}
                         >
                           <FolderOpen aria-hidden="true" />
                         </Button>
                       )}
-                      <PromptNote settingsOpen={settingsOpen} onOpenChange={next => { if (next) setDescriptionOpen(true); }}
+                      {(!voiceToVoice || !o.model.includes("clone")) && <PromptNote settingsOpen={settingsOpen} onOpenChange={next => { if (next) setDescriptionOpen(true); }}
                         label={
                           clone ? "Reference transcript" : "Voice description"
                         }
@@ -679,41 +755,48 @@ export function AudioGenerationWorkspace({
                           )
                         }
                       >
-                      </PromptNote>
+                      </PromptNote>}
                     </>
                   )
                 }
               />
+              {voiceToVoice && g.sourceSelection && !o.sourceAudioPath && <p className="audio-source-empty">Source: {fileName(g.sourceSelection)}</p>}
+              {voiceToVoice && o.sourceAudioPath && <ReferencePreview path={o.originalSourcePath || o.sourceAudioPath} label="Source" />}
+
               {clone && o.referencePath && (
-                <ReferencePreview path={o.referencePath} />
-              )}
-              {g.result && (
-                <Button
-                  className="audio-generation-return"
-                  variant="ghost"
-                  onClick={() => {
-                    g.setReview(true);
-                    void g.selectTake(g.take);
-                  }}
-                >
-                  Review generated audio
-                </Button>
+                <ReferencePreview path={g.referencePreviewPath} displayName={fileName(o.referencePath)} />
               )}
             </div>
           </div>
+          </>
         )}
       </div>
-      <aside className="audio-library" aria-label={sound ? "Generated sound effects library" : "Generated voices library"}>
+      {processedSource && !reviewing ? <aside className="subtitle-editor voice-transcript-sidebar" aria-label="Review transcript">
+        <header className="subtitle-toolbar"><h2>Review transcript</h2></header>
+        <p className="voice-transcript-help">Review the words before changing the voice. Changing a segment’s word count estimates its timing.</p>
+        <p className="voice-transcript-help">{o.deliveryAnalysis?.some(item => item.emotion) ? `Delivery analysis: ${[...new Set(o.deliveryAnalysis.flatMap(item => item.emotion ? [item.emotion.toLowerCase()] : []))].join(", ")}.` : "Delivery analyzed; no emotion labels detected."}{o.model.includes("clone") && " Voice cloning uses the source timing; Qwen Base cannot apply emotion labels directly."}</p>
+        <div className="subtitle-cues">{transcriptDraft.map((cue, index) => <article className="subtitle-cue" key={`${cue.start}-${index}`}>
+          <button type="button" className="subtitle-cue-summary" aria-expanded={expandedTranscript === index} onClick={() => setExpandedTranscript(expandedTranscript === index ? null : index)}><span><span>{cue.text}</span><code>{formatTranscriptTime(cue.start)} – {formatTranscriptTime(cue.end)}</code></span><ChevronDown aria-hidden="true" /></button>
+          {expandedTranscript === index && <div className="subtitle-cue-editor"><textarea aria-label={`Transcript segment ${index + 1}`} rows={3} value={cue.text} disabled={g.generating} onChange={event => { g.setTranscriptApproved(false); setTranscriptDraft(old => old.map((item, i) => i === index ? {...item, text: event.target.value} : item)); }} /></div>}
+        </article>)}</div>
+        <div className="voice-transcript-footer"><Button type="button" disabled={g.generating || !transcriptDraft.length || transcriptDraft.some(cue => !cue.text.trim())} onClick={() => { const words = applyTranscript(transcriptDraft); g.update({sourceWords: words, prompt: words.map(word => word.word).join(" ")}); g.setTranscriptApproved(true); setExpandedTranscript(null); }}>{g.transcriptApproved ? "Transcript approved" : "Approve transcript"}</Button></div>
+      </aside> : <aside className="audio-library" aria-label={sound ? "Generated sound effects library" : "Generated voices library"}>
         <header><h2><FieldLabel help="Generated audio saved in this profile. Open a result to review its waveform and generation settings.">{sound ? "Sound effects library" : "Voice library"}</FieldLabel></h2>
           <Button size="icon" variant="ghost" aria-label="Refresh audio library" disabled={g.library.loading} onClick={() => void g.library.refresh()}><RefreshCw /></Button></header>
         {g.library.loading && !g.library.audio.length && <p role="status">Loading audio…</p>}
         {g.library.error && <p role="alert">{g.library.error}</p>}
         {!g.library.loading && !g.library.audio.length && <p className="audio-library-empty">{sound ? "Generated sound effects" : "Generated voices"} will appear here.</p>}
-        <div className="audio-library-items">{g.library.audio.map(item => <button type="button" className="audio-library-item" key={item.path} disabled={g.generating}
-          aria-pressed={output?.path === item.path} onClick={() => { preview.audioRef.current?.pause(); void g.openProject(item.projectPath, item.take); }}>
-          <div className="audio-library-item-heading"><strong title={item.label}>{item.label}</strong><small>{item.duration.toFixed(1)} s · {formatAudioLibraryDate(item.createdAt)}</small>{sound && item.variations > 1 && <Badge variant="secondary" aria-label={`${item.variations} variations`}>×{item.variations}</Badge>}</div><span className="audio-library-prompt">{item.prompt}</span>
-        </button>)}</div>
-      </aside>
+        <div className="audio-library-items">{libraryGroups.map(([date, group]) => <section className="audio-library-group" key={date} aria-label={group.label}>
+          <div className="audio-library-date">{group.label}</div>
+          {group.items.map(item => {
+            const match = /^(.*?)(\.[^.]+)$/.exec(item.label); const stem = match ? match[1] : item.label; const tail = stem.length > 12 ? stem.slice(-6) : "";
+            return <button type="button" className="audio-library-item" key={item.path} disabled={g.generating}
+              aria-pressed={output?.path === item.path} onClick={() => { preview.audioRef.current?.pause(); void g.openProject(item.projectPath, item.take); }}>
+              <div className="audio-library-item-heading"><strong title={item.label}><span>{tail ? stem.slice(0, -6) : stem}</span>{tail && <span className="audio-library-tail">{tail}</span>}{match && <span className="audio-library-extension">{match[2]}</span>}</strong><small>{item.duration.toFixed(1)} s</small>{sound && item.variations > 1 && <Badge variant="secondary" aria-label={`${item.variations} variations`}>×{item.variations}</Badge>}</div><span className="audio-library-prompt">{item.prompt}</span>
+            </button>;
+          })}
+        </section>)}</div>
+      </aside>}
       <LogPanel transcription={transcription} lines={log} />
       <Dialog open={saveVoiceOpen} onOpenChange={next => { if (!savingVoice) setSaveVoiceOpen(next); }}><DialogContent className="audio-save-voice-dialog">
         <div className="audio-save-voice-heading"><DialogTitle>Save voice</DialogTitle><InfoTooltip text="Store an owned 0.5–30 second reference and transcript for future cloning." /></div><DialogDescription>Keep this reference in your voice dropdown for future cloning.</DialogDescription>
