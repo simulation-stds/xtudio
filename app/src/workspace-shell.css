@@ -561,6 +561,7 @@
 .terminal-label,
 .terminal-source,
 .terminal-condensed,
+.terminal-detail,
 .terminal-line[data-kind="detail"] .terminal-message {
   color: var(--muted-foreground);
 }

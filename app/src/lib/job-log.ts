@@ -38,16 +38,22 @@ function legacyKind(message: string): LogKind {
   if (/^(?:Could not|Failed to)\b/i.test(message)) return "error";
   if (/^[^\n]+ cancell?ed(?:[.:]|$)/i.test(message)) return "cancelled";
   if (/^Checking\b/i.test(message)) return "check";
-  if (/^(?:Starting|Preparing)\b|^[^\n]+ started:/i.test(message)) return "run";
+  if (/^(?:Starting|Preparing|Loading)\b|^[^\n]+ started:/i.test(message)) return "run";
   if (/^[^\n]+ ready[.:]/i.test(message)) return "ok";
   return "info";
 }
 
 export function recordLog(entries: LogEntry[], message: string, time: number, context: LogContext = {}): LogEntry[] {
-  const cleanMessage = message.replace(/\r\n?/g, "\n").trimEnd();
+  let cleanMessage = message.replace(/\r\n?/g, "\n").trimEnd();
+  const kind = context.kind ?? legacyKind(cleanMessage);
+  if (kind === "detail" && context.operationId && cleanMessage.includes("\n")) {
+    const streamed = new Set(entries.slice(-32)
+      .filter(entry => entry.kind === "detail" && entry.operationId === context.operationId)
+      .map(entry => entry.message));
+    cleanMessage = cleanMessage.split("\n").filter(line => !streamed.has(line)).join("\n");
+  }
   if (!cleanMessage.trim()) return entries;
   const previous = entries[entries.length - 1];
-  const kind = context.kind ?? legacyKind(cleanMessage);
   const next = { kind, source: context.source, operationId: context.operationId, step: context.step,
     message: cleanMessage, time, id: (previous?.id ?? 0) + 1, condensed: 0 };
 

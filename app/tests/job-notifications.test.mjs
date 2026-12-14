@@ -97,3 +97,11 @@ test("worker messages cannot trigger job sounds and typed outcomes can", async (
   assert.equal(log.entries().at(-1).message, "Permission denied\nDetails");
   assert.deepEqual(log.notification(), { id: 2, outcome: "failure" });
 });
+
+test("a returned worker tail omits lines already streamed for the same operation", async () => {
+  const log = await createLog();
+  log.appendLog("encoder started", { kind: "detail", operationId: "a" });
+  log.appendLog("unrelated line", { kind: "detail", operationId: "b" });
+  log.appendLog("encoder started\nunrelated line\nencoder stats", { kind: "detail", operationId: "a" });
+  assert.equal(log.entries().at(-1).message, "unrelated line\nencoder stats");
+});

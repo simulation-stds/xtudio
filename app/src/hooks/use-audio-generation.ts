@@ -375,7 +375,7 @@ export function useAudioGeneration({
         setEnabledTakes([output.outputs[0].path]);
         setTake(0);
       }
-      appendLog(output.outputs.map(take => take.path).join("\n"), { ...logContext, kind: "saved", notify: "success" });
+      appendLog(output.outputs.map(take => `${fileName(take.path)}\n${take.path}`).join("\n"), { ...logContext, kind: "saved", notify: "success" });
       void library.refresh();
       if (activeAction.current === action)
         await loadPreview(output.outputs[0].path);

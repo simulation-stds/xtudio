@@ -136,7 +136,8 @@ function TerminalTranscript({ entries }: { entries: LogEntry[] }) {
             <span className="terminal-label">{terminalLabels[entry.kind]}{" "}</span>
             <span className="terminal-message">
               {entry.source && <span className="terminal-source">{entry.source} · </span>}
-              {entry.message}
+              {entry.message.split("\n", 1)[0]}
+              {entry.message.includes("\n") && <span className="terminal-detail">{entry.message.slice(entry.message.indexOf("\n"))}</span>}
               {entry.condensed > 0 && <span className="terminal-condensed">{"\n"}{entry.condensed} earlier {entry.condensed === 1 ? "update" : "updates"} condensed</span>}
             </span>
           </div>

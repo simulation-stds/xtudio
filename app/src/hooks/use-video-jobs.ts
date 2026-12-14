@@ -269,7 +269,7 @@ export function useVideoJobs({
         appendLog(lastLogLines(result.log), { ...logContext, kind: "detail" });
       }
       recordVideoEtaRuntime(etaInput, performance.now() - startedAt);
-      appendLog(result.outputPath, { ...logContext, kind: "saved", notify: "success" });
+      appendLog(`${fileName(result.outputPath)}\n${result.outputPath}`, { ...logContext, kind: "saved", notify: "success" });
       saveStatus({ ...jobSource, kind: "saved", outputPath: result.outputPath,
         sourceStart: videoInteraction.trimStart, sourceEnd: videoInteraction.trimEnd, sourceFps: metadata?.fps ?? 0 });
       if (isGenerativeVideo) {
