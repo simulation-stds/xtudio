@@ -17,6 +17,8 @@ const descriptions: Record<GenerationModel, string> = {
   stable_audio: "Sound effects · Up to 11 s",
   sensevoice: "Voice-to-voice · Emotion and speech event analysis",
   phoneme_aligner: "Voice-to-voice · English phoneme timing",
+  translation_qwen_4b: "Translate audio · Local translation without an API key",
+  omnivoice_q8: "Translate audio · Local Vulkan speech synthesis",
 };
 
 function GenerationModelRow({ id, generation: g, transcription: t }: {
@@ -31,16 +33,19 @@ function GenerationModelRow({ id, generation: g, transcription: t }: {
   const stable = id === "stable_audio";
   const sense = id === "sensevoice";
   const phoneme = id === "phoneme_aligner";
+  const translation = id === "translation_qwen_4b";
+  const omni = id === "omnivoice_q8";
+  const cpu = sense;
   const title = generationVariantTitles[id];
   return <CatalogRow title={title} description={descriptions[id]} installed={Boolean(status?.installed)}
     status={working ? "Working…" : error ? "Check failed" : status?.installed ? "Installed" : status ? "Not installed" : "Checking…"}
     disabled={blocked} action="Check installation" onAction={() => void g.refresh(id)}
     secondaryActions={status?.hasFiles && !removing && <SecondaryButton className="danger-action" disabled={blocked} onClick={() => setRemoving(true)}>Remove model…</SecondaryButton>}
     primaryActions={<PrimaryButton disabled={blocked || !status} onClick={() => void g.manage(id, false)}>{status?.hasFiles ? "Repair" : "Install"}</PrimaryButton>}>
-    <FormRow label="Runtime" help={sense ? "SenseVoice analyzes source audio on the CPU." : "The verified NVIDIA CUDA runtime for this model variant."}>
-      <SelectControl value={sense ? "cpu" : "cuda"} onChange={() => {}} disabled options={[{ value: sense ? "cpu" : "cuda", label: sense ? "CPU" : "NVIDIA GPU · CUDA 12.6" }]} />
+    <FormRow label="Runtime" help={translation ? "Runs on NVIDIA CUDA when no DeepSeek key is configured." : omni ? "Runs locally on Linux x86-64 using the Vulkan runtime." : sense ? "SenseVoice analyzes source audio on the CPU." : "The verified NVIDIA CUDA runtime for this model variant."}>
+      <SelectControl value={cpu ? "cpu" : "cuda"} onChange={() => {}} disabled options={[{ value: cpu ? "cpu" : "cuda", label: cpu ? "CPU" : translation ? "NVIDIA GPU · CUDA 12.8" : omni ? "GPU · Vulkan" : "NVIDIA GPU · CUDA 12.6" }]} />
     </FormRow>
-    <p className="settings-note">{sense ? "CPU · Broad emotion and speech event tags" : phoneme ? "English · eSpeak NG and Rubber Band system libraries required" : stable ? "FP16 · 8 steps · Batch 1 · English prompts · Stereo 44.1 kHz WAV" : "BF16 · PyTorch SDPA · Batch 1 · Mono 24 kHz WAV"}</p>
+    <p className="settings-note">{translation ? "Qwen3 4B Instruct · 4-bit · English to Spanish" : omni ? "OmniVoice Q8 · 32 steps · Mono 24 kHz WAV" : sense ? "CPU · Broad emotion and speech event tags" : phoneme ? "English · eSpeak NG and Rubber Band system libraries required" : stable ? "FP16 · 8 steps · Batch 1 · English prompts · Stereo 44.1 kHz WAV" : "BF16 · PyTorch SDPA · Batch 1 · Mono 24 kHz WAV"}</p>
     {stable && <section className="audio-generation-access" aria-label="Stable Audio model access">
       <p>Accept the model conditions on Hugging Face. Manage the shared read-only token in Settings → Preferences.</p>
       <SecondaryButton onClick={() => void openUrl("https://huggingface.co/stabilityai/stable-audio-open-small").catch(() => setLinkError("Could not open model conditions."))}>Model conditions</SecondaryButton>
@@ -59,7 +64,7 @@ function GenerationModelRow({ id, generation: g, transcription: t }: {
 
 export function AudioGenerationSettings({ generation: g, transcription: t }: { generation: AudioGeneration; transcription: Transcription }) {
   useEffect(() => { void t.refresh(); }, [t.refresh]);
-  useEffect(() => { for (const id of [...qwenVariants, "stable_audio", "sensevoice", "phoneme_aligner"] as GenerationModel[]) void g.refresh(id); }, [g.refresh]);
+  useEffect(() => { for (const id of [...qwenVariants, "stable_audio", "sensevoice", "phoneme_aligner", "translation_qwen_4b", "omnivoice_q8"] as GenerationModel[]) void g.refresh(id); }, [g.refresh]);
   const count = qwenVariants.filter(id => g.statuses[id]?.installed).length;
   return <>
     <Accordion type="single" collapsible defaultValue="qwen" className="settings-accordion">
@@ -70,5 +75,7 @@ export function AudioGenerationSettings({ generation: g, transcription: t }: { g
     <GenerationModelRow id="sensevoice" generation={g} transcription={t} />
     <GenerationModelRow id="phoneme_aligner" generation={g} transcription={t} />
     <GenerationModelRow id="stable_audio" generation={g} transcription={t} />
+    <GenerationModelRow id="omnivoice_q8" generation={g} transcription={t} />
+    <GenerationModelRow id="translation_qwen_4b" generation={g} transcription={t} />
   </>;
 }

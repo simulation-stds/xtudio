@@ -26,7 +26,9 @@ const VOICE_WORKER: &str = include_str!("voice_to_voice_runner.py");
 const VOICE_TIMING: &str = include_str!("voice_to_voice_timing.py");
 const QWEN_REQUIREMENTS: &str = include_str!("../audio-generation/qwen.txt");
 const STABLE_REQUIREMENTS: &str = include_str!("../audio-generation/stable.txt");
-const VARIANTS: [&str; 8] = [
+const TRANSLATION_WORKER: &str = include_str!("translation_text_runner.py");
+const OMNI_SETUP: &str = include_str!("omnivoice_setup.py");
+const VARIANTS: [&str; 10] = [
     "qwen_06",
     "qwen_clone_06",
     "qwen_17",
@@ -35,6 +37,8 @@ const VARIANTS: [&str; 8] = [
     "stable_audio",
     "sensevoice",
     "phoneme_aligner",
+    "translation_qwen_4b",
+    "omnivoice_q8",
 ];
 
 fn variant(value: &str) -> Result<&str, String> {
@@ -44,7 +48,11 @@ fn variant(value: &str) -> Result<&str, String> {
         .ok_or("Unknown audio generation model.".into())
 }
 fn label(value: &str) -> &'static str {
-    if value == "phoneme_aligner" {
+    if value == "translation_qwen_4b" {
+        "Qwen 4B · Local translation"
+    } else if value == "omnivoice_q8" {
+        "OmniVoice Q8"
+    } else if value == "phoneme_aligner" {
         "Phoneme alignment"
     } else if value == "sensevoice" {
         "SenseVoice"
@@ -55,7 +63,9 @@ fn label(value: &str) -> &'static str {
     }
 }
 fn requirements(value: &str) -> &'static str {
-    if value == "phoneme_aligner" {
+    if matches!(value, "translation_qwen_4b" | "omnivoice_q8") {
+        ""
+    } else if value == "phoneme_aligner" {
         PHONEME_REQUIREMENTS
     } else if value == "stable_audio" {
         STABLE_REQUIREMENTS
@@ -74,7 +84,7 @@ fn python_version(value: &str) -> &'static str {
 fn runtime(value: &str) -> Result<crate::linux_runtimes::Runtime, String> {
     use sha2::{Digest, Sha256};
     variant(value)?;
-    let worker_hash = if value == "sensevoice" { format!("{SENSE_WORKER}\n{SENSE_EXTRA}") } else if value == "phoneme_aligner" { format!("{PHONEME_SETUP}\n{PHONEME_WORKER}\n{PHONEME_TIMING}") } else { WORKER.to_string() };
+    let worker_hash = if value == "translation_qwen_4b" { TRANSLATION_WORKER.to_string() } else if value == "omnivoice_q8" { OMNI_SETUP.to_string() } else if value == "sensevoice" { format!("{SENSE_WORKER}\n{SENSE_EXTRA}") } else if value == "phoneme_aligner" { format!("{PHONEME_SETUP}\n{PHONEME_WORKER}\n{PHONEME_TIMING}") } else { WORKER.to_string() };
     crate::linux_runtimes::Runtime::new(
         &format!("audio-{value}"),
         &format!(
@@ -95,7 +105,7 @@ fn root(value: &str) -> Result<PathBuf, String> {
     #[cfg(not(target_os = "linux"))]
     Err("Generative audio setup currently requires Linux and an NVIDIA CUDA GPU.".into())
 }
-fn python(root: &Path) -> PathBuf {
+pub(crate) fn python(root: &Path) -> PathBuf {
     root.join(if cfg!(windows) {
         "env/Scripts/python.exe"
     } else {
@@ -105,9 +115,18 @@ fn python(root: &Path) -> PathBuf {
 fn ready(root: &Path) -> bool {
     root.join(".verified").is_file()
         && python(root).is_file()
-        && (root.join("models/model.safetensors").is_file() || root.join("models/model.pt").is_file() || root.join("models/pytorch_model.bin").is_file())
+        && ((root.join("models/omnivoice-base-Q8_0.gguf").is_file() && root.join("models/omnivoice-tokenizer-Q8_0.gguf").is_file() && root.join("bin/omnivoice-tts-linux-x86_64").is_file()) || root.join("models/model.safetensors").is_file() || root.join("models/model.pt").is_file() || root.join("models/pytorch_model.bin").is_file() || root.join("models/model.gguf").is_file())
         && root.join("model-revision.json").is_file()
 }
+pub(crate) fn installed_path(model: &str) -> Result<PathBuf, String> {
+    let path = root(model)?;
+    if ready(&path) {
+        Ok(path)
+    } else {
+        Err(format!("Install or repair {} in Settings → Tool catalog → Audio.", label(model)))
+    }
+}
+
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct ModelStatus {
@@ -124,9 +143,25 @@ pub(crate) fn audio_generation_status(model: String) -> Result<ModelStatus, Stri
         path: path.display().to_string(),
     })
 }
+pub(crate) fn prefer_omnivoice_vulkan(command: &mut Command) {
+    // When the NVIDIA ICD is installed, Vulkan device 0 can otherwise be the iGPU.
+    if std::env::var_os("VK_DRIVER_FILES").is_none() && std::env::var_os("VK_ICD_FILENAMES").is_none() {
+        let nvidia = ["/usr/share/vulkan/icd.d/nvidia_icd.json", "/etc/vulkan/icd.d/nvidia_icd.json"]
+            .into_iter().find(|path| Path::new(path).is_file());
+        if let Some(icd) = nvidia {
+            command.env("VK_DRIVER_FILES", icd);
+        }
+    }
+}
+
 fn worker(path: &Path, operation: &str, model: &str) -> Command {
     let mut command = Command::new(python(path));
-    if model == "phoneme_aligner" { command.arg(path.join("phoneme_setup.py")).arg(path); }
+    if model == "translation_qwen_4b" { command.arg(path.join("translation_text_runner.py")).arg(operation).arg(path); }
+    else if model == "omnivoice_q8" {
+        command.arg(path.join("omnivoice_setup.py")).arg(path);
+        prefer_omnivoice_vulkan(&mut command);
+    }
+    else if model == "phoneme_aligner" { command.arg(path.join("phoneme_setup.py")).arg(path); }
     else if model == "sensevoice" { command.arg(path.join("sensevoice_runner.py")).arg(operation).arg(path); }
     else { command.arg(path.join("audio_generation_runner.py")).args([operation, model]).arg(path); }
     command
@@ -141,7 +176,7 @@ fn worker(path: &Path, operation: &str, model: &str) -> Command {
         .env_remove("TRANSFORMERS_CACHE");
     command
 }
-fn stage(
+pub(crate) fn stage(
     app: &tauri::AppHandle,
     model: &str,
     command: &mut Command,
@@ -189,7 +224,13 @@ pub(crate) async fn manage_audio_generation(
             let install=runtime(&model)?.begin()?;
             let target=install.path();
             fs::write(target.join("audio_generation_runner.py"),WORKER).map_err(|e|e.to_string())?;
-            fs::write(target.join("requirements.txt"),requirements(&model)).map_err(|e|e.to_string())?;
+            if model == "translation_qwen_4b" {
+                fs::write(target.join("translation_text_runner.py"), TRANSLATION_WORKER).map_err(|e| e.to_string())?;
+            } else if model == "omnivoice_q8" {
+                fs::write(target.join("omnivoice_setup.py"), OMNI_SETUP).map_err(|e| e.to_string())?;
+            } else {
+                fs::write(target.join("requirements.txt"),requirements(&model)).map_err(|e|e.to_string())?;
+            }
             if model == "phoneme_aligner" { fs::write(target.join("phoneme_setup.py"),PHONEME_SETUP).map_err(|e|e.to_string())?; fs::write(target.join("voice_phoneme_worker.py"),PHONEME_WORKER).map_err(|e|e.to_string())?; fs::write(target.join("voice_phoneme_timing.py"),PHONEME_TIMING).map_err(|e|e.to_string())?; }
             if model == "sensevoice" { fs::write(target.join("sensevoice_runner.py"),SENSE_WORKER).map_err(|e|e.to_string())?; fs::write(target.join("sensevoice-extra.txt"),SENSE_EXTRA).map_err(|e|e.to_string())?; }
             let uv=match crate::linux_runtimes::previous_uv() { Some(path)=>path, None=>crate::vosr::installer(&app,target)? };
@@ -197,16 +238,23 @@ pub(crate) async fn manage_audio_generation(
             let mut create=Command::new(&uv);
             create.args(["venv","--managed-python","--python",python_version(&model)]).arg(target.join("env"));
             crate::linux_runtimes::configure_uv(&mut create)?;stage(&app,&model,&mut create,&mut log)?;
-            let mut libraries=Command::new(&uv);
-            libraries.args(["pip","install","--python"]).arg(python(target)).args(["--extra-index-url","https://download.pytorch.org/whl/cu126","--index-strategy","unsafe-best-match","-r"]).arg(target.join("requirements.txt"));
-            libraries.env("UV_HTTP_TIMEOUT","180");
-            crate::linux_runtimes::configure_uv(&mut libraries)?;stage(&app,&model,&mut libraries,&mut log)?;
+            if !matches!(model.as_str(), "translation_qwen_4b" | "omnivoice_q8") {
+                let mut libraries=Command::new(&uv);
+                libraries.args(["pip","install","--python"]).arg(python(target)).args(["--extra-index-url","https://download.pytorch.org/whl/cu126","--index-strategy","unsafe-best-match","-r"]).arg(target.join("requirements.txt"));
+                libraries.env("UV_HTTP_TIMEOUT","180");
+                crate::linux_runtimes::configure_uv(&mut libraries)?;stage(&app,&model,&mut libraries,&mut log)?;
+            }
             if model == "sensevoice" {
                 let mut extra=Command::new(&uv);
                 extra.args(["pip","install","--no-deps","--python"]).arg(python(target)).arg("-r").arg(target.join("sensevoice-extra.txt"));
                 crate::linux_runtimes::configure_uv(&mut extra)?; stage(&app,&model,&mut extra,&mut log)?;
             }
             let mut download=worker(target,"setup",&model);
+            if model == "translation_qwen_4b" {
+                download.arg("--cache").arg(crate::linux_runtimes::store()?.join("assets/audio-translation"));
+            } else if model == "omnivoice_q8" {
+                download.arg("--cache").arg(crate::linux_runtimes::store()?.join("assets/omnivoice-q8"));
+            }
             download.env("HF_HOME",crate::linux_runtimes::store()?.join("assets/audio-generation/hf"));
             if model == "phoneme_aligner" { download.env("HF_HUB_DISABLE_XET", "1"); }
             if model=="stable_audio" {
@@ -306,7 +354,7 @@ fn default_variations() -> u32 {
 }
 fn validate(options: &GenerationOptions) -> Result<(), String> {
     variant(&options.model)?;
-    if matches!(options.model.as_str(), "sensevoice" | "phoneme_aligner") { return Err("Analysis models cannot generate audio.".into()); }
+    if matches!(options.model.as_str(), "sensevoice" | "phoneme_aligner" | "translation_qwen_4b" | "omnivoice_q8") { return Err("Analysis models cannot generate audio.".into()); }
     if options.voice_mode == "voice_to_voice" {
         if options.original_source_path.is_empty() || !Path::new(&options.original_source_path).is_file() || options.original_source_path == options.source_audio_path { return Err("Choose the source again to separate and clean dialogue before generation.".into()); }
         if !matches!(options.model.as_str(), "qwen_17" | "qwen_clone_06" | "qwen_clone_17") {

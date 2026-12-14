@@ -28,7 +28,7 @@ const DEEP_RELEASE: &str = "https://github.com/Rikorose/DeepFilterNet/releases/d
 static AUDIO_MODEL_LOCK: Mutex<()> = Mutex::new(());
 static CANCEL_MODEL_JOB: AtomicBool = AtomicBool::new(false);
 #[derive(Default)]
-pub(crate) struct VideoAudioPreview(Mutex<[Option<tempfile::TempPath>; 2]>, Mutex<Option<tempfile::TempDir>>);
+pub(crate) struct VideoAudioPreview(Mutex<[Option<tempfile::TempPath>; 2]>, Mutex<Option<tempfile::TempDir>>, Mutex<Option<tempfile::TempDir>>);
 
 const BANDIT_STEMS: [(&str, &str); 3] = [
     ("speech.wav", "Dialogue"),
@@ -969,7 +969,7 @@ pub(crate) async fn prepare_video_audio(
 pub(crate) struct PreparedVoiceSource { original_path: String, cleaned_path: String, duration: f64 }
 
 #[tauri::command]
-pub(crate) async fn prepare_voice_to_voice_source(app: tauri::AppHandle, path: String, job_id: Option<String>) -> Result<PreparedVoiceSource, String> {
+pub(crate) async fn prepare_voice_to_voice_source(app: tauri::AppHandle, path: String, job_id: Option<String>, purpose: Option<String>) -> Result<PreparedVoiceSource, String> {
     crate::jobs::spawn(job_id, move || {
         let _guard = AUDIO_MODEL_LOCK.try_lock().map_err(|_| "An audio model is busy.")?;
         let _generation_guard = crate::audio_generation::LOCK.try_lock().map_err(|_| "A generative audio operation is already running.")?;
@@ -1002,7 +1002,9 @@ pub(crate) async fn prepare_voice_to_voice_source(app: tauri::AppHandle, path: S
         app.asset_protocol_scope().allow_file(&original).map_err(|e|e.to_string())?;
         app.asset_protocol_scope().allow_file(&cleaned).map_err(|e|e.to_string())?;
         let result=PreparedVoiceSource{original_path:original.display().to_string(),cleaned_path:cleaned.display().to_string(),duration};
-        *app.state::<VideoAudioPreview>().1.lock().map_err(|_| "Voice source is unavailable.")? = Some(scratch);
+        let state = app.state::<VideoAudioPreview>();
+        let slot = if purpose.as_deref() == Some("dubbing") { &state.2 } else { &state.1 };
+        *slot.lock().map_err(|_| "Voice source is unavailable.")? = Some(scratch);
         Ok(result)
     }).await
 }

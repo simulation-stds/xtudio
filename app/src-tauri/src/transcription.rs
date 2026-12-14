@@ -958,6 +958,7 @@ pub(crate) async fn detect_transcript_speakers(
     project: Value,
     speaker_count: Option<u32>,
     job_id: Option<String>,
+    save_project: Option<bool>,
 ) -> Result<Value, String> {
     crate::jobs::spawn(job_id, move || {
         let _guard = LOCK.try_lock().map_err(|_| "A transcription operation is already running.")?;
@@ -990,7 +991,7 @@ pub(crate) async fn detect_transcript_speakers(
         validate_project(&labeled)?;
         // Detection may add labels, but must never replace corrected dialogue or cue timing.
         if !same_dialogue(&project, &labeled) { return Err("Speaker detection returned unexpected subtitle changes; your original transcript was kept.".into()); }
-        save_transcript(app, labeled.clone())?;
+        if save_project.unwrap_or(true) { save_transcript(app, labeled.clone())?; }
         Ok(labeled)
     }).await
 }

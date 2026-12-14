@@ -76,6 +76,7 @@ type GenerativePromptBoxProps = {
   placeholder?: string;
   promptReadOnly?: boolean;
   promptLabel?: string;
+  promptContent?: ReactNode;
   submitTitle?: string;
   submitText?: string;
   allowEmptyPrompt?: boolean;
@@ -131,6 +132,7 @@ export function GenerativePromptBox({
   placeholder = "Describe the image you want to create...",
   promptReadOnly = false,
   promptLabel = "Generation prompt",
+  promptContent,
   submitTitle = "Generate image",
   submitText,
   allowEmptyPrompt = false,
@@ -183,14 +185,14 @@ export function GenerativePromptBox({
           </ul>
         </TooltipProvider>
       )}
-      <textarea
+      {promptContent !== undefined ? promptContent : <textarea
         aria-label={promptLabel}
         readOnly={promptReadOnly}
         value={prompt}
         placeholder={placeholder}
         onChange={(event) => onPromptChange(event.currentTarget.value)}
         rows={3}
-        disabled={isRunning} />
+        disabled={isRunning} />}
       <div className="generative-prompt-actions">
         <div className="generation-attachment-actions">
           {utilities}

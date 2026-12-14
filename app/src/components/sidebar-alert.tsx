@@ -5,6 +5,7 @@ const severityIcons = {
   ready: CircleCheck,
   setup: SlidersHorizontal,
   failure: CircleAlert,
+  warning: CircleAlert,
   cancelled: CircleAlert,
   running: LoaderCircle,
   success: CircleCheck,

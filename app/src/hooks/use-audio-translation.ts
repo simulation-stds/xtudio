@@ -1,0 +1,353 @@
+import { useMemo, useRef, useState } from "react";
+import { invoke } from "@tauri-apps/api/core";
+import { open } from "@tauri-apps/plugin-dialog";
+import type { JobTracker, RunningJob } from "@/hooks/use-running-jobs";
+import { fileName } from "@/lib/media-utils";
+
+export const dubPresets = ["Ryan", "Vivian", "Aiden", "Serena", "Dylan", "Sohee", "Eric", "Ono_Anna", "Uncle_Fu"];
+export const MAX_DUB_SPEAKERS = 16;
+export const dubEngines = [
+  { value: "omni_voice", label: "OmniVoice Q8" },
+  { value: "qwen", label: "Qwen3-TTS" },
+];
+export type Engine = "qwen" | "omni_voice";
+export type DubCue = { id: string; start: number; end: number; speaker: string; source: string; translation: string; speech?: string; take?: number };
+export type DubName = { word: string; sourceWord: string; cueId: string; readings: string[]; selected: string | null };
+type Voice = { model: string; preset: string };
+type DubOptions = { sourcePath: string; duration: number; outputName: string; cues: DubCue[]; voices: Record<string, Voice>; engine: Engine; pronunciations: DubName[] };
+type DubResult = { projectPath: string; outputPath: string; options: DubOptions; timing: { duration: number; cues: { id: string; start: number; end: number; overrun: number; sourceOverlap?: number }[] } };
+type Prepared = { originalPath: string; cleanedPath: string; duration: number };
+type Transcript = { language: string; cues: { start: number; end: number; text: string; speaker?: string }[]; warnings?: string[] };
+type Notice = { severity: "failure" | "setup" | "cancelled" | "success"; title: string; message: string; model?: string; retry?: () => void };
+type Status = { installed: boolean; speakerModelReady?: boolean };
+
+const sourceExtensions = ["wav", "mp3", "flac", "m4a", "aac", "ogg", "opus", "mp4", "mov", "mkv", "webm", "avi"];
+function sourceName(path: string) { return fileName(path).replace(/\.[^.]+$/, ""); }
+function pattern(word: string) {
+  const escaped = word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return new RegExp(`(?<![\\p{L}\\p{N}])${escaped}(?![\\p{L}\\p{N}])`, "giu");
+}
+export function pronunciationPattern(words: string[]) {
+  const alternatives = words.filter(Boolean).sort((a, b) => b.length - a.length)
+    .map(word => pattern(word).source);
+  return alternatives.length ? new RegExp(alternatives.join("|"), "giu") : undefined;
+}
+export function mentionCount(word: string, cues: DubCue[]) {
+  return cues.reduce((count, cue) => count + (cue.translation.match(pattern(word))?.length ?? 0), 0);
+}
+export function spokenCue(cue: DubCue, names: DubName[]) {
+  const terms = names.filter(name => name.selected && name.word);
+  const match = pronunciationPattern(terms.map(term => term.word));
+  if (!match) return cue.translation;
+  const replacements = new Map(terms.map(term => [term.word.toLowerCase(), term.selected!]));
+  return cue.translation.replace(match, part => replacements.get(part.toLowerCase()) ?? part);
+}
+function defaultVoice(index: number) { return dubPresets[index % dubPresets.length]; }
+function voicesFor(cues: DubCue[], selected: Record<string, string>) {
+  const speakers = [...new Set(cues.map(cue => cue.speaker).filter(Boolean))]
+    .sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
+  return Object.fromEntries(speakers.map((speaker, index) => {
+    const number = Number(/^speaker-(\d+)$/.exec(speaker)?.[1]);
+    const voiceIndex = Number.isSafeInteger(number) && number > 0 ? number - 1 : index;
+    return [speaker, { model: "qwen_06", preset: selected[speaker] || defaultVoice(voiceIndex) }];
+  }));
+}
+export function subtitleTime(seconds: number, separator = ".") {
+  const ms = Math.max(0, Math.round(seconds * 1000));
+  const pad = (n: number, width = 2) => String(n).padStart(width, "0");
+  return `${pad(Math.floor(ms / 3600000))}:${pad(Math.floor(ms / 60000) % 60)}:${pad(Math.floor(ms / 1000) % 60)}${separator}${pad(ms % 1000, 3)}`;
+}
+function subtitleText(result: DubResult) {
+  const times = new Map(result.timing.cues.map(cue => [cue.id, cue]));
+  return result.options.cues.map((cue, i) => {
+    const time = times.get(cue.id) ?? cue;
+    return `${i + 1}\n${subtitleTime(time.start, ",")} --> ${subtitleTime(time.end, ",")}\n${cue.translation}\n`;
+  }).join("\n");
+}
+
+function useOperation(jobs: JobTracker, activeJobs: RunningJob[]) {
+  const current = useRef("");
+  const cancelled = useRef(false);
+  const [id, setId] = useState("");
+  const [step, setStep] = useState("");
+  return {
+    active: activeJobs.find(job => job.id === id),
+    running: Boolean(id),
+    step,
+    blocked: () => Boolean(current.current),
+    start(source: string, label: string) {
+      if (current.current) return null;
+      const next = jobs.begin({ category: "audio", action: "translate_audio", source, sourceLabel: fileName(source), label });
+      if (!next) return null;
+      current.current = next;
+      cancelled.current = false;
+      setId(next);
+      setStep(label);
+      return next;
+    },
+    finish(jobId: string) { jobs.finish(jobId); current.current = ""; setId(""); },
+    report: setStep,
+    check() { if (cancelled.current) throw new Error("Audio job cancelled."); },
+    cancel() { cancelled.current = true; if (current.current) void jobs.cancel(current.current); },
+  };
+}
+
+export function useAudioTranslation(jobs: JobTracker, activeJobs: RunningJob[], appendLog: (message: string) => void) {
+  const work = useOperation(jobs, activeJobs);
+  const [source, setSource] = useState("");
+  const [prepared, setPrepared] = useState<Prepared>();
+  const [sourcePreview, setSourcePreview] = useState("");
+  const [cues, setCues] = useState<DubCue[]>([]);
+  const [names, setNames] = useState<DubName[]>([]);
+  const [voiceSelection, setVoiceSelection] = useState<Record<string, string>>({});
+  const [engine, setEngine] = useState<Engine>("omni_voice");
+  const [outputName, setOutputName] = useState("translated_audio.wav");
+  const [tab, setTab] = useState<"transcript" | "pronunciations">("transcript");
+  const [approved, setApproved] = useState(false);
+  const [namesDirty, setNamesDirty] = useState(false);
+  const [result, setResult] = useState<DubResult>();
+  const [review, setReview] = useState(false);
+  const [notice, setNotice] = useState<Notice>();
+  const [warning, setWarning] = useState("");
+  const [audition, setAudition] = useState<{ key: string; path: string }>();
+  const [notification, setNotification] = useState<{ id: number; kind: "success" | "failure" }>();
+  const notificationId = useRef(0);
+
+  const voices = useMemo(() => voicesFor(cues, voiceSelection), [cues, voiceSelection]);
+  const transcriptReady = cues.length > 0 && cues.every(cue => cue.speaker && cue.translation.trim());
+  const ready = transcriptReady && approved && names.every(name => name.selected !== null);
+  const resultIsCurrent = useMemo(() => {
+    const saved = result?.options;
+    if (!saved || saved.engine !== engine || saved.cues.length !== cues.length) return false;
+    if (Object.entries(voices).some(([speaker, voice]) =>
+      saved.voices[speaker]?.preset !== voice.preset || saved.voices[speaker]?.model !== voice.model
+    )) return false;
+    return cues.every((cue, index) => {
+      const previous = saved.cues[index];
+      return cue.id === previous.id && cue.speaker === previous.speaker &&
+        cue.start === previous.start && cue.end === previous.end && (cue.take ?? 0) === (previous.take ?? 0) &&
+        cue.translation === previous.translation &&
+        spokenCue(cue, names) === (previous.speech ?? spokenCue(previous, saved.pronunciations ?? []));
+    });
+  }, [cues, engine, names, result, voices]);
+  const settingsReady = async (command: string, args: Record<string, unknown>, model: string) => {
+    const status = await invoke<Status>(command, args);
+    if (!status.installed) {
+      setNotice({ severity: "setup", title: `${model} setup required`, message: `Install or repair ${model} in Settings → Tool catalog → Audio.`, model });
+      return null;
+    }
+    return status;
+  };
+  function fail(error: unknown, title: string, retry?: () => void) {
+    const message = String(error);
+    if (/cancelled/i.test(message)) {
+      setNotice({ severity: "cancelled", title: "Job cancelled", message: "Your source and review are ready to use again." });
+    } else {
+      appendLog(`Translate audio: ${message}`);
+      setNotice({ severity: "failure", title, message: message.split("\n")[0], retry });
+      setNotification({ id: ++notificationId.current, kind: "failure" });
+    }
+  }
+  function reset() {
+    if (work.blocked()) return;
+    setSource(""); setPrepared(undefined); setSourcePreview(""); setCues([]); setNames([]);
+    setVoiceSelection({}); setOutputName("translated_audio.wav");
+    setApproved(false); setNamesDirty(false); setTab("transcript"); setResult(undefined);
+    setReview(false); setNotice(undefined); setWarning(""); setAudition(undefined);
+  }
+  function select(path: string) {
+    if (work.blocked()) return;
+    reset();
+    setSource(path);
+    setOutputName(`${sourceName(path)}_es.wav`);
+  }
+  async function choose() {
+    try {
+      const path = await open({ multiple: false, filters: [{ name: "Audio or video", extensions: sourceExtensions }] });
+      if (typeof path === "string") select(path);
+    } catch (e) { fail(e, "Could not open source"); }
+  }
+  async function openProject() {
+    if (work.blocked()) return;
+    try {
+      const path = await open({ multiple: false, filters: [{ name: "Audio translation project", extensions: ["json"] }] });
+      if (typeof path !== "string") return;
+      const saved = await invoke<DubResult>("open_audio_translation_project", { path });
+      reset();
+      const options = saved.options;
+      setSource(options.sourcePath);
+      setPrepared({ originalPath: options.sourcePath, cleanedPath: options.sourcePath, duration: options.duration });
+      setCues(options.cues);
+      setNames(options.pronunciations ?? []);
+      setVoiceSelection(Object.fromEntries(Object.entries(options.voices).map(([id, voice]) => [id, voice.preset])));
+      setOutputName(options.outputName);
+      setEngine(options.engine);
+      setResult(saved); setApproved(true); setReview(true);
+    } catch (e) { fail(e, "Could not open project"); }
+  }
+  async function originalPreview(cue: Pick<DubCue, "start" | "end">, path = prepared?.originalPath) {
+    if (!path) throw new Error("Process the source audio first.");
+    return invoke<string>("prepare_dub_original", { path, start: cue.start, end: Math.min(cue.end, cue.start + 15) });
+  }
+  async function process() {
+    if (!source) return;
+    const id = work.start(source, "Processing source audio");
+    if (!id) return;
+    setNotice(undefined); setWarning(""); setAudition(undefined);
+    try {
+      const whisper = await settingsReady("transcription_status", { device: "cpu" }, "WhisperX");
+      if (!whisper || !await settingsReady("audio_model_status", { model: "bandit" }, "BANDIT") ||
+          !await settingsReady("audio_model_status", { model: "deepfilter" }, "DeepFilterNet")) return;
+      const provider = await invoke<{ configured: boolean; credentialError?: string }>("deepseek_key_status");
+
+      if (!provider.configured && !await settingsReady("audio_generation_status", { model: "translation_qwen_4b" }, "Qwen 4B · Local translation")) return;
+      work.check();
+      const media = await invoke<Prepared>("prepare_voice_to_voice_source", { path: source, purpose: "dubbing", jobId: id });
+      work.check();
+      work.report("Transcribing cleaned dialogue…");
+      let transcript = await invoke<Transcript>("run_transcription", { jobId: id, options: {
+        source: media.cleanedPath, start: 0, end: media.duration, model: "small", device: "cpu", language: "en", saveProject: false,
+      } });
+      work.check();
+      const warnings = [...(transcript.warnings ?? [])];
+      if (provider.credentialError) warnings.push("The credential store was unavailable, so translation used local Qwen.");
+      if (whisper.speakerModelReady) {
+        try {
+          work.report("Detecting speakers…");
+          transcript = await invoke<Transcript>("detect_transcript_speakers", { device: "cpu", project: transcript, jobId: id, saveProject: false });
+        } catch (e) { work.check(); warnings.push(String(e).split("\n")[0]); }
+      }
+      work.check();
+      const timed = transcript.cues
+        .map(cue => ({ ...cue, start: Math.max(0, cue.start), end: Math.min(cue.end, media.duration) }))
+        .filter(cue => cue.text.trim() && cue.start < cue.end)
+        .sort((a, b) => a.start - b.start);
+      if (!timed.length) throw new Error("No timed speech was detected.");
+      const hasSpeakerLabels = timed.some(cue => cue.speaker);
+      if (!hasSpeakerLabels) {
+        warnings.push("Automatic detection supplied no speaker labels. Review the transcript and add speakers as needed.");
+      }
+      const speakerIds = new Map<string, string>();
+      for (const { speaker } of timed) {
+        if (speaker && !speakerIds.has(speaker)) speakerIds.set(speaker, `speaker-${speakerIds.size + 1}`);
+      }
+      if (speakerIds.size > MAX_DUB_SPEAKERS) {
+        throw new Error(`This recording has more than ${MAX_DUB_SPEAKERS} detected speakers. Choose a shorter section.`);
+      }
+      const draft = timed.map((cue, index): DubCue => ({
+        id: `cue-${index + 1}`, start: cue.start, end: cue.end,
+        speaker: hasSpeakerLabels ? speakerIds.get(cue.speaker ?? "") ?? "" : "speaker-1",
+        source: cue.text.trim(), translation: "",
+      }));
+      work.report("Translating the transcript…");
+      const translated = await invoke<string[]>("translate_audio_lines", { jobId: id, lines: draft.map(cue => ({
+        text: cue.source, speaker: cue.speaker || undefined, seconds: Math.max(0.05, cue.end - cue.start),
+      })) });
+      work.check();
+      const reviewed = draft.map((cue, i) => ({ ...cue, translation: translated[i] }));
+      work.report("Flagging pronunciations…");
+      const flags = await invoke<DubName[]>("review_audio_pronunciations", { jobId: id, cues: reviewed });
+      work.check();
+      const clip = await originalPreview({ start: 0, end: Math.min(media.duration, 15) }, media.originalPath)
+        .catch(error => { warnings.push(`Source preview unavailable: ${String(error).split("\n")[0]}`); return ""; });
+      work.check();
+      setPrepared(media); setSourcePreview(clip); setCues(reviewed); setNames(flags);
+      setWarning(warnings.join(" ")); setTab("transcript"); setApproved(false);
+      setNamesDirty(false); setResult(undefined); setReview(false);
+    } catch (e) { fail(e, "Source processing failed", () => void process()); }
+    finally { work.finish(id); }
+  }
+  function editCue(id: string, change: Partial<Pick<DubCue, "translation" | "speaker">>) {
+    if (work.blocked()) return;
+    setCues(previous => previous.map(cue => cue.id === id ? { ...cue, ...change } : cue));
+    setApproved(false);
+    if (change.translation !== undefined) setNamesDirty(true);
+  }
+  async function approve() {
+    if (!transcriptReady || work.blocked()) return;
+    if (namesDirty) {
+      const id = work.start(source, "Checking edited pronunciations");
+      if (!id) return;
+      setNotice(undefined);
+      try {
+        const flags = await invoke<DubName[]>("review_audio_pronunciations", { jobId: id, cues });
+        work.check();
+        const previous = new Map(names.map(name => [name.word.toLowerCase(), name.selected]));
+        setNames(flags.map(name => ({ ...name, selected: previous.get(name.word.toLowerCase()) ?? null })));
+        setNamesDirty(false);
+      } catch (e) { fail(e, "Could not review pronunciations", () => void approve()); return; }
+      finally { work.finish(id); }
+    }
+    setApproved(true);
+  }
+  function useReading(word: string, reading: string) {
+    setNames(previous => previous.map(name => name.word === word ? { ...name, selected: reading } : name));
+  }
+  function useSuggestions() {
+    setNames(previous => previous.map(name => ({ ...name, selected: name.selected ?? name.readings[0] ?? name.word })));
+  }
+  async function checkEngine(choice: Engine) {
+    return await settingsReady("audio_generation_status", { model: "qwen_06" }, "Qwen3-TTS · 0.6B CustomVoice") &&
+      (choice === "qwen" || await settingsReady("audio_generation_status", { model: "omnivoice_q8" }, "OmniVoice Q8"));
+  }
+  async function playReading(name: DubName, reading: string, choice: Engine, key: string) {
+    const cue = cues.find(item => item.id === name.cueId && mentionCount(name.word, [item])) ??
+      cues.find(item => mentionCount(name.word, [item]));
+    if (!prepared || !cue || !reading.trim()) return;
+    if (!cue.speaker) {
+      setTab("transcript");
+      setNotice({ severity: "setup", title: "Speaker assignment required",
+        message: "Assign a speaker to this line in Transcript to preview its pronunciation." });
+      return;
+    }
+    const id = work.start(source, "Preparing pronunciation preview");
+    if (!id) return;
+    setNotice(undefined); setAudition(undefined);
+    try {
+      if (!await checkEngine(choice)) return;
+      work.check();
+      const duration = Math.max(0.5, Math.min(20, cue.end - cue.start));
+      const sample = { ...cue, start: 0, end: duration, speech: spokenCue(cue, [{ ...name, selected: reading }]) };
+      const path = await invoke<string>("preview_audio_translation", { jobId: id, options: {
+        sourcePath: prepared.originalPath, outputName: "preview.wav", duration, cues: [sample], voices, engine: choice,
+      } });
+      work.check();
+      setAudition({ key, path });
+    } catch (e) { fail(e, "Pronunciation preview failed", () => void playReading(name, reading, choice, key)); }
+    finally { work.finish(id); }
+  }
+  async function render() {
+    if (!ready || !prepared || !source) return;
+    const id = work.start(source, result ? "Updating affected lines" : "Rendering dub");
+    if (!id) return;
+    setNotice(undefined); setAudition(undefined);
+    try {
+      if (!await checkEngine(engine)) return;
+      work.check();
+      const options: DubOptions = { sourcePath: prepared.originalPath, duration: prepared.duration, outputName,
+        cues: cues.map(cue => ({ ...cue, speech: spokenCue(cue, names) })), voices, engine, pronunciations: names };
+      const saved = await invoke<DubResult>("render_audio_translation", { options, previousProject: result?.projectPath, jobId: id });
+      setResult(saved); setTab("transcript"); setReview(true);
+      const shifted = saved.timing.cues.some(cue => cue.start - (cues.find(sourceCue => sourceCue.id === cue.id)?.start ?? cue.start) > 0.15);
+      setWarning(shifted ? "Some lines needed extra room to finish. Their subtitles follow the rendered speech timing." : "");
+      setNotice({ severity: "success", title: "Dub ready", message: "Your dubbed audio and project were saved to the Audio output folder." });
+      setNotification({ id: ++notificationId.current, kind: "success" });
+    } catch (e) { fail(e, "Dub rendering failed", () => void render()); }
+    finally { work.finish(id); }
+  }
+  async function exportResult(subtitles: boolean) {
+    if (!result) return;
+    try {
+      const path = subtitles
+        ? await invoke<string>("export_transcript", { path: `${sourceName(outputName)}.srt`, text: subtitleText(result), media: "audio" })
+        : await invoke<string>("export_audio_translation", { projectPath: result.projectPath, outputName });
+      setNotice({ severity: "success", title: subtitles ? "Subtitles exported" : "Dub exported", message: path });
+    } catch (e) { fail(e, subtitles ? "Subtitle export failed" : "Audio export failed"); }
+  }
+  return { work, source, prepared, sourcePreview, cues, names, voices, voiceSelection, engine, setEngine, outputName, setOutputName,
+    tab, setTab, approved, transcriptReady, ready, result, resultIsCurrent, review, setReview, notice, warning, audition, setAudition,
+    notification, reset, select, choose, openProject, originalPreview, process, editCue, approve, useReading,
+    useSuggestions, playReading, render, exportResult, setVoiceSelection,
+    previewFailed: (error: unknown) => fail(error, "Audio preview unavailable"),
+  };
+}

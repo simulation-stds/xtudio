@@ -15,6 +15,8 @@ export const generationModels = {
   stable_audio: "Stable Audio Open Small",
   sensevoice: "SenseVoice",
   phoneme_aligner: "Phoneme alignment",
+  translation_qwen_4b: "Qwen 4B · Local translation",
+  omnivoice_q8: "OmniVoice Q8",
 } as const;
 export const generationVariantTitles = {
   qwen_06: "Qwen3-TTS · 0.6B CustomVoice",
@@ -25,6 +27,8 @@ export const generationVariantTitles = {
   stable_audio: "Stable Audio Open Small",
   sensevoice: "SenseVoice",
   phoneme_aligner: "Phoneme alignment",
+  translation_qwen_4b: "Qwen 4B · Local translation",
+  omnivoice_q8: "OmniVoice Q8",
 } as const;
 export type GenerationModel = keyof typeof generationModels;
 export type VoiceMode = "preset" | "clone" | "design" | "voice_to_voice";
@@ -156,7 +160,7 @@ export function useAudioGeneration({
   const generating = activeJobs.some(
     (job) =>
       job.category === "audio" &&
-      (isAudioGeneration(job.action) || job.action === "voice_sample"),
+      (isAudioGeneration(job.action) || job.action === "voice_sample" || job.action === "translate_audio"),
   );
   const update = (patch: Partial<GenerationOptions>) =>
     (sound ? setEffects : setVoice)((old) => ({ ...old, ...patch }));
@@ -189,7 +193,7 @@ export function useAudioGeneration({
       ({ payload }) => {
         if (
           payload.stage ===
-          (busy === "stable_audio" ? "Stable Audio Open Small" : busy === "sensevoice" ? "SenseVoice" : busy === "phoneme_aligner" ? "Phoneme alignment" : "Qwen3-TTS")
+          (busy === "stable_audio" ? "Stable Audio Open Small" : busy === "sensevoice" ? "SenseVoice" : busy === "phoneme_aligner" ? "Phoneme alignment" : (busy === "translation_qwen_4b" || busy === "omnivoice_q8") ? generationVariantTitles[busy] : "Qwen3-TTS")
         )
           setSetupStep(payload.message);
       },
@@ -230,7 +234,7 @@ export function useAudioGeneration({
         jobId: id,
       });
       setStatuses((old) => ({ ...old, [model]: status }));
-      if (!uninstall && model !== "stable_audio" && model !== "sensevoice" && model !== "phoneme_aligner") {
+      if (!uninstall && model !== "stable_audio" && model !== "sensevoice" && model !== "phoneme_aligner" && model !== "translation_qwen_4b" && model !== "omnivoice_q8") {
         setVoice((old) => ({
           ...old,
           model,

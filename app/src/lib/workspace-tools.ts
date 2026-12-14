@@ -88,6 +88,7 @@ export const workspaceTools: Record<ToolCategory, { label: string; icon: typeof 
         { label: "Generate", icon: Sparkles, tools: [
           { id: "generate_voice", label: "Generate voice", description: "Create speech locally with Qwen3-TTS." },
           { id: "sound_effects", label: "Sound effects", description: "Generate sound effects with Stable Audio Open Small." },
+          { id: "translate_audio", label: "Translate audio", description: "Translate and dub an audio or video recording." },
         ] },
       ],
     ],
