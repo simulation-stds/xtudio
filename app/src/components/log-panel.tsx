@@ -1,4 +1,5 @@
-import { useId, useRef, useState } from "react";
+import { useId, useLayoutEffect, useRef, useState } from "react";
+import type { LogEntry, LogKind } from "@/lib/job-log";
 import type { Transcription } from "@/hooks/use-transcription";
 import { formatEtaDuration, type EtaEstimate } from "@/lib/eta";
 import { Activity, Terminal, X } from "lucide-react";
@@ -9,7 +10,7 @@ import { useJobActivity } from "@/hooks/use-running-jobs";
 
 type LogPanelProps = {
   transcription?: Transcription;
-  lines: string[];
+  lines: LogEntry[];
   onRetryToolChecks?: () => void;
   eta?: EtaEstimate;
   progress?: number;
@@ -82,12 +83,65 @@ export function LogPanel({ transcription, lines, onRetryToolChecks, eta, progres
               <div className="job-step" title={step}>{step}</div>
             </div>
           )}
-          <div className="log-scroll">
-            {onRetryToolChecks && <SecondaryButton type="button" size="sm" onClick={onRetryToolChecks}>Retry checks</SecondaryButton>}
-            <pre>{lines.join("\n")}</pre>
-          </div>
+          {onRetryToolChecks && <div className="log-retry"><SecondaryButton type="button" size="sm" onClick={onRetryToolChecks}>Retry checks</SecondaryButton></div>}
+          <TerminalTranscript entries={lines} />
         </aside>
       )}
+    </div>
+  );
+}
+
+const terminalLabels: Record<LogKind, string> = {
+  info: "INFO",
+  detail: "[worker]",
+  run: "RUN",
+  check: "CHECK",
+  progress: "PROG",
+  ok: "OK",
+  saved: "SAVED",
+  warning: "WARN",
+  error: "ERROR",
+  cancelled: "STOP",
+};
+
+const terminalTime = new Intl.DateTimeFormat("en-GB", {
+  hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23",
+});
+
+function TerminalTranscript({ entries }: { entries: LogEntry[] }) {
+  const scroll = useRef<HTMLDivElement>(null);
+  const followsOutput = useRef(true);
+
+  useLayoutEffect(() => {
+    const pane = scroll.current;
+    if (pane && followsOutput.current) pane.scrollTop = pane.scrollHeight;
+  }, [entries]);
+
+  return (
+    <div
+      className="log-scroll"
+      ref={scroll}
+      role="region"
+      aria-label="Terminal output"
+      tabIndex={0}
+      onScroll={(event) => {
+        const pane = event.currentTarget;
+        followsOutput.current = pane.scrollHeight - pane.clientHeight - pane.scrollTop <= 12;
+      }}
+    >
+      <div className="terminal-transcript">
+        {entries.map(entry => (
+          <div className="terminal-line" data-kind={entry.kind} key={entry.id}>
+            <time dateTime={new Date(entry.time).toISOString()}>{terminalTime.format(entry.time)}{" "}</time>
+            <span className="terminal-label">{terminalLabels[entry.kind]}{" "}</span>
+            <span className="terminal-message">
+              {entry.source && <span className="terminal-source">{entry.source} · </span>}
+              {entry.message}
+              {entry.condensed > 0 && <span className="terminal-condensed">{"\n"}{entry.condensed} earlier {entry.condensed === 1 ? "update" : "updates"} condensed</span>}
+            </span>
+          </div>
+        ))}
+      </div>
     </div>
   );
 }

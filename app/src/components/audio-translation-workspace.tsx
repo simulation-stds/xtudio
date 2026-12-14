@@ -1,3 +1,4 @@
+import type { LogEntry } from "@/lib/job-log";
 import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { ChevronDown, FolderOpen, Play, UserRound } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -119,7 +120,7 @@ function PronunciationCard({ dub, item, expanded, onExpand, player, setPlayer }:
 }
 
 export function AudioTranslationWorkspace({ dub, onSettings, transcription, log }: {
-  dub: Dubbing; onSettings: (model: string) => void; transcription: Transcription; log: string[];
+  dub: Dubbing; onSettings: (model: string) => void; transcription: Transcription; log: LogEntry[];
 }) {
   const [activeCue, setActiveCue] = useState("");
   const [activeName, setActiveName] = useState("");

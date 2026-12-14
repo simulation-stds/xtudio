@@ -1,3 +1,4 @@
+import type { LogEntry } from "@/lib/job-log";
 import { SkinEnhanceActions, SkinEnhanceControls, SkinEnhanceStatus } from "@/components/sidebars/skin-enhance-controls";
 import { useEffect, useState } from "react";
 import { VosrControls, VosrJobStatus, VosrReviewActions } from "@/components/sidebars/vosr-controls";
@@ -34,7 +35,7 @@ type ImageWorkspaceProps = {
   onOpenFlux2Setup: () => void;
   devices: RealEsrganDevice[];
   preferredModelDevice: string;
-  log: string[];
+  log: LogEntry[];
   onRetryToolChecks?: () => void;
   jobProgress: number;
   jobStep: string;

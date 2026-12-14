@@ -7,7 +7,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import { baseName, fileName, localAssetSrc } from "@/lib/media-utils";
 import { isAudioModel } from "@/hooks/use-audio-models";
-import { appendTailLog } from "@/lib/job-log";
+import { appendTailLog, type AppendLog } from "@/lib/job-log";
 
 export type AudioModelOutput = { label: string; path: string };
 
@@ -31,7 +31,7 @@ export type AudioMetadata = {
 };
 
 type UseAudioToolsArgs = {
-  appendLog: (message: string) => void;
+  appendLog: AppendLog;
   resetJobProgress: () => void;
   jobs: JobTracker;
   activeJobs: RunningJob[];

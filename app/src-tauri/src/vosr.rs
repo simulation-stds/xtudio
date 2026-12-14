@@ -279,7 +279,10 @@ fn run(
     stage: &str,
     log: &mut String,
 ) -> Result<(), String> {
-    run_worker(app, command, "VOSR 2.0", stage, log)
+    emit_progress_detail(app, "VOSR 2.0", "Started".into(), None, Some(stage));
+    run_worker(app, command, "VOSR 2.0", stage, log)?;
+    emit_progress_detail(app, "VOSR 2.0", "Finished".into(), None, Some(stage));
+    Ok(())
 }
 
 fn run_worker(
