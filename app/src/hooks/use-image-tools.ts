@@ -11,7 +11,7 @@ import { usePaletteActions } from "@/hooks/use-palette-actions";
 import { defaultDitherSettings, defaultImageCompressorSettings, defaultPaletteSettings, type DitherSettings, type ImageCompressorSettings, type PaletteResult, type PaletteSettings, type ToolCategory } from "@/lib/app-options";
 import type { DitherViewport } from "@/lib/dither";
 import { computeGenerativeHeight } from "@/lib/generative-sizing";
-import { appendTailLog } from "@/lib/job-log";
+import { appendTailLog, type AppendLog } from "@/lib/job-log";
 import { fileName, localAssetSrc } from "@/lib/media-utils";
 import { defaultModelDevice, resolveModelDevice } from "@/lib/model-devices";
 import type { DetectedSkinMask, SkinCrop, SkinDetectionMode, SkinStroke } from "@/lib/skin-mask";
@@ -62,7 +62,7 @@ type UseImageToolsArgs = {
   toolCategory: ToolCategory;
   preferredModelDevice: string;
   preferredCudaDevice: string;
-  appendLog: (message: string) => void;
+  appendLog: AppendLog;
   resetJobProgress: () => void;
   jobs: JobTracker;
   activeJobs: RunningJob[];

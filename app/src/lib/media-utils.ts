@@ -1,10 +1,5 @@
 ﻿import { convertFileSrc } from "@tauri-apps/api/core";
 
-type ProgressLike = {
-  stage: string;
-  message: string;
-};
-
 type ImageSourceLike = {
   dataUrl?: string;
   data_url?: string;
@@ -65,13 +60,6 @@ export function socialExtension(format: string) {
   if (format === "webp") return ".webp";
   if (format === "apng") return ".apng";
   return ".mp4";
-}
-
-export function formatProgressEvent(event: ProgressLike) {
-  if (event.stage === "Upscale frames" && /^Upscaling frame: \d+$/.test(event.message)) {
-    return event.message;
-  }
-  return `${event.stage}: ${event.message}`;
 }
 
 export function imageSource(item: ImageSourceLike) {

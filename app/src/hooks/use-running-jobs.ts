@@ -1,3 +1,4 @@
+import type { AppendLog } from "@/lib/job-log";
 import { createContext, useCallback, useContext, useMemo, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import type { ToolCategory } from "@/lib/app-options";
@@ -21,7 +22,7 @@ export function jobKey(category: ToolCategory, action: string, source: string) {
   return JSON.stringify([category, action, source]);
 }
 
-export function useRunningJobs(appendLog: (message: string) => void) {
+export function useRunningJobs(appendLog: AppendLog) {
   const [active, setActive] = useState<RunningJob[]>([]);
   const registered = useRef(new Map<string, { key: string; cancel?: () => Promise<boolean> }>());
   const pendingCancel = useRef(new Set<string>());
@@ -60,9 +61,9 @@ export function useRunningJobs(appendLog: (message: string) => void) {
     try {
       const accepted = entry.cancel ? await entry.cancel() : await invoke<boolean>("cancel_job", { jobId: id });
       if (accepted || !registered.current.has(id)) return;
-      appendLog("The job could not be cancelled. It may have finished.");
+      appendLog("The job could not be cancelled. It may have finished.", { operationId: id, kind: "warning" });
     } catch (error) {
-      appendLog(`Could not cancel job: ${String(error)}`);
+      appendLog(`Could not cancel job: ${String(error)}`, { operationId: id, kind: "error" });
     }
     pendingCancel.current.delete(id);
     setActive(jobs => jobs.map(job => job.id === id ? { ...job, cancelling: false } : job));

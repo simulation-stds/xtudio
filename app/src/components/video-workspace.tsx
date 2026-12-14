@@ -1,3 +1,4 @@
+import type { LogEntry } from "@/lib/job-log";
 import { useEffect, useState } from "react";
 import { VideoEffectsComparison } from "@/components/previews/video-effects-comparison";
 import { SubtitleCaption, SubtitleEditor, SubtitleTimeline } from "@/components/transcription-tools";
@@ -49,7 +50,7 @@ type VideoWorkspaceProps = {
   modelCompare: ReturnType<typeof useModelCompare>;
   derivedState: ReturnType<typeof useDerivedUiState>;
   preferredModelDevice: string;
-  log: string[];
+  log: LogEntry[];
   onRetryToolChecks?: () => void;
   onOpenUpscaleSetup: (engine?: "realesrgan" | "flashvsr") => void;
   onOpenMuseTalkSetup: () => void;

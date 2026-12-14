@@ -1,3 +1,4 @@
+import type { LogEntry } from "@/lib/job-log";
 import { useRef } from "react";
 import type { Transcription } from "@/hooks/use-transcription";
 import { SubtitleEditor } from "@/components/transcription-tools";
@@ -25,7 +26,7 @@ export function AudioWorkspace({
   modelReady: boolean;
   onOpenAudioSettings: () => void;
   onOpenFonts: () => void;
-  log: string[];
+  log: LogEntry[];
   onRetryToolChecks?: () => void;
   jobProgress: number;
   jobStep: string;

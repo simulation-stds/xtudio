@@ -1,3 +1,4 @@
+import type { AppendLog } from "@/lib/job-log";
 import { outputFileName, outputNameStem } from "@/lib/output-filename";
 import type { JobTracker } from "@/hooks/use-running-jobs";
 import { fileName } from "@/lib/media-utils";
@@ -19,7 +20,7 @@ type Status = { installed: boolean; path: string; gpuAvailable: boolean;
 type Context = { media: "video" | "audio"; outputName: string; frame?: { width: number; height: number }; enabled: boolean; source: string; duration: number; start: number; end: number; currentTime: number; seek: (time: number) => void; blocked: boolean };
 export type Transcription = ReturnType<typeof useTranscription>;
 
-export function useTranscription(context: Context, appendLog: (message: string) => void, jobs: JobTracker) {
+export function useTranscription(context: Context, appendLog: AppendLog, jobs: JobTracker) {
   const fontLibrary = useSubtitleFonts();
   const captionExport = useCaptionExport(jobs);
   const jobRef = useRef<string | null>(null);
@@ -81,7 +82,8 @@ export function useTranscription(context: Context, appendLog: (message: string) 
     const unlisten = listen<{ jobId?: string | null; message: string }>("transcription-progress", ({ payload }) => {
       if (payload.jobId && payload.jobId !== jobRef.current) return;
       if (payload.jobId) jobs.update(payload.jobId, null, payload.message);
-      setStep(payload.message); appendLog(`WhisperX: ${payload.message}`);
+      setStep(payload.message);
+      appendLog(payload.message, { source: "WhisperX", operationId: payload.jobId });
     });
     return () => { void unlisten.then(f => f()).catch(() => {}); };
   }, [appendLog, jobs]);

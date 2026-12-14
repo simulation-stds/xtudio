@@ -1,3 +1,4 @@
+import type { AppendLog } from "@/lib/job-log";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { open } from "@tauri-apps/plugin-dialog";
@@ -94,7 +95,7 @@ export function useAudioGeneration({
   visible: boolean;
   jobs: JobTracker;
   activeJobs: RunningJob[];
-  appendLog: (message: string) => void;
+  appendLog: AppendLog;
   loadPreview: (path: string) => Promise<void>;
 }) {
   const [reuseError, setReuseError] = useState("");
@@ -319,7 +320,17 @@ export function useAudioGeneration({
       setVoice(old => ({ ...old, voiceMode: "voice_to_voice", sourceAudioPath: source, originalSourcePath: prepared.originalPath, sourceDuration: prepared.duration, sourceWords: words, deliveryAnalysis: analysis, prompt: words.map(w => w.word.trim()).join(" "), language: languages[project.language] ?? "Auto" }));
       setReview(false);
       if (project.warnings?.length) appendLog(`Voice transcription: ${project.warnings.join(" ")}`);
-    } catch (e) { const message = String(e); if (/cancelled/i.test(message)) setCancelled(true); else setError(message); }
+    } catch (e) {
+      const message = String(e);
+      const logContext = { source: "Source audio", operationId: sourceJob.current };
+      if (/cancelled/i.test(message)) {
+        setCancelled(true);
+        appendLog("Source processing cancelled", { ...logContext, kind: "cancelled" });
+      } else {
+        setError(message);
+        appendLog(message, { ...logContext, kind: "error" });
+      }
+    }
     finally { if (sourceJob.current) { jobs.finish(sourceJob.current); sourceJob.current = null; } guard.current = false; setTranscribingSource(false); }
   }
   async function cancelSource() { sourceCancel.current = true; if (sourceJob.current) await jobs.cancel(sourceJob.current); }
@@ -351,6 +362,8 @@ export function useAudioGeneration({
       guard.current = false;
       return;
     }
+    const logContext = { operationId: id, source: sound ? "Sound effects" : "Voice generation" };
+    appendLog(sound ? "Generating sound effects" : "Generating speech", { ...logContext, kind: "run" });
     try {
       const output = await invoke<GenerationResult>("run_audio_generation", {
         options: snapshot,
@@ -362,7 +375,7 @@ export function useAudioGeneration({
         setEnabledTakes([output.outputs[0].path]);
         setTake(0);
       }
-      appendLog(`Audio complete: ${output.projectPath}`);
+      appendLog(output.outputs.map(take => `${fileName(take.path)}\n${take.path}`).join("\n"), { ...logContext, kind: "saved", notify: "success" });
       void library.refresh();
       if (activeAction.current === action)
         await loadPreview(output.outputs[0].path);
@@ -370,10 +383,10 @@ export function useAudioGeneration({
       const message = String(e);
       if (/cancelled/i.test(message)) {
         if (activeAction.current === action) setCancelled(true);
-        appendLog("Audio job cancelled.");
+        appendLog("Audio job cancelled", { ...logContext, kind: "cancelled" });
       } else {
         if (activeAction.current === action) setError(message);
-        appendLog(`Audio failed: ${message}`);
+        appendLog(message, { ...logContext, kind: "error", notify: "failure" });
       }
     } finally {
       jobs.finish(id);
