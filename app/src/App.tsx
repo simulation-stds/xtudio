@@ -4,6 +4,8 @@ import { useEffect, useRef } from "react";
 import { HelpProvider } from "@/components/app-controls";
 import { AppHeader } from "@/components/app-header";
 import { useAudioGeneration, isAudioGeneration, generationVariantTitles } from "@/hooks/use-audio-generation";
+import { AudioTranslationWorkspace } from "@/components/audio-translation-workspace";
+import { useAudioTranslation } from "@/hooks/use-audio-translation";
 import { AudioGenerationWorkspace } from "@/components/audio-generation-workspace";
 import { AudioWorkspace } from "@/components/audio-workspace";
 import { ImageWorkspace } from "@/components/image-workspace";
@@ -53,6 +55,7 @@ function App() {
     activeJobs: runningJobs.active,
   });
   const generatedAudio = useAudioTools({ appendLog, resetJobProgress, jobs: runningJobs.tracker, activeJobs: runningJobs.active });
+  const dubbing = useAudioTranslation(runningJobs.tracker, runningJobs.active, appendLog);
   const audioGeneration = useAudioGeneration({ action: audioTools.action, visible: toolCategory === "audio", jobs: runningJobs.tracker, activeJobs: runningJobs.active, appendLog, loadPreview: path => generatedAudio.loadAudio(path, undefined, true) });
   const { refresh: refreshAudioModel } = audioModels;
   const audioAction = audioTools.action;
@@ -146,6 +149,17 @@ function App() {
     });
   }, [appSettingsState.savedAppSettings.playNotifications, notification]);
 
+  const lastDubNotification = useRef(0);
+  useEffect(() => {
+    const notification = dubbing.notification;
+    if (!notification || notification.id === lastDubNotification.current) return;
+    lastDubNotification.current = notification.id;
+    if (!appSettingsState.savedAppSettings.playNotifications) return;
+    const audio = new Audio(notification.kind === "failure" ? failSoundUrl : successSoundUrl);
+    audio.volume = 0.85;
+    void audio.play().catch(() => {});
+  }, [appSettingsState.savedAppSettings.playNotifications, dubbing.notification]);
+
   return (
     <RunningJobsContext.Provider value={runningJobs}>
     <HelpProvider showInfoIcons={appSettingsState.appSettings.showInfoIcons}>
@@ -235,7 +249,11 @@ function App() {
             onWhisperSettings={() => settingsState.openToolSettings("audio", "", "WhisperX")}
             onAudioModelSettings={model => settingsState.openToolSettings("audio", "", model === "bandit" ? "BANDIT" : "DeepFilterNet")} />
         )}
-        {toolCategory === "audio" && !isAudioGeneration(audioAction) && (
+        {toolCategory === "audio" && audioAction === "translate_audio" && (
+          <AudioTranslationWorkspace dub={dubbing} transcription={transcription} log={log}
+            onSettings={model => settingsState.openToolSettings("audio", "", model)} />
+        )}
+        {toolCategory === "audio" && audioAction !== "translate_audio" && !isAudioGeneration(audioAction) && (
           <AudioWorkspace
             transcription={transcription}
             audioTools={audioTools}

@@ -65,7 +65,7 @@ function start(playback: StemPlayback, offset: number, rate: number) {
   }
 }
 
-export function AudioStemTracks({ outputs, speed, onSpeedChange, label, renderSettings, independent = false, initialEnabled, onEnabledChange, insetWaveforms = false, loopPlayback = false, hideTransportSettings = false }: {
+export function AudioStemTracks({ outputs, speed, onSpeedChange, label, renderSettings, independent = false, initialEnabled, onEnabledChange, insetWaveforms = false, loopPlayback = false, hideTransportSettings = false, onPreviewError }: {
   outputs: AudioStemOutput[];
   label?: string;
   independent?: boolean;
@@ -74,6 +74,7 @@ export function AudioStemTracks({ outputs, speed, onSpeedChange, label, renderSe
   insetWaveforms?: boolean;
   loopPlayback?: boolean;
   hideTransportSettings?: boolean;
+  onPreviewError?: (error: string) => void;
   speed: number;
   onSpeedChange: (speed: number) => void;
   renderSettings: (onChange: (speed: number) => void) => ReactNode;
@@ -84,6 +85,9 @@ export function AudioStemTracks({ outputs, speed, onSpeedChange, label, renderSe
   const [decoded, setDecoded] = useState<DecodedStem[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const reportError = useRef(onPreviewError);
+  reportError.current = onPreviewError;
+  useEffect(() => { if (error) reportError.current?.(error); }, [error]);
   const [enabled, setEnabled] = useState(true);
   const comparison = outputs.some(({ label }) => label === "Original");
   const [mutedStems, setMutedStems] = useState<string[]>(() =>
@@ -118,6 +122,10 @@ export function AudioStemTracks({ outputs, speed, onSpeedChange, label, renderSe
     })).then((results) => {
       if (abort.signal.aborted) return;
       const stems = results.flatMap((result) => result.status === "fulfilled" ? [result.value] : []);
+      if (reportError.current && stems.length !== outputs.length) {
+        const failed = outputs.filter((_, index) => results[index].status === "rejected");
+        setError(`Could not load ${failed.map(output => output.label).join(" and ")} for playback.`);
+      }
       playback.stems = stems;
       playback.duration = Math.max(0, ...stems.map(({ buffer }) => buffer.duration));
       setDecoded(stems);
@@ -260,7 +268,7 @@ export function AudioStemTracks({ outputs, speed, onSpeedChange, label, renderSe
           );
         })}
       </div>
-      {error && <p role="status">{error}</p>}
+      {error && !onPreviewError && <p role="status">{error}</p>}
       <AudioTransport
         ready={duration > 0} playing={playing} muted={!enabled} currentTime={time} duration={duration}
         onToggle={() => void togglePlayback()} onMute={() => setOutputEnabled(!enabled)}

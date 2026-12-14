@@ -15,6 +15,9 @@ mod subtitle_fonts;
 mod caption_export;
 mod audio_models;
 mod audio_generation;
+mod audio_translation;
+mod credential_store;
+mod deepseek_credentials;
 mod audio_library;
 #[cfg(target_os = "linux")]
 mod audio_generation_session;
@@ -9840,7 +9843,8 @@ pub fn run() {
     let mut builder = tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
-        .manage(audio_models::VideoAudioPreview::default());
+        .manage(audio_models::VideoAudioPreview::default())
+        .manage(audio_translation::DubPreviewFiles::default());
 
     #[cfg(all(debug_assertions, target_os = "linux"))]
     {
@@ -9956,6 +9960,16 @@ pub fn run() {
             audio_generation_session::audio_generation_session_status,
             audio_generation::manage_audio_generation,
             audio_generation::run_audio_generation,
+            audio_translation::translate_audio_lines,
+            audio_translation::review_audio_pronunciations,
+            audio_translation::prepare_dub_original,
+            audio_translation::preview_audio_translation,
+            deepseek_credentials::deepseek_key_status,
+            deepseek_credentials::save_deepseek_key,
+            deepseek_credentials::remove_deepseek_key,
+            audio_translation::render_audio_translation,
+            audio_translation::open_audio_translation_project,
+            audio_translation::export_audio_translation,
             audio_generation::analyze_voice_delivery,
             audio_generation::open_audio_generation_project,
             audio_generation::save_audio_generation_project,

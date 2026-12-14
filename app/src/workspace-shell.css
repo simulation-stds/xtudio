@@ -346,7 +346,7 @@
   background-size: 16px 16px;
 }
 
-.sidebar-alert:is([data-severity="setup"], [data-severity="cancelled"]) {
+.sidebar-alert:is([data-severity="setup"], [data-severity="cancelled"], [data-severity="warning"]) {
   --alert-tint: var(--app-warning);
   --alert-border: var(--app-warning);
 }

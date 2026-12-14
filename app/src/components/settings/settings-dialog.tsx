@@ -16,6 +16,7 @@ import type { AudioGeneration } from "@/hooks/use-audio-generation";
 import { AudioModelSettings } from "@/components/settings/audio-model-settings";
 import type { useAudioModels } from "@/hooks/use-audio-models";
 import { HuggingFaceSettings } from "./hugging-face-settings";
+import { DeepSeekSettings } from "./deepseek-settings";
 import { GeneralSettings } from "@/components/settings/general-settings";
 import { MustHaveSettings, type RuntimeTab } from "@/components/settings/must-have-settings";
 import { SettingsSidebar, type SettingsSection } from "@/components/settings/settings-sidebar";
@@ -300,7 +301,10 @@ export function SettingsDialog({
                   onChangeFolderPaths={appSettingsState.updateAppSettings}
                   onFlushTempFolder={appSettingsState.flushTempFolder} />
 
-                {settingsState.generalTab === "interface" && <HuggingFaceSettings tools={transcription} />}
+                {settingsState.generalTab === "interface" && <>
+                  <HuggingFaceSettings tools={transcription} />
+                  <DeepSeekSettings />
+                </>}
               </TabsContent>
 
               <TabsContent value="must" className="settings-tab-content">

@@ -125,9 +125,9 @@ function PromptNote({
     </Popover.Root>
   );
 }
-function ReferencePreview({ path, displayName, compact = false, autoPlay = false, onPlayed, active = true, onActivate, label = "Reference" }: {
+export function ReferencePreview({ path, displayName, compact = false, autoPlay = false, onPlayed, active = true, onActivate, label = "Reference", onError }: {
   path: string; displayName?: string; compact?: boolean; autoPlay?: boolean; onPlayed?: () => void;
-  active?: boolean; onActivate?: () => void; label?: string;
+  active?: boolean; onActivate?: () => void; label?: string; onError?: (error: string) => void;
 }) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const redraw = useRef<(() => void) | null>(null);
@@ -136,6 +136,9 @@ function ReferencePreview({ path, displayName, compact = false, autoPlay = false
   const [time, setTime] = useState(0);
   const [duration, setDuration] = useState(0);
   const [error, setError] = useState("");
+  const reportError = useRef(onError);
+  reportError.current = onError;
+  useEffect(() => { if (error) reportError.current?.(error); }, [error]);
   const starting = useRef(false);
   const playRequest = useRef(0);
   function pause() {
@@ -228,7 +231,7 @@ function ReferencePreview({ path, displayName, compact = false, autoPlay = false
         {duration > 0 && <span className="audio-reference-playhead" style={{ left: `${time / duration * 100}%` }} />}
       </div>
     </div>
-    {error && <small role="alert">Audio preview unavailable: {error}</small>}
+    {error && !onError && <small role="alert">Audio preview unavailable: {error}</small>}
   </section>;
 }
 function VoicePicker({
