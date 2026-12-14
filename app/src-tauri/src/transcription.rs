@@ -27,6 +27,7 @@ pub(crate) struct Status {
     path: String,
     gpu_available: bool,
     speaker_model_ready: bool,
+    speaker_model_cached: bool,
     token_configured: bool,
     token_persistent: bool,
     token_hint: Option<String>,
@@ -202,6 +203,7 @@ pub(crate) async fn transcription_status(
         };
         Ok(Status {
             speaker_model_ready: installed && speaker_assets_ready(&root, &device),
+            speaker_model_cached: speaker_cache_available(&root),
             token_configured,
             token_persistent,
             token_hint,
@@ -536,6 +538,7 @@ pub(crate) async fn setup_transcription(
     device: String,
     model: String,
     language: String,
+    repair: Option<bool>,
 ) -> Result<(), String> {
     tauri::async_runtime::spawn_blocking(move || {
         let _guard = LOCK.try_lock().map_err(|_| "A transcription operation is already running.")?;
@@ -550,6 +553,13 @@ pub(crate) async fn setup_transcription(
         #[cfg(target_os = "linux")]
         if crate::linux_runtimes::offline_import() && managed.available() {
             return Ok(());
+        }
+        let current = active_environment(&root, &device)?;
+        if repair != Some(true) && current.join("ready").is_file() && environment_python(&current).is_file() {
+            report(&app, "Using the installed WhisperX runtime");
+            let mut prepare = worker_in(&root, &current, &device, "prepare")?;
+            prepare.arg("--model").arg(&model).arg("--language").arg(&language);
+            return run(&app, &mut prepare);
         }
         #[cfg(target_os = "linux")]
         let installation = managed.begin()?;
@@ -897,6 +907,12 @@ fn speakers_ready(root: &Path, device: &str) -> bool {
     active_environment(root, device).is_ok_and(|path| path.join("ready").is_file())
         && speaker_assets_ready(root, device)
 }
+fn speaker_cache_available(root: &Path) -> bool {
+    root.join("speaker-models/models--pyannote--speaker-diarization-community-1/snapshots")
+        .read_dir()
+        .is_ok_and(|entries| entries.flatten().any(|entry| entry.path().join("config.yaml").is_file()))
+}
+
 fn speaker_assets_ready(root: &Path, device: &str) -> bool {
     #[cfg(target_os = "linux")]
     if crate::linux_runtimes::preference("whisperx-speakers").as_deref() == Some("hidden") {
@@ -937,19 +953,24 @@ pub(crate) async fn setup_speaker_detection(
         if !active_environment(&root, &device)?.join("ready").is_file() {
             return Err("Set up the selected WhisperX runtime first.".into());
         }
-        let (token, _) = crate::transcription_credentials::read()?;
-        let token = token.ok_or("Save a Hugging Face read token in Settings first.")?;
         let marker = speaker_marker(&root, &device);
-        let _ = fs::remove_file(&marker);
-        report(
-            &app,
-            "Downloading and verifying the speaker detection model",
-        );
-        run_private(
-            &app,
-            &mut worker(&root, &device, "prepare-speakers")?,
-            Some(&token),
-        )?;
+        let mut verified = false;
+        if speaker_cache_available(&root) {
+            report(&app, "Verifying cached speaker weights for the selected device");
+            let mut command = worker(&root, &device, "prepare-speakers")?;
+            command.arg("--cached-speakers").env("HF_HUB_OFFLINE", "1").env("TRANSFORMERS_OFFLINE", "1");
+            match run(&app, &mut command) {
+                Ok(()) => verified = true,
+                Err(error) if error.contains("Required model files are missing from the local cache") => {}
+                Err(error) => return Err(error),
+            }
+        }
+        if !verified {
+            let (token, _) = crate::transcription_credentials::read()?;
+            let token = token.ok_or("Save a Hugging Face read token in Settings to download the speaker model.")?;
+            report(&app, "Downloading and verifying the speaker detection model");
+            run_private(&app, &mut worker(&root, &device, "prepare-speakers")?, Some(&token))?;
+        }
         if crate::jobs::cancelled(&CANCEL) {
             return Err("Speaker setup cancelled.".into());
         }

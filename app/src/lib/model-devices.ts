@@ -80,3 +80,66 @@ export function cudaDeviceOptions(devices: ModelDevice[], preferred: string, inc
   if (includeCpu) options.push({ value: "-1", label: "CPU" });
   return options;
 }
+
+export type ProcessingDevice = ModelDevice & { runtime: string; vulkan?: string; cuda?: string };
+type DeviceSettings = { preferredModelDevice: string; processingDevicePriority: string[] };
+
+const cpuId = "";
+const softwareVulkan = /llvmpipe|lavapipe|swiftshader|software rasterizer/i;
+
+export function processingDevices(vulkan: ModelDevice[], cuda: ModelDevice[], cpuName = "CPU"): ProcessingDevice[] {
+  const claimed = new Set<ModelDevice>();
+  const nvidia = cuda.map(device => {
+    const candidate = matchingDevice(device, vulkan);
+    const match = candidate && matchingDevice(candidate, cuda) ? candidate : undefined;
+    if (match) claimed.add(match);
+    return { ...device, cuda: device.id, vulkan: match?.id, runtime: match ? "CUDA · Vulkan" : "CUDA" };
+  });
+  const remaining = vulkan.filter(device => !claimed.has(device)).map(device => ({
+    ...device, vulkan: device.id, runtime: softwareVulkan.test(device.name) ? "Software Vulkan" : "Vulkan",
+  }));
+  return [...nvidia, ...remaining.filter(device => device.runtime === "Vulkan"),
+    { id: cpuId, name: cpuName || "CPU", runtime: "CPU" },
+    ...remaining.filter(device => device.runtime === "Software Vulkan")];
+}
+
+export function processingDeviceOrder(settings: DeviceSettings, devices: ProcessingDevice[]) {
+  const saved = settings.processingDevicePriority.length
+    ? settings.processingDevicePriority
+    : [settings.preferredModelDevice];
+  const canonical = saved.map(id => {
+    if (id === "-1") return cpuId;
+    if (devices.some(device => device.id === id)) return id;
+    return devices.find(device => device.vulkan === id)?.id ?? id;
+  });
+  return [...new Set([...canonical, ...devices.map(device => device.id)])];
+}
+
+export function nextDeviceInOrder(order: string[], devices: ProcessingDevice[], id: string, direction: -1 | 1) {
+  const visible = new Set(devices.map(device => device.id));
+  const orderIndex = order.indexOf(id);
+  if (orderIndex < 0) return order;
+  let next = orderIndex + direction;
+  while (next >= 0 && next < order.length && !visible.has(order[next])) next += direction;
+  if (next < 0 || next >= order.length) return order;
+  const reordered = [...order];
+  [reordered[orderIndex], reordered[next]] = [reordered[next], reordered[orderIndex]];
+  return reordered;
+}
+
+export function backendDevice(order: string[], devices: ProcessingDevice[], backend: "cuda" | "vulkan", supportsCpu = false) {
+  for (const id of order) {
+    if (id === cpuId && supportsCpu) return "-1";
+    const candidate = devices.find(device => device.id === id)?.[backend];
+    if (candidate) return candidate;
+  }
+  return supportsCpu ? "-1" : "";
+}
+
+export function whisperxDeviceOrder(order: string[], devices: ProcessingDevice[]) {
+  return order.flatMap(id => {
+    if (id === cpuId || id.startsWith("GPU-")) return [id];
+    const cuda = devices.find(device => device.id === id)?.cuda;
+    return cuda ? [cuda] : [];
+  });
+}

@@ -1,6 +1,5 @@
 import { SecondaryButton } from "@/components/app-controls";
 import { fileName } from "@/lib/media-utils";
-import { cudaPreference, vulkanPreference } from "@/lib/model-devices";
 import { FaceFusionSettings } from "@/components/sidebars/video-actions/facefusion-settings";
 import { RealEsrganSettings } from "@/components/sidebars/video-actions/realesrgan-settings";
 import { RifeSettings } from "@/components/sidebars/video-actions/rife-settings";
@@ -109,7 +108,7 @@ export function VideoActionSettings({
         selectedModel={videoForm.selectedModel}
         devices={toolState.devices}
         selectedDevice={videoForm.selectedDevice}
-        preferredModelDevice={vulkanPreference(preferredModelDevice, toolState.devices, toolState.cudaDevices)}
+        preferredModelDevice={preferredModelDevice}
         crf={videoForm.crf}
         encoderPreset={videoForm.encoderPreset}
         tileSize={videoForm.tileSize}
@@ -141,7 +140,7 @@ export function VideoActionSettings({
         rifeMultiplier={videoForm.rifeMultiplier}
         devices={toolState.devices}
         selectedDevice={videoForm.selectedDevice}
-        preferredModelDevice={vulkanPreference(preferredModelDevice, toolState.devices, toolState.cudaDevices)}
+        preferredModelDevice={preferredModelDevice}
         crf={videoForm.crf}
         encoderPreset={videoForm.encoderPreset}
         threads={videoForm.threads}
@@ -204,7 +203,7 @@ export function VideoActionSettings({
         seed={videoForm.wan22Seed}
         selectedDevice={videoForm.selectedCudaDevice}
         devices={toolState.cudaDevices}
-        preferredModelDevice={cudaPreference(preferredModelDevice, toolState.devices, toolState.cudaDevices)}
+        preferredModelDevice={derivedState.preferredCudaDevice}
         offloadModel={videoForm.wan22OffloadModel}
         convertModelDtype={videoForm.wan22ConvertModelDtype}
         t5Cpu={videoForm.wan22T5Cpu}
@@ -231,7 +230,7 @@ export function VideoActionSettings({
         seed={videoForm.wan21Seed}
         selectedDevice={videoForm.selectedCudaDevice}
         devices={toolState.cudaDevices}
-        preferredModelDevice={cudaPreference(preferredModelDevice, toolState.devices, toolState.cudaDevices)}
+        preferredModelDevice={derivedState.preferredCudaDevice}
         offloadModel={videoForm.wan21OffloadModel}
         t5Cpu={videoForm.wan21T5Cpu}
         onSetOrientation={videoForm.setWan21Orientation}

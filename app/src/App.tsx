@@ -1,4 +1,4 @@
-import { cudaPreference } from "@/lib/model-devices";
+import { backendDevice, cudaPreference, processingDeviceOrder, processingDevices, whisperxDeviceOrder } from "@/lib/model-devices";
 import { RunningJobsContext, useRunningJobs } from "@/hooks/use-running-jobs";
 import { useEffect, useRef } from "react";
 import { HelpProvider } from "@/components/app-controls";
@@ -61,15 +61,18 @@ function App() {
   useEffect(() => {
     if (toolCategory === "audio" && isAudioModel(audioAction)) void refreshAudioModel(audioAction);
   }, [audioAction, refreshAudioModel, toolCategory]);
-  const savedDevice = appSettingsState.savedAppSettings.preferredModelDevice;
-  const preferredCudaDevice = cudaPreference(savedDevice, toolState.devices, toolState.cudaDevices);
-  const dubbing = useAudioTranslation(runningJobs.tracker, runningJobs.active, appendLog, {
-    device: savedDevice && savedDevice !== "-1" ? "cuda" : "cpu",
-    cudaDevice: savedDevice.startsWith("GPU-") ? savedDevice : preferredCudaDevice,
-  });
+  const savedSettings = appSettingsState.savedAppSettings;
+  const savedDevice = savedSettings.preferredModelDevice;
+  const deviceRows = processingDevices(toolState.devices, toolState.cudaDevices, toolState.cpuName);
+  const deviceOrder = processingDeviceOrder(savedSettings, deviceRows);
+  const preferredCudaDevice = savedSettings.processingDevicePriority.length
+    ? backendDevice(deviceOrder, deviceRows, "cuda", true)
+    : cudaPreference(savedDevice, toolState.devices, toolState.cudaDevices);
+  const dubbing = useAudioTranslation(runningJobs.tracker, runningJobs.active, appendLog,
+    whisperxDeviceOrder(deviceOrder, deviceRows));
   const imageTools = useImageTools({
     toolCategory,
-    preferredModelDevice: savedDevice,
+    preferredModelDevice: savedSettings.processingDevicePriority.length ? "priority" : savedDevice,
     preferredCudaDevice,
     jobs: runningJobs.tracker,
     activeJobs: runningJobs.active,
@@ -89,6 +92,7 @@ function App() {
   const transcription = useTranscription({
     media: toolCategory === "audio" ? "audio" : "video",
     outputName: toolCategory === "audio" ? audioTools.outputName : videoController.videoForm.outputName,
+    preferredDevice: backendDevice(deviceOrder, deviceRows, "cuda", true) === "-1" ? "cpu" : "cuda",
     enabled: (toolCategory === "audio" && audioTools.action === "transcribe") || (toolCategory === "video" && videoController.videoForm.action === "transcribe") || (settingsState.isSettingsOpen && settingsState.settingsTab === "audio"),
     frame: toolCategory === "video" && videoController.videoMedia.metadata ? {
       width: Math.abs(videoController.videoMedia.metadata.rotation ?? 0) % 180 === 90 ? videoController.videoMedia.metadata.height : videoController.videoMedia.metadata.width,
@@ -201,7 +205,7 @@ function App() {
             filePickers={filePickers}
             modelCompare={modelCompare}
             derivedState={derivedState}
-            preferredModelDevice={appSettingsState.savedAppSettings.preferredModelDevice}
+            preferredModelDevice={videoController.preferredVulkanDevice}
             log={log}
             onRetryToolChecks={retryToolChecks}
             onOpenFonts={openFontSettings}

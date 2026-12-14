@@ -6,10 +6,10 @@ import type { AudioModel, BanditDevice, useAudioModels } from "@/hooks/use-audio
 
 const models = ["deepfilter", "bandit"] as const satisfies readonly AudioModel[];
 
-export function AudioModelSettings({ audioModels }: { audioModels: ReturnType<typeof useAudioModels> }) {
+export function AudioModelSettings({ audioModels, preferredDevice }: { audioModels: ReturnType<typeof useAudioModels>; preferredDevice: BanditDevice }) {
   const { statuses, errors, busy, progress, refresh, manage } = audioModels;
   const [selectedDevice, setSelectedDevice] = useState<BanditDevice>();
-  const device = selectedDevice ?? statuses.bandit?.banditDevice ?? "cpu";
+  const device = selectedDevice ?? preferredDevice;
 
   useEffect(() => {
     for (const model of models) void refresh(model);
@@ -34,7 +34,7 @@ export function AudioModelSettings({ audioModels }: { audioModels: ReturnType<ty
         disabled={Boolean(busy) || (!status && !errors[model])}
         onAction={() => void (ready || errors[model] ? refresh(model) : manage(model, false, model === "bandit" ? device : undefined))}>
         {model === "bandit" && (
-          <FormRow label="BANDIT runtime" help="Choose which installed BANDIT runtime to use for stem separation.">
+          <FormRow label="Setup device" help="Installs the runtime for this device. Both runtimes can reuse the same checkpoint.">
               <SelectControl
                 value={device}
                 disabled={Boolean(busy)}

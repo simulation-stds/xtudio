@@ -21,7 +21,8 @@ export function actionTools(category: string, action: string, hasVideo: boolean,
 }
 
 export function settingsTools(tab: string, subtab: string, isWindows = false): ToolKey[] {
-  if (tab === "general") return subtab === "devices" ? ["devices", "cudaDevices"] : [];
+  if (tab === "general") return subtab === "devices" ? ["devices", "cudaDevices", "cpuDevice"] : [];
+  if (tab === "audio") return ["devices", "cudaDevices"];
   if (tab === "must") {
     if (subtab === "runtimes") return isWindows ? ["git", "conda", "windowsDeveloperMode"] : ["git", "conda"];
     return ["ffmpeg", "ffprobe", "imagemagick"];

@@ -788,6 +788,8 @@ struct AppSettings {
     cudnn_bin_folder: String,
     #[serde(default)]
     preferred_model_device: String,
+    #[serde(default)]
+    processing_device_priority: Vec<String>,
     #[serde(default = "default_true")]
     play_notifications: bool,
     #[serde(default = "default_true")]
@@ -813,6 +815,7 @@ impl Default for AppSettings {
                 .map(|path| path.to_string_lossy().to_string())
                 .unwrap_or_default(),
             preferred_model_device: String::new(),
+            processing_device_priority: Vec::new(),
             play_notifications: true,
             show_info_icons: true,
         }
@@ -1289,6 +1292,7 @@ fn probe_tool_blocking(tool: &str) -> Result<Value, String> {
             json!({ "devices": if find_tool("realesrgan-ncnn-vulkan").is_some() { detect_realesrgan_devices()? } else { Vec::<RealEsrganDevice>::new() } })
         }
         "cudaDevices" => json!({ "devices": detect_cuda_devices()? }),
+        "cpuDevice" => json!({ "name": processing_cpu_name() }),
         "realesrgan" => {
             json!({ "path": find_tool("realesrgan-ncnn-vulkan"), "models": list_realesrgan_models()? })
         }
@@ -10041,4 +10045,39 @@ pub fn run() {
             #[cfg(target_os = "linux")]
             if matches!(event, tauri::RunEvent::Exit) { audio_generation_session::shutdown(); }
         });
+}
+
+fn processing_cpu_name() -> Option<String> {
+    #[cfg(target_os = "linux")]
+    {
+        let info = fs::read_to_string("/proc/cpuinfo").ok()?;
+        for key in ["model name", "Hardware", "Processor"] {
+            if let Some(name) = info.lines().filter_map(|line| line.split_once(':'))
+                .find_map(|(field, value)| (field.trim() == key && !value.trim().is_empty())
+                    .then(|| value.trim().to_owned()))
+            {
+                return Some(name);
+            }
+        }
+        None
+    }
+    #[cfg(target_os = "windows")]
+    {
+        let output = Command::new("powershell.exe")
+            .args(["-NoProfile", "-NonInteractive", "-Command",
+                "(Get-CimInstance Win32_Processor | Select-Object -First 1).Name"])
+            .output().ok()?;
+        let name = String::from_utf8_lossy(&output.stdout);
+        let name = name.trim();
+        (output.status.success() && !name.is_empty()).then(|| name.to_owned())
+    }
+    #[cfg(target_os = "macos")]
+    {
+        let output = Command::new("sysctl").args(["-n", "machdep.cpu.brand_string"]).output().ok()?;
+        let name = String::from_utf8_lossy(&output.stdout);
+        let name = name.trim();
+        (output.status.success() && !name.is_empty()).then(|| name.to_owned())
+    }
+    #[cfg(not(any(target_os = "linux", target_os = "windows", target_os = "macos")))]
+    None
 }

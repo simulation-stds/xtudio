@@ -38,6 +38,7 @@ import { createEmptyUpdateAvailability, type ToolUpdateCheck, type UpdateAvailab
 
 import { ToolCheckContext } from "@/components/settings/tool-check-context";
 import { settingsTools } from "@/lib/tool-loading";
+import { backendDevice, processingDeviceOrder, processingDevices } from "@/lib/model-devices";
 
 type SettingsDialogProps = {
   transcription: Transcription;
@@ -112,7 +113,11 @@ export function SettingsDialog({
   }
   const [confirmDiscard, setConfirmDiscard] = useState(false);
   const [faceFusionUpdated, setFaceFusionUpdated] = useState(false);
-  const deviceChecks = [toolState.checks.devices, toolState.checks.cudaDevices];
+  const detectedDeviceRows = processingDevices(toolState.devices, toolState.cudaDevices, toolState.cpuName);
+  const deviceOrder = processingDeviceOrder(appSettingsState.appSettings, detectedDeviceRows);
+  const savedOrder = processingDeviceOrder(appSettingsState.savedAppSettings, detectedDeviceRows);
+  const setupDevice = backendDevice(savedOrder, detectedDeviceRows, "cuda", true) === "-1" ? "cpu" : "cuda";
+  const deviceChecks = [toolState.checks.devices, toolState.checks.cudaDevices, toolState.checks.cpuDevice];
   const deviceCheck = deviceChecks.includes("checking") ? "checking"
     : deviceChecks.includes("failed") ? "failed" : undefined;
   const { ensureTool, ensureStorage } = toolState;
@@ -285,14 +290,14 @@ export function SettingsDialog({
                   savedPreviewCacheFolder={appSettingsState.savedAppSettings.previewCacheFolder}
                   tempClear={appSettingsState.tempClear}
                   isSaving={appSettingsState.isSaving}
-                  detectedDeviceRows={derivedState.detectedDeviceRows}
+                  detectedDeviceRows={detectedDeviceRows}
                   deviceCheck={deviceCheck}
-                  onRetryDevices={() => void toolState.refreshToolState(["devices", "cudaDevices"])}
+                  onRetryDevices={() => void toolState.refreshToolState(["devices", "cudaDevices", "cpuDevice"])}
                   tab={settingsState.generalTab}
-                  preferredModelDevice={appSettingsState.appSettings.preferredModelDevice}
+                  deviceOrder={deviceOrder}
                   playNotifications={appSettingsState.appSettings.playNotifications}
                   showInfoIcons={appSettingsState.appSettings.showInfoIcons}
-                  onSetPreferredModelDevice={(device) => appSettingsState.updateAppSettings({ preferredModelDevice: device })}
+                  onSetDeviceOrder={(order) => appSettingsState.updateAppSettings({ processingDevicePriority: order, preferredModelDevice: order[0] ?? "" })}
                   onSetPlayNotifications={(checked) => appSettingsState.updateAppSettings({ playNotifications: checked })}
                   onSetShowInfoIcons={(checked) => appSettingsState.updateAppSettings({ showInfoIcons: checked })}
                   onChooseDefaultDownloadFolder={filePickers.chooseDefaultDownloadFolder}
@@ -409,7 +414,7 @@ export function SettingsDialog({
                 <AboutSettings />
               </TabsContent>
               <TabsContent value="audio" className="settings-tab-content">
-                <AudioModelSettings audioModels={audioModels} />
+                <AudioModelSettings audioModels={audioModels} preferredDevice={setupDevice} />
                 <CatalogRow title="WhisperX" description="Transcription and word alignment" fact="Speaker labels · Optional pyannote model" installed={Boolean(transcription.status?.installed)}
                   status={transcription.busy ? transcription.step : transcription.status?.installed ? "Installed" : transcription.status ? "Not installed" : transcription.error ? "Check failed" : "Checking…"}>
                   <TranscriptionTools tools={transcription} installationOnly />

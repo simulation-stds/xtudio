@@ -156,16 +156,36 @@ fn managed(model: AudioModel, device: BanditDevice) -> Result<crate::linux_runti
     }
 }
 
+#[cfg(target_os = "linux")]
+fn ranked_bandit_device(include_cpu: bool) -> Option<(BanditDevice, Option<String>)> {
+    let settings = crate::get_app_settings().ok()?;
+    if settings.processing_device_priority.is_empty() {
+        return None;
+    }
+    let gpus = crate::detect_cuda_devices().unwrap_or_default();
+    settings.processing_device_priority.into_iter().find_map(|device| {
+        if include_cpu && (device.is_empty() || device == "-1") {
+            Some((BanditDevice::Cpu, None))
+        } else if gpus.iter().any(|gpu| gpu.id == device) {
+            Some((BanditDevice::Cuda, Some(device)))
+        } else {
+            None
+        }
+    }).or_else(|| gpus.into_iter().next().map(|gpu| (BanditDevice::Cuda, Some(gpu.id))))
+}
+
 fn audio_directory(model: AudioModel) -> Result<PathBuf, String> {
     let legacy = model.legacy_directory();
     #[cfg(target_os = "linux")]
     {
         let preferred = match model {
-            AudioModel::Bandit => match crate::linux_runtimes::preference("bandit-device").as_deref() {
-                Some("cuda") => BanditDevice::Cuda,
-                Some("cpu") => BanditDevice::Cpu,
-                _ => active_bandit_device(&legacy),
-            },
+            AudioModel::Bandit => ranked_bandit_device(true).map(|(device, _)| device).unwrap_or_else(|| {
+                match crate::linux_runtimes::preference("bandit-device").as_deref() {
+                    Some("cuda") => BanditDevice::Cuda,
+                    Some("cpu") => BanditDevice::Cpu,
+                    _ => active_bandit_device(&legacy),
+                }
+            }),
             AudioModel::Deepfilter => BanditDevice::Cpu,
         };
         let preferred_root = managed(model, preferred)?.selected(&legacy);
@@ -524,6 +544,12 @@ fn bandit_command(root: &Path, device: BanditDevice) -> Command {
         .arg(root.join(BANDIT_MODEL))
         .arg(BANDIT_HASH)
         .arg(device.argument());
+    #[cfg(target_os = "linux")]
+    if device == BanditDevice::Cuda {
+        if let Some((_, Some(id))) = ranked_bandit_device(false) {
+            command.env("CUDA_VISIBLE_DEVICES", id);
+        }
+    }
     command
 }
 

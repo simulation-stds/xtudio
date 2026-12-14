@@ -7,7 +7,6 @@ import type { Transcription } from "@/hooks/use-transcription";
 import { SubtitleOptions, SubtitleSettingsActions, TranscriptionTools } from "@/components/transcription-tools";
 import { UpscaleChooser, type UpscaleEngine } from "@/components/sidebars/video-actions/upscale-chooser";
 import { FlashVsrSettings } from "@/components/sidebars/video-actions/flashvsr-settings";
-import { cudaPreference } from "@/lib/model-devices";
 import { flashVsrOutputSize } from "@/lib/flashvsr";
 import { useEffect, useId, useState, type ReactNode } from "react";
 import { PrimaryButton, SecondaryButton } from "@/components/app-controls";
@@ -207,7 +206,7 @@ export function VideoSidebar({
           videoForm.setAction(engine === "flashvsr" ? "flashvsr_upscale" : "realesrgan_upscale");
         }} onSetup={onOpenUpscaleSetup} />}
       {isFlash && !reviewingResult && <FlashVsrSettings form={videoForm} source={videoMedia.metadata}
-        devices={toolState.cudaDevices} preferredDevice={cudaPreference(preferredModelDevice, toolState.devices, toolState.cudaDevices)}
+        devices={toolState.cudaDevices} preferredDevice={derivedState.preferredCudaDevice}
         disabled={videoJobs.isRunning} />}
       {generationResult}
       {reviewControls}

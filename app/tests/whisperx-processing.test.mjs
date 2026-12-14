@@ -15,30 +15,31 @@ const rtx = { id: "GPU-rtx", name: "RTX 4070", freeMemoryMib: 6000 };
 const secondary = { id: "GPU-other", name: "Secondary GPU", freeMemoryMib: 8000 };
 
 test("honors the preferred NVIDIA device with CPU fallback", () => {
-  const choices = whisperxChoices("transcription", { device: "cuda", cudaDevice: rtx.id },
+  const choices = whisperxChoices("transcription", [rtx.id, "", secondary.id],
     { cpu: ready, cuda: ready }, [secondary, rtx]);
   assert.deepEqual(choices.map(choice => [choice.device, choice.cudaDevice]),
-    [["cuda", rtx.id], ["cpu", undefined]]);
+    [["cuda", rtx.id], ["cpu", undefined], ["cuda", secondary.id]]);
 });
 
 test("CPU transcription can use NVIDIA-only speaker verification", () => {
   const status = { cpu: { ...ready, speakerModelReady: false }, cuda: ready };
-  assert.equal(whisperxChoices("transcription", { device: "cpu" }, status, [rtx])[0].device, "cpu");
-  assert.deepEqual(whisperxChoices("speakers", { device: "cpu" }, status, [rtx]), [
+  assert.equal(whisperxChoices("transcription", ["", rtx.id], status, [rtx])[0].device, "cpu");
+  assert.deepEqual(whisperxChoices("speakers", ["", rtx.id], status, [rtx]), [
     { device: "cuda", cudaDevice: rtx.id, label: rtx.name },
   ]);
 });
 
 test("low GPU memory falls back to CPU without selecting an unverified speaker runtime", () => {
   const busy = { ...rtx, freeMemoryMib: 800 };
-  assert.deepEqual(whisperxChoices("speakers", { device: "cuda" }, { cpu: ready, cuda: ready }, [busy]),
+  assert.deepEqual(whisperxChoices("speakers", [rtx.id, ""], { cpu: ready, cuda: ready }, [busy]),
     [{ device: "cpu", label: "CPU" }]);
-  assert.deepEqual(whisperxChoices("speakers", { device: "cuda" },
+  assert.deepEqual(whisperxChoices("speakers", [rtx.id, ""],
     { cpu: { ...ready, speakerModelReady: false }, cuda: ready }, [busy]), []);
 });
 
 test("only recoverable device errors and empty speaker detection can retry", () => {
   assert.equal(isWhisperxDeviceFailure("CUDA error: out of memory"), true);
+  assert.equal(isWhisperxDeviceFailure("NVIDIA GPU unavailable. Update the GPU driver or set up CPU mode."), true);
   assert.equal(isWhisperxDeviceFailure("Library libcublas.so.12 cannot be loaded."), true);
   assert.equal(isWhisperxDeviceFailure("No speakers were detected."), true);
   assert.equal(isWhisperxDeviceFailure("Transcription cancelled. CUDA error"), false);

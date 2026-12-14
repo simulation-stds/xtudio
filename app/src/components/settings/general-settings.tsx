@@ -5,13 +5,14 @@ import { FieldLabel, SecondaryButton, SwitchRow } from "@/components/app-control
 import { SidebarAlert } from "@/components/sidebar-alert";
 import { PreviewCacheSettings } from "@/components/settings/preview-cache-settings";
 import type { CheckState } from "@/hooks/use-tool-state";
-import { Cpu, Gpu } from "lucide-react";
+import { ChevronDown, ChevronUp, Cpu, Gpu } from "lucide-react";
+import { nextDeviceInOrder, type ProcessingDevice } from "@/lib/model-devices";
 
 type FolderPaths = { defaultDownloadFolder: string; tempFolder: string; previewCacheFolder: string };
 type FolderDefaults = FolderPaths & { outputPath: string };
 
-export function GeneralSettings({ defaultDownloadFolder, tempFolder, savedTempFolder, previewCacheFolder, savedPreviewCacheFolder, detectedDeviceRows, tab, preferredModelDevice,
-  playNotifications, showInfoIcons, onSetPreferredModelDevice, onSetPlayNotifications, onSetShowInfoIcons,
+export function GeneralSettings({ defaultDownloadFolder, tempFolder, savedTempFolder, previewCacheFolder, savedPreviewCacheFolder, detectedDeviceRows, tab, deviceOrder,
+  playNotifications, showInfoIcons, onSetDeviceOrder, onSetPlayNotifications, onSetShowInfoIcons,
   onChooseDefaultDownloadFolder, onChooseTempFolder, onChoosePreviewCacheFolder, onChangeFolderPaths, onFlushTempFolder, tempClear, isSaving,
   deviceCheck, onRetryDevices,
 }: {
@@ -22,14 +23,14 @@ export function GeneralSettings({ defaultDownloadFolder, tempFolder, savedTempFo
   savedPreviewCacheFolder: string;
   tempClear: { state: "idle" | "running" | "cleared" | "failed"; message: string };
   isSaving: boolean;
-  detectedDeviceRows: { index: number; id: string; name: string; runtime: string }[];
+  detectedDeviceRows: ProcessingDevice[];
   deviceCheck?: CheckState;
   onRetryDevices: () => void;
   tab: "folders" | "devices" | "interface";
-  preferredModelDevice: string;
+  deviceOrder: string[];
   playNotifications: boolean;
   showInfoIcons: boolean;
-  onSetPreferredModelDevice: (device: string) => void;
+  onSetDeviceOrder: (order: string[]) => void;
   onSetPlayNotifications: (checked: boolean) => void;
   onSetShowInfoIcons: (checked: boolean) => void;
   onChooseDefaultDownloadFolder: () => void;
@@ -134,30 +135,36 @@ export function GeneralSettings({ defaultDownloadFolder, tempFolder, savedTempFo
   }
 
   if (tab === "devices") {
+    const rows = deviceOrder.flatMap(id => detectedDeviceRows.filter(device => device.id === id));
     return (
       <section className="settings-general-page">
         <h2>Processing device</h2>
-        <p>Choose the preferred device for tools that support device selection.</p>
+        <p>Tools try compatible devices from top to bottom.</p>
         {deviceCheck === "failed" && (
           <SidebarAlert severity="failure" title="Couldn’t detect graphics devices"
             actions={<SecondaryButton type="button" onClick={onRetryDevices}>Retry detection</SecondaryButton>}>
-            <p>You can still choose a device from the list below.</p>
+            <p>You can still reorder available devices below.</p>
           </SidebarAlert>
         )}
         {deviceCheck === "checking" && <p role="status">Checking for graphics devices…</p>}
-        <div className="settings-device-choices" role="group" aria-label="Preferred device">
-          {detectedDeviceRows.map(device => {
-            const selected = preferredModelDevice === device.id;
-            const DeviceIcon = /cpu/i.test(device.runtime) || device.id === "" ? Cpu : Gpu;
+        <ol className="settings-device-choices" aria-label="Device priority">
+          {rows.map((device, index) => {
+            const DeviceIcon = device.runtime === "CPU" ? Cpu : Gpu;
+            const move = (direction: -1 | 1) => onSetDeviceOrder(nextDeviceInOrder(deviceOrder, detectedDeviceRows, device.id, direction));
             return (
-              <Button key={device.id} type="button" variant="outline" aria-pressed={selected}
-                onClick={() => onSetPreferredModelDevice(device.id)}>
-                <DeviceIcon aria-hidden="true" className="size-[20px] text-muted-foreground" size={20} strokeWidth={1.8} absoluteStrokeWidth />
-                <span><strong>{device.name}</strong><small>{device.runtime}</small></span>
-              </Button>
+              <li key={device.id} className="settings-device-row" data-preferred={index === 0 || undefined}>
+                <DeviceIcon aria-hidden="true" className="size-[20px] shrink-0 text-muted-foreground" size={20} strokeWidth={1.8} absoluteStrokeWidth />
+                <span className="settings-device-name"><strong>{device.name}</strong><small>{device.runtime}</small></span>
+                <span className="settings-device-actions">
+                  <Button type="button" variant="ghost" size="icon-sm" disabled={index === 0}
+                    aria-label={`Move ${device.name} up`} title="Move up" onClick={() => move(-1)}><ChevronUp /></Button>
+                  <Button type="button" variant="ghost" size="icon-sm" disabled={index === rows.length - 1}
+                    aria-label={`Move ${device.name} down`} title="Move down" onClick={() => move(1)}><ChevronDown /></Button>
+                </span>
+              </li>
             );
           })}
-        </div>
+        </ol>
       </section>
     );
   }

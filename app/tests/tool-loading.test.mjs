@@ -29,6 +29,8 @@ test("actions request only their dependencies", () => {
   assert.deepEqual(settingsTools("must", "runtimes"), ["git", "conda"]);
   assert.deepEqual(settingsTools("must", "runtimes", true), ["git", "conda", "windowsDeveloperMode"]);
   assert.deepEqual(settingsTools("image", "generative"), ["flux2"]);
+  assert.deepEqual(settingsTools("general", "devices"), ["devices", "cudaDevices", "cpuDevice"]);
+  assert.deepEqual(settingsTools("audio", ""), ["devices", "cudaDevices"]);
   assert.deepEqual(settingsTools("image", "editing"), ["vosr", "oxipng", "libavif", "libwebp", "mozjpeg"]);
 });
 test("concurrent requests and revisits share one successful probe", async () => {
