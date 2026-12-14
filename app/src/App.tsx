@@ -55,7 +55,6 @@ function App() {
     activeJobs: runningJobs.active,
   });
   const generatedAudio = useAudioTools({ appendLog, resetJobProgress, jobs: runningJobs.tracker, activeJobs: runningJobs.active });
-  const dubbing = useAudioTranslation(runningJobs.tracker, runningJobs.active, appendLog);
   const audioGeneration = useAudioGeneration({ action: audioTools.action, visible: toolCategory === "audio", jobs: runningJobs.tracker, activeJobs: runningJobs.active, appendLog, loadPreview: path => generatedAudio.loadAudio(path, undefined, true) });
   const { refresh: refreshAudioModel } = audioModels;
   const audioAction = audioTools.action;
@@ -64,6 +63,10 @@ function App() {
   }, [audioAction, refreshAudioModel, toolCategory]);
   const savedDevice = appSettingsState.savedAppSettings.preferredModelDevice;
   const preferredCudaDevice = cudaPreference(savedDevice, toolState.devices, toolState.cudaDevices);
+  const dubbing = useAudioTranslation(runningJobs.tracker, runningJobs.active, appendLog, {
+    device: savedDevice && savedDevice !== "-1" ? "cuda" : "cpu",
+    cudaDevice: savedDevice.startsWith("GPU-") ? savedDevice : preferredCudaDevice,
+  });
   const imageTools = useImageTools({
     toolCategory,
     preferredModelDevice: savedDevice,

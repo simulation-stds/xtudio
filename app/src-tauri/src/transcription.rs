@@ -38,6 +38,7 @@ pub(crate) struct Options {
     source: String,
     model: String,
     device: String,
+    cuda_device: Option<String>,
     language: String,
     start: f64,
     end: f64,
@@ -134,6 +135,56 @@ fn gpu_available() -> bool {
         .map(|o| o.status.success())
         .unwrap_or(false)
 }
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct WhisperxCudaDevice {
+    id: String,
+    name: String,
+    free_memory_mib: u64,
+}
+
+#[tauri::command]
+pub(crate) async fn whisperx_cuda_devices() -> Result<Vec<WhisperxCudaDevice>, String> {
+    tauri::async_runtime::spawn_blocking(|| {
+        let Some(output) = crate::find_tool("nvidia-smi").and_then(|path| {
+            Command::new(path)
+                .args(["--query-gpu=uuid,name,memory.free", "--format=csv,noheader,nounits"])
+                .output()
+                .ok()
+        }).filter(|output| output.status.success()) else {
+            return Vec::new();
+        };
+        String::from_utf8_lossy(&output.stdout)
+            .lines()
+            .filter_map(|line| {
+                let (identity, free) = line.rsplit_once(',')?;
+                let (id, name) = identity.split_once(',')?;
+                let (id, name) = (id.trim(), name.trim());
+                if !id.starts_with("GPU-") || !crate::valid_cuda_device(id) || name.is_empty() {
+                    return None;
+                }
+                Some(WhisperxCudaDevice {
+                    id: id.into(),
+                    name: name.into(),
+                    free_memory_mib: free.trim().parse().ok()?,
+                })
+            })
+            .collect()
+    })
+    .await
+    .map_err(|error| error.to_string())
+}
+
+fn select_cuda_device(command: &mut Command, device: &str, cuda_device: Option<&str>) -> Result<(), String> {
+    if let Some(id) = cuda_device.filter(|id| !id.is_empty()) {
+        if device != "cuda" || !id.starts_with("GPU-") || !crate::valid_cuda_device(id) {
+            return Err("Choose a valid NVIDIA CUDA device.".into());
+        }
+        command.env("CUDA_VISIBLE_DEVICES", id);
+    }
+    Ok(())
+}
+
 #[tauri::command]
 pub(crate) async fn transcription_status(
     app: tauri::AppHandle,
@@ -778,6 +829,7 @@ pub(crate) async fn run_transcription(
                 .arg(&audio),
         )?;
         let mut cmd = worker(&root, &options.device, "transcribe")?;
+        select_cuda_device(&mut cmd, &options.device, options.cuda_device.as_deref())?;
         cmd.env("TMPDIR", temp.path()).env("TMP", temp.path()).env("TEMP", temp.path());
         cmd.arg("--model")
             .arg(options.model)
@@ -957,6 +1009,7 @@ pub(crate) async fn detect_transcript_speakers(
     device: String,
     project: Value,
     speaker_count: Option<u32>,
+    cuda_device: Option<String>,
     job_id: Option<String>,
     save_project: Option<bool>,
 ) -> Result<Value, String> {
@@ -982,6 +1035,7 @@ pub(crate) async fn detect_transcript_speakers(
         run(&app, Command::new(ffmpeg).args(["-nostdin", "-v", "error", "-y", "-ss"]).arg(start.to_string()).arg("-i").arg(source)
             .arg("-t").arg((end - start).to_string()).args(["-vn", "-ac", "1", "-ar", "16000", "-c:a", "pcm_s16le"]).arg(&audio))?;
         let mut command = worker(&root, &device, "diarize")?;
+        select_cuda_device(&mut command, &device, cuda_device.as_deref())?;
         command.env("TMPDIR", temp.path()).env("TMP", temp.path()).env("TEMP", temp.path());
         command.arg("--input").arg(&audio).arg("--project").arg(&input).arg("--output").arg(&output).arg("--start").arg(start.to_string())
             .env("HF_HUB_OFFLINE", "1").env("TRANSFORMERS_OFFLINE", "1");

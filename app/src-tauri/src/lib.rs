@@ -9916,6 +9916,7 @@ pub fn run() {
             run_ffmpeg_job,
             run_audio_job,
             transcription::transcription_status,
+            transcription::whisperx_cuda_devices,
             transcription::set_transcription_token,
             transcription::clear_transcription_token,
             transcription::setup_speaker_detection,

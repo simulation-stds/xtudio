@@ -163,15 +163,18 @@ export function AudioTranslationWorkspace({ dub, onSettings, transcription, log 
     if (!dub.approved) setActiveCue((dub.cues.find(cue => !cue.speaker) ?? dub.cues[0])?.id ?? "");
   };
   const cleanNotice = dub.notice;
+  const noticeActions = cleanNotice && (cleanNotice.model || cleanNotice.retry || cleanNotice.continueWithOneVoice) ? <>
+    {cleanNotice.continueWithOneVoice && <SecondaryButton onClick={cleanNotice.continueWithOneVoice}>Continue with one voice</SecondaryButton>}
+    {cleanNotice.model ? <PrimaryButton onClick={() => onSettings(cleanNotice.model!)}>Set up model</PrimaryButton> :
+      cleanNotice.retry && <PrimaryButton onClick={cleanNotice.retry}>Try again</PrimaryButton>}
+  </> : undefined;
   const status = blocked ? <SidebarAlert severity="running" title={dub.work.active?.label ?? "Working on audio"}
       detail={fileName(dub.source)} progress={dub.work.active?.progress || undefined}
       actions={<SecondaryButton disabled={dub.work.active?.cancelling} onClick={() => dub.work.cancel()}>Cancel</SecondaryButton>}>
       {dub.work.active?.step === "Starting…" ? dub.work.step : dub.work.active?.step || dub.work.step}
     </SidebarAlert> : <>
       {dub.warning && <SidebarAlert severity="warning" title="Review source timing and speakers">{dub.warning}</SidebarAlert>}
-      {cleanNotice && <SidebarAlert severity={cleanNotice.severity} title={cleanNotice.title}
-        actions={cleanNotice.model ? <PrimaryButton onClick={() => onSettings(cleanNotice.model!)}>Set up model</PrimaryButton> :
-          cleanNotice.retry ? <PrimaryButton onClick={cleanNotice.retry}>Try again</PrimaryButton> : undefined}>
+      {cleanNotice && <SidebarAlert severity={cleanNotice.severity} title={cleanNotice.title} actions={noticeActions}>
         {cleanNotice.message}
       </SidebarAlert>}
     </>;
@@ -188,6 +191,10 @@ export function AudioTranslationWorkspace({ dub, onSettings, transcription, log 
         <SelectControl disabled={blocked || Boolean(reviewing)} value={dub.voices[id].preset} options={presetOptions}
           onChange={value => dub.setVoiceSelection(previous => ({ ...previous, [id]: value }))} />
       </FormRow>) : !blocked && <p className="settings-note">Process the source to detect speakers before choosing their voices.</p>}
+      {(dub.sourceDevices.transcription || dub.sourceDevices.speakers) && <div className="settings-note" role="status" aria-label="Processing devices">
+        {dub.sourceDevices.transcription && <div>Transcription · {dub.sourceDevices.transcription}</div>}
+        {dub.sourceDevices.speakers && <div>Speaker detection · {dub.sourceDevices.speakers}</div>}
+      </div>}
       {reviewing && <FormRow label="Dub engine">
         <SelectControl disabled onChange={() => {}} value={reviewing.options.engine} options={dubEngines} />
       </FormRow>}

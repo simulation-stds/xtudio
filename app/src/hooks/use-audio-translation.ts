@@ -3,6 +3,8 @@ import { invoke } from "@tauri-apps/api/core";
 import { open } from "@tauri-apps/plugin-dialog";
 import type { JobTracker, RunningJob } from "@/hooks/use-running-jobs";
 import { fileName } from "@/lib/media-utils";
+import { isWhisperxDeviceFailure, whisperxChoices, whisperxReady, type WhisperxChoice, type WhisperxGpu,
+  type WhisperxPreference, type WhisperxStage, type WhisperxStatus } from "@/lib/whisperx-processing";
 
 export const dubPresets = ["Ryan", "Vivian", "Aiden", "Serena", "Dylan", "Sohee", "Eric", "Ono_Anna", "Uncle_Fu"];
 export const MAX_DUB_SPEAKERS = 16;
@@ -18,11 +20,15 @@ type DubOptions = { sourcePath: string; duration: number; outputName: string; cu
 type DubResult = { projectPath: string; outputPath: string; options: DubOptions; timing: { duration: number; cues: { id: string; start: number; end: number; overrun: number; sourceOverlap?: number }[] } };
 type Prepared = { originalPath: string; cleanedPath: string; duration: number };
 type Transcript = { language: string; cues: { start: number; end: number; text: string; speaker?: string }[]; warnings?: string[] };
-type Notice = { severity: "failure" | "setup" | "cancelled" | "success"; title: string; message: string; model?: string; retry?: () => void };
-type Status = { installed: boolean; speakerModelReady?: boolean };
+type Notice = { severity: "failure" | "setup" | "cancelled" | "success"; title: string; message: string; model?: string; retry?: () => void; continueWithOneVoice?: () => void };
+type Status = { installed: boolean };
 
 const sourceExtensions = ["wav", "mp3", "flac", "m4a", "aac", "ogg", "opus", "mp4", "mov", "mkv", "webm", "avi"];
 function sourceName(path: string) { return fileName(path).replace(/\.[^.]+$/, ""); }
+function lastDiagnostic(error: unknown) {
+  const lines = String(error).trim().split("\n");
+  return lines[lines.length - 1];
+}
 function pattern(word: string) {
   const escaped = word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   return new RegExp(`(?<![\\p{L}\\p{N}])${escaped}(?![\\p{L}\\p{N}])`, "giu");
@@ -86,13 +92,16 @@ function useOperation(jobs: JobTracker, activeJobs: RunningJob[]) {
       return next;
     },
     finish(jobId: string) { jobs.finish(jobId); current.current = ""; setId(""); },
-    report: setStep,
+    report(message: string) {
+      setStep(message);
+      if (current.current) jobs.update(current.current, null, message);
+    },
     check() { if (cancelled.current) throw new Error("Audio job cancelled."); },
     cancel() { cancelled.current = true; if (current.current) void jobs.cancel(current.current); },
   };
 }
 
-export function useAudioTranslation(jobs: JobTracker, activeJobs: RunningJob[], appendLog: (message: string) => void) {
+export function useAudioTranslation(jobs: JobTracker, activeJobs: RunningJob[], appendLog: (message: string) => void, devicePreference: WhisperxPreference) {
   const work = useOperation(jobs, activeJobs);
   const [source, setSource] = useState("");
   const [prepared, setPrepared] = useState<Prepared>();
@@ -109,6 +118,7 @@ export function useAudioTranslation(jobs: JobTracker, activeJobs: RunningJob[], 
   const [review, setReview] = useState(false);
   const [notice, setNotice] = useState<Notice>();
   const [warning, setWarning] = useState("");
+  const [sourceDevices, setSourceDevices] = useState<Partial<Record<WhisperxStage, string>>>({});
   const [audition, setAudition] = useState<{ key: string; path: string }>();
   const [notification, setNotification] = useState<{ id: number; kind: "success" | "failure" }>();
   const notificationId = useRef(0);
@@ -153,7 +163,7 @@ export function useAudioTranslation(jobs: JobTracker, activeJobs: RunningJob[], 
     setSource(""); setPrepared(undefined); setSourcePreview(""); setCues([]); setNames([]);
     setVoiceSelection({}); setOutputName("translated_audio.wav");
     setApproved(false); setNamesDirty(false); setTab("transcript"); setResult(undefined);
-    setReview(false); setNotice(undefined); setWarning(""); setAudition(undefined);
+    setReview(false); setNotice(undefined); setWarning(""); setAudition(undefined); setSourceDevices({});
   }
   function select(path: string) {
     if (work.blocked()) return;
@@ -189,72 +199,145 @@ export function useAudioTranslation(jobs: JobTracker, activeJobs: RunningJob[], 
     if (!path) throw new Error("Process the source audio first.");
     return invoke<string>("prepare_dub_original", { path, start: cue.start, end: Math.min(cue.end, cue.start + 15) });
   }
-  async function process() {
+  async function runWhisperx<T>(
+    stage: WhisperxStage, status: Record<"cpu" | "cuda", WhisperxStatus>,
+    run: (choice: WhisperxChoice) => Promise<T>,
+  ) {
+    const gpus = status.cuda.installed && status.cuda.gpuAvailable
+      ? await invoke<WhisperxGpu[]>("whisperx_cuda_devices")
+      : [];
+    const choices = whisperxChoices(stage, devicePreference, status, gpus);
+    const task = stage === "transcription" ? "Transcription" : "Speaker detection";
+    if (!choices.length) {
+      throw new Error(`${task} has no ready processing device. Check WhisperX setup or free GPU memory.`);
+    }
+    for (const [index, choice] of choices.entries()) {
+      work.check();
+      setSourceDevices(previous => ({ ...previous, [stage]: choice.label }));
+      work.report(`${task} on ${choice.label}…`);
+      appendLog(`Translate audio: ${task} on ${choice.label}.`);
+      try {
+        return await run(choice);
+      } catch (error) {
+        work.check();
+        const fallback = choices[index + 1];
+        if (!fallback || !isWhisperxDeviceFailure(error)) throw error;
+        appendLog(`Translate audio: ${task} failed on ${choice.label}. Retrying on ${fallback.label}. ${lastDiagnostic(error)}`);
+      }
+    }
+    throw new Error(`${task} did not complete.`);
+  }
+
+  async function reviewTranscript(jobId: string, media: Prepared, transcript: Transcript, warnings: string[], allowOneVoice: boolean) {
+    const timed = transcript.cues
+      .map(cue => ({ ...cue, start: Math.max(0, cue.start), end: Math.min(cue.end, media.duration) }))
+      .filter(cue => cue.text.trim() && cue.start < cue.end)
+      .sort((a, b) => a.start - b.start);
+    if (!timed.length) throw new Error("No timed speech was detected.");
+    const hasSpeakerLabels = timed.some(cue => cue.speaker);
+    if (!hasSpeakerLabels && !allowOneVoice) {
+      setNotice({
+        severity: "failure", title: "Speaker detection returned no labels",
+        message: "Retry speaker detection or continue with one voice and assign speakers in the transcript.",
+        retry: () => void process(false, { media, transcript, warnings }),
+        continueWithOneVoice: () => void process(true, { media, transcript, warnings }),
+      });
+      return;
+    }
+    if (!hasSpeakerLabels) {
+      warnings.push("Continuing with one voice. You can label speakers in the transcript before dubbing.");
+    }
+    const speakerIds = new Map<string, string>();
+    for (const { speaker } of timed) {
+      if (speaker && !speakerIds.has(speaker)) speakerIds.set(speaker, `speaker-${speakerIds.size + 1}`);
+    }
+    if (speakerIds.size > MAX_DUB_SPEAKERS) {
+      throw new Error(`This recording has more than ${MAX_DUB_SPEAKERS} detected speakers. Choose a shorter section.`);
+    }
+    const draft = timed.map((cue, index): DubCue => ({
+      id: `cue-${index + 1}`, start: cue.start, end: cue.end,
+      speaker: hasSpeakerLabels ? speakerIds.get(cue.speaker ?? "") ?? "" : "speaker-1",
+      source: cue.text.trim(), translation: "",
+    }));
+    work.report("Translating the transcript…");
+    const translated = await invoke<string[]>("translate_audio_lines", { jobId, lines: draft.map(cue => ({
+      text: cue.source, speaker: cue.speaker || undefined, seconds: Math.max(0.05, cue.end - cue.start),
+    })) });
+    work.check();
+    const reviewed = draft.map((cue, i) => ({ ...cue, translation: translated[i] }));
+    work.report("Flagging pronunciations…");
+    const flags = await invoke<DubName[]>("review_audio_pronunciations", { jobId, cues: reviewed });
+    work.check();
+    const clip = await originalPreview({ start: 0, end: Math.min(media.duration, 15) }, media.originalPath)
+      .catch(error => { warnings.push(`Source preview unavailable: ${String(error).split("\n")[0]}`); return ""; });
+    work.check();
+    setPrepared(media); setSourcePreview(clip); setCues(reviewed); setNames(flags);
+    setWarning(warnings.join(" ")); setTab("transcript"); setApproved(false);
+    setNamesDirty(false); setResult(undefined); setReview(false);
+  }
+
+  async function process(allowOneVoice = false, previous?: { media: Prepared; transcript: Transcript; warnings: string[] }) {
     if (!source) return;
     const id = work.start(source, "Processing source audio");
     if (!id) return;
     setNotice(undefined); setWarning(""); setAudition(undefined);
+    if (!previous) setSourceDevices({});
     try {
-      const whisper = await settingsReady("transcription_status", { device: "cpu" }, "WhisperX");
-      if (!whisper || !await settingsReady("audio_model_status", { model: "bandit" }, "BANDIT") ||
-          !await settingsReady("audio_model_status", { model: "deepfilter" }, "DeepFilterNet")) return;
+      const [cpu, cuda] = await Promise.all([
+        invoke<WhisperxStatus>("transcription_status", { device: "cpu" }),
+        invoke<WhisperxStatus>("transcription_status", { device: "cuda" }),
+      ]);
+      const status = { cpu, cuda };
+      const readyOn = (stage: WhisperxStage) => whisperxReady(cpu, "cpu", stage) || whisperxReady(cuda, "cuda", stage);
+      work.check();
+      if (!previous && !readyOn("transcription")) {
+        setNotice({ severity: "setup", title: "WhisperX setup required", message: "Set up WhisperX for CPU or NVIDIA in the Audio tool catalog.", model: "WhisperX" });
+        return;
+      }
+      if (!allowOneVoice && !readyOn("speakers")) {
+        setNotice({
+          severity: "setup", title: "Speaker detection setup required",
+          message: "Set up WhisperX speaker detection on CPU or NVIDIA, or continue with one voice and assign speakers in the transcript.",
+          model: "WhisperX", continueWithOneVoice: () => void process(true, previous),
+        });
+        return;
+      }
+      if (!previous && (!await settingsReady("audio_model_status", { model: "bandit" }, "BANDIT") ||
+          !await settingsReady("audio_model_status", { model: "deepfilter" }, "DeepFilterNet"))) return;
       const provider = await invoke<{ configured: boolean; credentialError?: string }>("deepseek_key_status");
-
       if (!provider.configured && !await settingsReady("audio_generation_status", { model: "translation_qwen_4b" }, "Qwen 4B · Local translation")) return;
       work.check();
-      const media = await invoke<Prepared>("prepare_voice_to_voice_source", { path: source, purpose: "dubbing", jobId: id });
+      const media = previous?.media ?? await invoke<Prepared>("prepare_voice_to_voice_source", { path: source, purpose: "dubbing", jobId: id });
       work.check();
-      work.report("Transcribing cleaned dialogue…");
-      let transcript = await invoke<Transcript>("run_transcription", { jobId: id, options: {
-        source: media.cleanedPath, start: 0, end: media.duration, model: "small", device: "cpu", language: "en", saveProject: false,
-      } });
+      let transcript = previous?.transcript ?? await runWhisperx("transcription", status, ({ device, cudaDevice }) =>
+        invoke<Transcript>("run_transcription", { jobId: id, options: {
+          source: media.cleanedPath, start: 0, end: media.duration, model: "small", device, cudaDevice, language: "en", saveProject: false,
+        } }));
       work.check();
-      const warnings = [...(transcript.warnings ?? [])];
-      if (provider.credentialError) warnings.push("The credential store was unavailable, so translation used local Qwen.");
-      if (whisper.speakerModelReady) {
+      const warnings = [...(previous?.warnings ?? transcript.warnings ?? [])];
+      if (!previous && provider.credentialError) warnings.push("The credential store was unavailable, so translation used local Qwen.");
+      if (!allowOneVoice) {
         try {
-          work.report("Detecting speakers…");
-          transcript = await invoke<Transcript>("detect_transcript_speakers", { device: "cpu", project: transcript, jobId: id, saveProject: false });
-        } catch (e) { work.check(); warnings.push(String(e).split("\n")[0]); }
+          transcript = await runWhisperx("speakers", status, ({ device, cudaDevice }) =>
+            invoke<Transcript>("detect_transcript_speakers", { device, cudaDevice, project: transcript, jobId: id, saveProject: false }));
+        } catch (error) {
+          work.check();
+          const diagnostic = lastDiagnostic(error);
+          appendLog(`Translate audio: Speaker detection failed. ${diagnostic}`);
+          setNotice({
+            severity: "failure", title: "Speaker detection failed",
+            message: diagnostic || "The transcript is ready. Retry detection or continue with one voice.",
+            retry: () => void process(false, { media, transcript, warnings }),
+            continueWithOneVoice: () => void process(true, { media, transcript, warnings }),
+          });
+          return;
+        }
+      } else {
+        setSourceDevices(previous => ({ ...previous, speakers: "Skipped" }));
       }
       work.check();
-      const timed = transcript.cues
-        .map(cue => ({ ...cue, start: Math.max(0, cue.start), end: Math.min(cue.end, media.duration) }))
-        .filter(cue => cue.text.trim() && cue.start < cue.end)
-        .sort((a, b) => a.start - b.start);
-      if (!timed.length) throw new Error("No timed speech was detected.");
-      const hasSpeakerLabels = timed.some(cue => cue.speaker);
-      if (!hasSpeakerLabels) {
-        warnings.push("Automatic detection supplied no speaker labels. Review the transcript and add speakers as needed.");
-      }
-      const speakerIds = new Map<string, string>();
-      for (const { speaker } of timed) {
-        if (speaker && !speakerIds.has(speaker)) speakerIds.set(speaker, `speaker-${speakerIds.size + 1}`);
-      }
-      if (speakerIds.size > MAX_DUB_SPEAKERS) {
-        throw new Error(`This recording has more than ${MAX_DUB_SPEAKERS} detected speakers. Choose a shorter section.`);
-      }
-      const draft = timed.map((cue, index): DubCue => ({
-        id: `cue-${index + 1}`, start: cue.start, end: cue.end,
-        speaker: hasSpeakerLabels ? speakerIds.get(cue.speaker ?? "") ?? "" : "speaker-1",
-        source: cue.text.trim(), translation: "",
-      }));
-      work.report("Translating the transcript…");
-      const translated = await invoke<string[]>("translate_audio_lines", { jobId: id, lines: draft.map(cue => ({
-        text: cue.source, speaker: cue.speaker || undefined, seconds: Math.max(0.05, cue.end - cue.start),
-      })) });
-      work.check();
-      const reviewed = draft.map((cue, i) => ({ ...cue, translation: translated[i] }));
-      work.report("Flagging pronunciations…");
-      const flags = await invoke<DubName[]>("review_audio_pronunciations", { jobId: id, cues: reviewed });
-      work.check();
-      const clip = await originalPreview({ start: 0, end: Math.min(media.duration, 15) }, media.originalPath)
-        .catch(error => { warnings.push(`Source preview unavailable: ${String(error).split("\n")[0]}`); return ""; });
-      work.check();
-      setPrepared(media); setSourcePreview(clip); setCues(reviewed); setNames(flags);
-      setWarning(warnings.join(" ")); setTab("transcript"); setApproved(false);
-      setNamesDirty(false); setResult(undefined); setReview(false);
-    } catch (e) { fail(e, "Source processing failed", () => void process()); }
+      await reviewTranscript(id, media, transcript, warnings, allowOneVoice);
+    } catch (e) { fail(e, "Source processing failed", () => void process(allowOneVoice, previous)); }
     finally { work.finish(id); }
   }
   function editCue(id: string, change: Partial<Pick<DubCue, "translation" | "speaker">>) {
@@ -345,7 +428,7 @@ export function useAudioTranslation(jobs: JobTracker, activeJobs: RunningJob[], 
     } catch (e) { fail(e, subtitles ? "Subtitle export failed" : "Audio export failed"); }
   }
   return { work, source, prepared, sourcePreview, cues, names, voices, voiceSelection, engine, setEngine, outputName, setOutputName,
-    tab, setTab, approved, transcriptReady, ready, result, resultIsCurrent, review, setReview, notice, warning, audition, setAudition,
+    tab, setTab, approved, transcriptReady, ready, result, resultIsCurrent, review, setReview, notice, warning, sourceDevices, audition, setAudition,
     notification, reset, select, choose, openProject, originalPreview, process, editCue, approve, useReading,
     useSuggestions, playReading, render, exportResult, setVoiceSelection,
     previewFailed: (error: unknown) => fail(error, "Audio preview unavailable"),
