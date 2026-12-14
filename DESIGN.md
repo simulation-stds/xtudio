@@ -9,6 +9,8 @@ description: Shared interface and design handoff for Xtudio desktop.
 
 Xtudio is a desktop workspace for Video, Image, and Audio. Use [the Figma tool index](https://www.figma.com/design/oWxG33CIZ4hQsNfMmrImUt/app?node-id=84-4013) to find the working journey and [the Design System](https://www.figma.com/design/oWxG33CIZ4hQsNfMmrImUt/app?node-id=93-777) for masters and states. Keep related states and popovers beside their journey.
 
+Use the [design registry](design/registry.md) to look up exact frame links by tool or state, find the shared React components, and check open differences between the design and app. Keep the Figma index and registry current when a design reference changes.
+
 Use approved frames and shared masters for layout and interaction. Use Graphify, source, and the running app to verify what tools do, including dependencies, availability, ranges, job progress, and recovery. A screen on the working page can still be a proposal. Mark new states **In review** or **Exploration** until approved, and link the approved frame in the implementation task. If the code and Figma differ, record the mismatch and get a decision on any proposed change to the approved pattern.
 
 ## Colors and typography
