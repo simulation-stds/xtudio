@@ -234,132 +234,105 @@ export function ReferencePreview({ path, displayName, compact = false, autoPlay 
     {error && !onError && <small role="alert">Audio preview unavailable: {error}</small>}
   </section>;
 }
-function VoicePicker({
-  generation: g,
-  ready,
-}: {
-  generation: AudioGeneration;
-  ready: boolean;
+type VoiceChoice = { id: string; name: string; path?: string };
+type VoiceGroup = { label: string; voices: VoiceChoice[]; empty?: string };
+
+export function VoiceChoicePicker({ label, value, displayName, groups, onSelect, previewVoice, sampleModel,
+  ready = true, disabled = false, onOpen, onSamplePlay }: {
+  label: string; value: string; displayName?: string; groups: VoiceGroup[]; onSelect: (id: string) => void;
+  previewVoice: (id: string) => Promise<string>; sampleModel: string; ready?: boolean; disabled?: boolean;
+  onOpen?: () => void; onSamplePlay?: () => void;
 }) {
   const [open, setOpen] = useState(false);
+  const menuOpen = useRef(false);
   const [samples, setSamples] = useState<Record<string, string>>({});
   const [loading, setLoading] = useState("");
   const [autoPlay, setAutoPlay] = useState("");
   const [activeSpeaker, setActiveSpeaker] = useState("");
-  useEffect(() => { if (open) { void g.refresh("qwen_06"); void g.refresh("qwen_17"); void g.library.refreshVoices().catch(() => {}); } }, [open, g.refresh, g.library.refreshVoices]);
-  const menuOpen = useRef(open);
-  menuOpen.current = open;
-  useEffect(() => {
-    setSamples({});
-    setAutoPlay("");
-  }, [g.options.model]);
   const [error, setError] = useState("");
-  async function sample(speaker: string) {
-    setActiveSpeaker(speaker);
-    setLoading(speaker);
+  const selected = groups.flatMap(group => group.voices).find(voice => voice.id === value);
+  const name = displayName ?? selected?.name ?? "Choose voice…";
+
+  function changeOpen(next: boolean) {
+    menuOpen.current = next;
+    setOpen(next);
+    if (next) onOpen?.();
+    else setAutoPlay("");
+  }
+
+  async function sample(id: string, key: string) {
+    setActiveSpeaker(key);
+    onSamplePlay?.();
+    setLoading(key);
     setError("");
     try {
-      const path = await g.previewVoice(speaker);
-      if (menuOpen.current) setAutoPlay(speaker);
-      setSamples((old) => ({ ...old, [speaker]: path }));
+      const path = await previewVoice(id);
+      if (menuOpen.current) setAutoPlay(key);
+      setSamples(previous => ({ ...previous, [key]: path }));
     } catch (e) {
       setError(String(e));
     } finally {
       setLoading("");
     }
   }
-  return (
-    <Popover.Root
-      open={open}
-      onOpenChange={(next) => {
-        setOpen(next);
-        if (!next) setAutoPlay("");
-      }}
-    >
-      <Popover.Trigger asChild>
-        <Button
-          type="button"
-          variant="outline"
-          className="sidebar-select-trigger audio-voice-trigger"
-          disabled={g.generating || Boolean(g.busy)}
-        >
-          {g.library.voices.find(v => v.id === g.selectedVoice)?.name ?? ((g.voiceMode === "preset" || (g.voiceMode === "voice_to_voice" && !g.options.model.includes("clone"))) ? g.options.speaker.replace(/_/g, " ") : (g.options.referencePath ? fileName(g.options.referencePath) : "Choose voice…"))}
-          <ChevronDown aria-hidden="true" />
-        </Button>
-      </Popover.Trigger>
-      <Popover.Portal>
-        <Popover.Content
-          className="audio-voice-choices"
-          side="bottom"
-          align="start"
-          sideOffset={4}
-          aria-label="Voice choices"
-        >
-          {([['cloned','Cloned voices'],['created','Created voices']] as const).map(([kind,title]) => <div key={kind}>
-            <p className="audio-voice-group">{title}</p>
-            {g.library.voices.filter(v => v.kind === kind).length ? g.library.voices.filter(v => v.kind === kind).map(voice => <div className="audio-voice-choice" key={voice.id}>
-              <Button variant="ghost" title={voice.name} aria-pressed={g.selectedVoice === voice.id} onClick={() => { void g.useSavedVoice(voice); setOpen(false); }}>{voice.name}</Button>
-              <ReferencePreview compact path={voice.path} label={voice.name} active={activeSpeaker === voice.id} onActivate={() => setActiveSpeaker(voice.id)} />
-            </div>) : <p className="audio-voice-empty">No saved voices</p>}
-          </div>)}
-          {g.options.referencePath && !g.selectedVoice && (g.voiceMode === "clone" || (g.voiceMode === "voice_to_voice" && g.options.model.includes("clone"))) && <div><p className="audio-voice-group">Current reference</p><div className="audio-voice-choice"><Button type="button" variant="ghost" aria-pressed="true" title={fileName(g.options.referencePath)}>{fileName(g.options.referencePath)}</Button><ReferencePreview compact path={g.referencePreviewPath} label="Current reference" active={activeSpeaker === "current-reference"} onActivate={() => setActiveSpeaker("current-reference")} /></div></div>}
-          <p className="audio-voice-group">Preset voices</p>
-          {speakers.map((speaker) => (
-            <div className="audio-voice-choice" key={speaker}>
-              <Button
-                type="button"
-                variant="ghost"
-                aria-pressed={(g.voiceMode === "preset" || g.voiceMode === "voice_to_voice") && !g.selectedVoice && g.options.speaker === speaker}
-                onClick={() => {
-                  g.usePresetVoice(speaker);
-                  setOpen(false);
-                }}
-              >
-                {speaker.replace(/_/g, " ")}
-              </Button>
-              {samples[speaker] ? (
-                <ReferencePreview
-                  key={samples[speaker]}
-                  path={samples[speaker]}
-                  label={speaker.replace(/_/g, " ")}
-                  active={activeSpeaker === speaker}
-                  onActivate={() => setActiveSpeaker(speaker)}
-                  autoPlay={autoPlay === speaker}
-                  onPlayed={() => setAutoPlay("")}
-                  compact
-                />
-              ) : (
+
+  return <Popover.Root open={open} onOpenChange={changeOpen}>
+    <Popover.Trigger asChild>
+      <Button type="button" variant="outline" aria-label={`${label}: ${name}`}
+        className="sidebar-select-trigger audio-voice-trigger" disabled={disabled}>
+        {name}<ChevronDown aria-hidden="true" />
+      </Button>
+    </Popover.Trigger>
+    <Popover.Portal>
+      <Popover.Content className="audio-voice-choices" side="bottom" align="start" sideOffset={4} aria-label={`${label} choices`}>
+        {groups.map(group => <div key={group.label}>
+          <p className="audio-voice-group">{group.label}</p>
+          {!group.voices.length && group.empty && <p className="audio-voice-empty">{group.empty}</p>}
+          {group.voices.map(voice => {
+            const key = voice.path !== undefined ? voice.id : `${sampleModel}:${voice.id}`;
+            const path = voice.path ?? samples[key];
+            return <div className="audio-voice-choice" key={key}>
+              <Button type="button" variant="ghost" title={voice.name} aria-pressed={value === voice.id}
+                onClick={() => { onSelect(voice.id); changeOpen(false); }}>{voice.name}</Button>
+              {path ? <ReferencePreview compact path={path} label={voice.name} active={activeSpeaker === key}
+                onActivate={() => { setActiveSpeaker(key); onSamplePlay?.(); }} autoPlay={autoPlay === key} onPlayed={() => setAutoPlay("")} /> :
                 <>
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="icon"
-                    aria-label={`Play ${speaker.replace(/_/g, " ")} sample`}
-                    title="Generate a local voice sample on first use"
-                    disabled={
-                      !ready ||
-                      Boolean(loading) ||
-                      g.generating ||
-                      Boolean(g.busy)
-                    }
-                    onClick={() => void sample(speaker)}
-                  >
-                    {loading === speaker ? (
-                      <LoaderCircle className="animate-spin" />
-                    ) : (
-                      <Play />
-                    )}
+                  <Button type="button" variant="ghost" size="icon" aria-label={`Play ${voice.name} sample`}
+                    title="Generate a local voice sample on first use" disabled={!ready || Boolean(loading) || disabled}
+                    onClick={() => void sample(voice.id, key)}>
+                    {loading === key ? <LoaderCircle className="animate-spin" /> : <Play />}
                   </Button>
                   <span className="audio-voice-unsampled" aria-hidden="true" />
-                </>
-              )}
-            </div>
-          ))}
-          {error && <p role="alert">{error}</p>}
-        </Popover.Content>
-      </Popover.Portal>
-    </Popover.Root>
-  );
+                </>}
+            </div>;
+          })}
+        </div>)}
+        {error && <p role="alert">{error}</p>}
+      </Popover.Content>
+    </Popover.Portal>
+  </Popover.Root>;
+}
+
+function VoicePicker({ generation: g, ready }: { generation: AudioGeneration; ready: boolean }) {
+  const usesPreset = g.voiceMode === "preset" || (g.voiceMode === "voice_to_voice" && !g.options.model.includes("clone"));
+  const reference = g.options.referencePath ? fileName(g.options.referencePath) : "Choose voice…";
+  const groups: VoiceGroup[] = ([["cloned", "Cloned voices"], ["created", "Created voices"]] as const).map(([kind, label]) => ({
+    label, empty: "No saved voices", voices: g.library.voices.filter(voice => voice.kind === kind),
+  }));
+  const currentReference = "current-reference";
+  if (g.options.referencePath && !g.selectedVoice && (g.voiceMode === "clone" || (g.voiceMode === "voice_to_voice" && !usesPreset))) {
+    groups.push({ label: "Current reference", voices: [{ id: currentReference, name: reference, path: g.referencePreviewPath }] });
+  }
+  groups.push({ label: "Preset voices", voices: speakers.map(id => ({ id, name: id.replace(/_/g, " ") })) });
+  return <VoiceChoicePicker label="Voice" value={g.selectedVoice || (usesPreset ? g.options.speaker : currentReference)}
+    displayName={g.selectedVoice || usesPreset ? undefined : reference} groups={groups}
+    sampleModel={g.options.model} disabled={g.generating || Boolean(g.busy)} ready={ready} previewVoice={g.previewVoice}
+    onOpen={() => { void g.refresh("qwen_06"); void g.refresh("qwen_17"); void g.library.refreshVoices().catch(() => {}); }}
+    onSelect={id => {
+      const saved = g.library.voices.find(voice => voice.id === id);
+      if (saved) void g.useSavedVoice(saved);
+      else if (id !== currentReference) g.usePresetVoice(id);
+    }} />;
 }
 function libraryDateLabel(seconds: number) {
   const date = new Date(seconds * 1000);

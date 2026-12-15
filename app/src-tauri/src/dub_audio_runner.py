@@ -9,13 +9,12 @@ from pathlib import Path
 RATE = 24000
 MAX_RATE = 1.18
 PCM_SILENCE = 0.003
-REFERENCE_TEXT = "Hola, hoy vamos a hablar con calma de las ideas y las historias que nos acompañan cada día."
 
 
-def cache_key(cue, voice, voice_digest):
+def cache_key(cue, voice, voice_digest, language):
     payload = json.dumps([
         cue["id"], cue.get("speech") or cue["translation"], cue["take"], voice_digest, voice.get("preset"),
-        voice.get("referenceText"), "Spanish",
+        voice.get("referenceText"), language,
     ], ensure_ascii=False).encode("utf-8")
     return "cue-" + hashlib.sha256(payload).hexdigest() + ".wav"
 
@@ -166,6 +165,8 @@ def render(request, destination, ffmpeg):
     from qwen_tts import Qwen3TTSModel
 
     torch.set_num_threads(4)
+    language = request["language"]
+    reference_text = request["referenceText"]
     cues = request["cues"]
     voices = request["voices"]
     previous = Path(request["previous"]) if request.get("previous") else None
@@ -185,7 +186,7 @@ def render(request, destination, ffmpeg):
         binary = omni_root / "bin/omnivoice-tts-linux-x86_64"
         args = [str(binary), "--model", str(omni_root / "models/omnivoice-base-Q8_0.gguf"),
                 "--codec", str(omni_root / "models/omnivoice-tokenizer-Q8_0.gguf"),
-                "-o", str(output), "--lang", "Spanish", "--steps", "32", "--seed", str(seed),
+                "-o", str(output), "--lang", language, "--steps", "32", "--seed", str(seed),
                 "--ref-wav", str(ref), "--ref-text", str(ref_text)]
         try:
             subprocess.run(args, cwd=binary.parent, input=text, text=True, capture_output=True,
@@ -210,7 +211,7 @@ def render(request, destination, ffmpeg):
             digest.update((voice.get("preset") or "").encode())
             if omni_root is not None:
                 digest.update(str(omni_root).encode())
-                digest.update(REFERENCE_TEXT.encode())
+                digest.update(reference_text.encode())
                 digest.update(b"natural-takes-v1")
             if reference:
                 with Path(reference).open("rb") as handle:
@@ -220,7 +221,7 @@ def render(request, destination, ffmpeg):
             voice = voices[cue["speaker"]]
             if voice["model"] != variant:
                 continue
-            filename = cache_key(cue, voice, voice_hashes[cue["speaker"]])
+            filename = cache_key(cue, voice, voice_hashes[cue["speaker"]], language)
             output_path = destination / filename
             cached = read_cue(previous / filename) if previous is not None else None
             if cached is not None:
@@ -245,13 +246,13 @@ def render(request, destination, ffmpeg):
                     else:
                         torch.manual_seed(42)
                         ref_wavs, ref_rate = model.generate_custom_voice(
-                            text=REFERENCE_TEXT, language="Spanish", speaker=voice["preset"],
+                            text=reference_text, language=language, speaker=voice["preset"],
                             max_new_tokens=512, do_sample=False, non_streaming_mode=True,
                         )
                         if ref_rate != RATE:
                             raise RuntimeError("The preset reference returned an unexpected sample rate.")
                         sf.write(ref, np.asarray(ref_wavs[0]).reshape(-1), RATE)
-                        ref_text.write_text(REFERENCE_TEXT, encoding="utf-8")
+                        ref_text.write_text(reference_text, encoding="utf-8")
                     references[speaker] = (ref, ref_text)
             del model
             gc.collect()
@@ -261,7 +262,7 @@ def render(request, destination, ffmpeg):
             speaker = cue["speaker"]
             seed_bytes = f"{cue['id']}:{cue['take']}".encode()
             torch.manual_seed(int.from_bytes(hashlib.sha256(seed_bytes).digest()[:4], "little"))
-            options = dict(text=cue.get("speech") or cue["translation"], language="Spanish", max_new_tokens=768,
+            options = dict(text=cue.get("speech") or cue["translation"], language=language, max_new_tokens=768,
                            do_sample=True, non_streaming_mode=True)
             if omni_root is not None:
                 ref, ref_text = references[speaker]
