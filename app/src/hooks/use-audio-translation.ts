@@ -1,6 +1,7 @@
 import { useCallback, useMemo, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { open } from "@tauri-apps/plugin-dialog";
+import { useDubHistory, type DubDraft, type DubReviewTab } from "@/hooks/use-dub-history";
 import { previewPresetVoice } from "@/hooks/use-audio-generation";
 import type { JobTracker, RunningJob } from "@/hooks/use-running-jobs";
 import { fileName } from "@/lib/media-utils";
@@ -143,7 +144,10 @@ export function useAudioTranslation(jobs: JobTracker, activeJobs: RunningJob[], 
   const [translatedLanguage, setTranslatedLanguage] = useState<DubLanguage>("es");
   const [engine, setEngine] = useState<Engine>("omni_voice");
   const [outputName, setOutputName] = useState("translated_audio.wav");
-  const [tab, setTab] = useState<"transcript" | "pronunciations">("transcript");
+  const [tab, setTab] = useState<DubReviewTab>("voices");
+  const [voicesConfirmed, setVoicesConfirmed] = useState(false);
+  const [draftId, setDraftId] = useState("");
+  const previousProject = useRef<string | undefined>(undefined);
   const [approved, setApproved] = useState(false);
   const [namesDirty, setNamesDirty] = useState(false);
   const [result, setResult] = useState<DubResult>();
@@ -158,7 +162,17 @@ export function useAudioTranslation(jobs: JobTracker, activeJobs: RunningJob[], 
   const voices = useMemo(() => voicesFor(cues, voiceSelection), [cues, voiceSelection]);
   const needsTranslation = cues.length > 0 && targetLanguage !== translatedLanguage;
   const transcriptReady = cues.length > 0 && !needsTranslation && cues.every(cue => cue.speaker && cue.translation.trim());
-  const ready = transcriptReady && approved && names.every(name => name.selected !== null);
+  const ready = transcriptReady && voicesConfirmed && approved && names.every(name => name.selected !== null);
+  const draft = useMemo<DubDraft | undefined>(() => draftId && source ? {
+    source, preparedPath: prepared?.originalPath, duration: prepared?.duration, outputName, engine, targetLanguage,
+    translatedLanguage, cues, names, voices: Object.fromEntries(Object.entries(voices).map(([id, voice]) => [id, voice.preset])),
+    voicesConfirmed, approved, namesDirty, tab, warning, previousProject: result?.projectPath ?? previousProject.current,
+  } : undefined, [draftId, source, prepared, outputName, engine, targetLanguage, translatedLanguage, cues, names, voices,
+    voicesConfirmed, approved, namesDirty, tab, warning, result]);
+  const history = useDubHistory(draftId, draft);
+  function ensureDraft() {
+    if (source && !draftId) setDraftId(crypto.randomUUID());
+  }
   const resultIsCurrent = useMemo(() => {
     const saved = result?.options;
     if (!saved || (saved.targetLanguage ?? "es") !== targetLanguage ||
@@ -197,13 +211,15 @@ export function useAudioTranslation(jobs: JobTracker, activeJobs: RunningJob[], 
     setForceCpuSetup(false);
     setSource(""); setPrepared(undefined); setSourcePreview(""); setCues([]); setNames([]);
     setVoiceSelection({}); setOutputName("translated_audio.wav");
-    setApproved(false); setNamesDirty(false); setTab("transcript"); setResult(undefined);
+    setApproved(false); setNamesDirty(false); setTab("voices"); setResult(undefined);
+    setDraftId(""); setVoicesConfirmed(false); previousProject.current = undefined;
     setReview(false); setNotice(undefined); setWarning(""); setAudition(undefined); setSourceDevices({});
   }
   function select(path: string) {
     if (work.blocked() || setupLock.current) return;
     reset();
     setSource(path);
+    setDraftId(crypto.randomUUID());
     setOutputName(`${sourceName(path)}_${targetLanguage}.wav`);
   }
   async function choose() {
@@ -217,6 +233,14 @@ export function useAudioTranslation(jobs: JobTracker, activeJobs: RunningJob[], 
     try {
       const path = await open({ multiple: false, filters: [{ name: "Audio translation project", extensions: ["json"] }] });
       if (typeof path !== "string") return;
+      await openResult(path);
+    } catch (e) { fail(e, "Could not open project"); }
+  }
+
+  async function openResult(path: string) {
+    if (work.blocked() || setupLock.current) return;
+    try {
+      await history.flush();
       const saved = await invoke<DubResult>("open_audio_translation_project", { path });
       reset();
       const options = saved.options;
@@ -229,20 +253,75 @@ export function useAudioTranslation(jobs: JobTracker, activeJobs: RunningJob[], 
       setEngine(options.engine);
       setTargetLanguage(options.targetLanguage ?? "es");
       setTranslatedLanguage(options.targetLanguage ?? "es");
-      setResult(saved); setApproved(true); setReview(true);
+      setVoicesConfirmed(true); setApproved(true);
+      setTab("transcript"); setResult(saved); setReview(true);
+      void history.refresh();
     } catch (e) { fail(e, "Could not open project"); }
+  }
+
+  async function resumeDraft(id: string) {
+    if (work.blocked() || setupLock.current) return;
+    try {
+      await history.flush();
+      const saved = await invoke<DubDraft>("open_dub_draft", { id });
+      reset();
+      setSource(saved.source); setOutputName(saved.outputName); setEngine(saved.engine);
+      setTargetLanguage(saved.targetLanguage); setTranslatedLanguage(saved.translatedLanguage);
+      setCues(saved.cues); setNames(saved.names); setVoiceSelection(saved.voices);
+      setVoicesConfirmed(saved.voicesConfirmed); setApproved(saved.approved); setNamesDirty(saved.namesDirty);
+      setTab(saved.voicesConfirmed ? saved.tab : "voices"); setWarning(saved.warning);
+      previousProject.current = saved.previousProject ?? undefined;
+      currentDraft.current = id;
+      setDraftId(id);
+      if (saved.preparedPath && saved.duration) {
+        setPrepared({ originalPath: saved.preparedPath, cleanedPath: saved.preparedPath, duration: saved.duration });
+        void originalPreview({ start: 0, end: Math.min(saved.duration, 15) }, saved.preparedPath).then(clip => {
+          if (currentDraft.current === id) setSourcePreview(clip);
+        }).catch(() => {});
+      }
+    } catch (e) { fail(e, "Could not resume draft"); }
+  }
+
+  async function archiveDraft(id: string) {
+    if (work.blocked() || setupLock.current) return;
+    if (await history.changeStatus(id, "archived") && id === currentDraft.current) reset();
+  }
+
+  const currentDraft = useRef(draftId);
+  currentDraft.current = draftId;
+
+  function confirmVoices() {
+    if (!Object.keys(voices).length || work.blocked() || needsTranslation) return;
+    ensureDraft();
+    setVoicesConfirmed(true);
+    setTab("transcript");
+  }
+
+  function changeEngine(next: Engine) {
+    if (engine === next || work.blocked()) return;
+    ensureDraft();
+    setEngine(next);
+    setAudition(undefined);
+  }
+  function changeOutputName(next: string) {
+    if (!review) ensureDraft();
+    setOutputName(next);
   }
   function changeTargetLanguage(language: DubLanguage) {
     if (work.blocked() || language === targetLanguage) return;
     if (source && outputName === `${sourceName(source)}_${targetLanguage}.wav`) {
       setOutputName(`${sourceName(source)}_${language}.wav`);
     }
+    ensureDraft();
     setTargetLanguage(language);
-    setTab("transcript"); setReview(false); setAudition(undefined); setNotice(undefined);
+    setTab("voices"); setReview(false); setAudition(undefined); setNotice(undefined);
   }
   function selectVoice(speaker: string, preset: string) {
     if (work.blocked()) return;
+    if (voices[speaker]?.preset === preset) return;
+    ensureDraft();
     setVoiceSelection(previous => ({ ...previous, [speaker]: preset }));
+    setVoicesConfirmed(false);
     setAudition(undefined);
   }
   async function originalPreview(cue: Pick<DubCue, "start" | "end">, path = prepared?.originalPath) {
@@ -395,7 +474,7 @@ export function useAudioTranslation(jobs: JobTracker, activeJobs: RunningJob[], 
     work.check();
     setPrepared(media); setSourcePreview(clip); setCues(reviewed); setNames(flags);
     setTranslatedLanguage(targetLanguage);
-    setWarning(warnings.join(" ")); setTab("transcript"); setApproved(false);
+    setWarning(warnings.join(" ")); setTab("voices"); setVoicesConfirmed(false); setApproved(false);
     setNamesDirty(false); setResult(undefined); setReview(false);
   }
 
@@ -491,13 +570,19 @@ export function useAudioTranslation(jobs: JobTracker, activeJobs: RunningJob[], 
   }
   function editCue(id: string, change: Partial<Pick<DubCue, "translation" | "speaker">>) {
     if (work.blocked() || needsTranslation) return;
+    ensureDraft();
     setAudition(undefined);
+    if (change.speaker && !voices[change.speaker]) {
+      setVoicesConfirmed(false);
+      setTab("voices");
+    }
     setCues(previous => previous.map(cue => cue.id === id ? { ...cue, ...change } : cue));
     setApproved(false);
     if (change.translation !== undefined) setNamesDirty(true);
   }
   async function approve() {
-    if (!transcriptReady || work.blocked()) return;
+    if (!transcriptReady || !voicesConfirmed || work.blocked()) return;
+    ensureDraft();
     if (namesDirty) {
       const id = work.start(source, "Checking edited pronunciations");
       if (!id) return;
@@ -512,11 +597,16 @@ export function useAudioTranslation(jobs: JobTracker, activeJobs: RunningJob[], 
       finally { work.finish(id); }
     }
     setApproved(true);
+    setTab("pronunciations");
   }
   function useReading(word: string, reading: string) {
+    if (!voicesConfirmed || !approved || work.blocked()) return;
+    ensureDraft();
     setNames(previous => previous.map(name => name.word === word ? { ...name, selected: reading } : name));
   }
   function useSuggestions() {
+    if (!voicesConfirmed || !approved || work.blocked()) return;
+    ensureDraft();
     setNames(previous => previous.map(name => ({ ...name, selected: name.selected ?? name.readings[0] ?? name.word })));
   }
   async function checkEngine(choice: Engine) {
@@ -524,7 +614,7 @@ export function useAudioTranslation(jobs: JobTracker, activeJobs: RunningJob[], 
       (choice === "qwen" || await settingsReady("audio_generation_status", { model: "omnivoice_q8" }, "OmniVoice Q8"));
   }
   async function playReading(name: DubName, cue: DubCue, reading: string, choice: Engine, key: string) {
-    if (!prepared || needsTranslation || !reading.trim()) return;
+    if (!prepared || needsTranslation || !voicesConfirmed || !approved || !reading.trim()) return;
     if (!cue.speaker) {
       setTab("transcript");
       setNotice({ severity: "setup", title: "Speaker assignment required",
@@ -558,7 +648,10 @@ export function useAudioTranslation(jobs: JobTracker, activeJobs: RunningJob[], 
       work.check();
       const options: DubOptions = { sourcePath: prepared.originalPath, duration: prepared.duration, outputName,
         cues: cues.map(cue => ({ ...cue, speech: spokenCue(cue, names) })), voices, engine, pronunciations: names, targetLanguage: translatedLanguage };
-      const saved = await invoke<DubResult>("render_audio_translation", { options, previousProject: result?.projectPath, jobId: id });
+      const saved = await invoke<DubResult>("render_audio_translation", { options, previousProject: result?.projectPath ?? previousProject.current, jobId: id });
+      if (draftId && await history.changeStatus(draftId, "finished")) setDraftId("");
+      previousProject.current = undefined;
+      void history.refresh();
       setResult(saved); setTab("transcript"); setReview(true);
       const shifted = saved.timing.cues.some(cue => cue.start - (cues.find(sourceCue => sourceCue.id === cue.id)?.start ?? cue.start) > 0.15);
       setWarning(shifted ? "Some lines needed extra room to finish. Their subtitles follow the rendered speech timing." : "");
@@ -577,11 +670,11 @@ export function useAudioTranslation(jobs: JobTracker, activeJobs: RunningJob[], 
     } catch (e) { fail(e, subtitles ? "Subtitle export failed" : "Audio export failed"); }
   }
   return { work, setupPlan, setupError, setupStep, checkSetup, installSetup, detectSpeakers, setDetectSpeakers,
-    source, prepared, sourcePreview, cues, names, voices, engine, setEngine, targetLanguage, translatedLanguage, changeTargetLanguage, needsTranslation, outputName, setOutputName,
-    tab, setTab, approved, transcriptReady, ready, result, resultIsCurrent, review, setReview, notice, warning, sourceDevices, audition,
-    notification, reset, select, choose, openProject, originalPreview, process, editCue, approve, useReading,
+    source, prepared, sourcePreview, cues, names, voices, engine, setEngine: changeEngine, targetLanguage, translatedLanguage, changeTargetLanguage, needsTranslation, outputName, setOutputName: changeOutputName,
+    tab, setTab, voicesConfirmed, confirmVoices, approved, transcriptReady, ready, result, resultIsCurrent, review, setReview, notice, warning, sourceDevices, audition,
+    notification, reset, select, choose, openProject, openResult, resumeDraft, archiveDraft, draftId, history, originalPreview, process, editCue, approve, useReading,
     useSuggestions, playReading, render, exportResult, selectVoice, retranslate,
-    previewVoice: (speaker: string) => previewPresetVoice(jobs, "qwen_06", speaker),
+    previewVoice: (speaker: string) => previewPresetVoice(jobs, "qwen_06", speaker, targetLanguage),
     previewFailed: (error: unknown) => fail(error, "Audio preview unavailable"),
   };
 }

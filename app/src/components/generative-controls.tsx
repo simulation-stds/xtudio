@@ -79,6 +79,7 @@ type GenerativePromptBoxProps = {
   promptContent?: ReactNode;
   submitTitle?: string;
   submitText?: string;
+  hideSubmit?: boolean;
   allowEmptyPrompt?: boolean;
   isRunning: boolean;
   disabled?: boolean;
@@ -135,6 +136,7 @@ export function GenerativePromptBox({
   promptContent,
   submitTitle = "Generate image",
   submitText,
+  hideSubmit = false,
   allowEmptyPrompt = false,
   isRunning,
   disabled,
@@ -159,7 +161,7 @@ export function GenerativePromptBox({
         event.preventDefault();
         if (isRunning) {
           onCancel();
-        } else if (!disabled && (allowEmptyPrompt || prompt.trim())) {
+        } else if (!hideSubmit && !disabled && (allowEmptyPrompt || prompt.trim())) {
           onSubmit();
         }
       }}
@@ -221,7 +223,7 @@ export function GenerativePromptBox({
           <SecondaryButton type="submit" className="generative-send-button" aria-label="Cancel generation" title="Cancel generation">
             <Square className="app-icon" />
           </SecondaryButton>
-        ) : (
+        ) : !hideSubmit && (
           <Button type="submit" className={submitText ? "generative-send-button generative-process-button" : "generative-send-button"} disabled={disabled || (!allowEmptyPrompt && !prompt.trim())} aria-label={submitTitle} title={submitTitle}>
             {submitText || <ArrowUp className="app-icon" />}
           </Button>

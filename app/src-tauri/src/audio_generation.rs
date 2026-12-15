@@ -826,6 +826,7 @@ pub(crate) async fn preview_audio_voice(
     app: tauri::AppHandle,
     model: String,
     speaker: String,
+    target_language: Option<crate::audio_translation::TargetLanguage>,
     job_id: Option<String>,
 ) -> Result<String, String> {
     jobs::spawn(job_id,move||{
@@ -833,15 +834,19 @@ pub(crate) async fn preview_audio_voice(
         if !["qwen_06","qwen_17"].contains(&model.as_str()) || !["Ryan","Aiden","Vivian","Serena","Uncle_Fu","Dylan","Eric","Ono_Anna","Sohee"].contains(&speaker.as_str()){return Err("Choose an installed preset model and a supported voice.".into());}
         let model_root=root(&model)?;
         if !ready(&model_root){return Err("Install the preset voice model in Settings → Tool catalog → Audio.".into());}
+        let (language, text, slot) = match target_language {
+            Some(target) => (target.name(), target.reference_text(), format!("v2-{model}-{}", target.name().to_ascii_lowercase())),
+            None => ("English", VOICE_SAMPLE_TEXT, format!("v2-{model}")),
+        };
         #[cfg(target_os="linux")]
-        let cache=crate::linux_runtimes::profile_data("audio-voice-samples",&format!("v2-{model}"))?;
+        let cache=crate::linux_runtimes::profile_data("audio-voice-samples", &slot)?;
         #[cfg(not(target_os="linux"))]
-        let cache=crate::workspace_root().join(format!("temp/audio-voice-samples/v2-{model}"));
+        let cache=crate::workspace_root().join("temp/audio-voice-samples").join(slot);
         fs::create_dir_all(&cache).map_err(|e|e.to_string())?;
         let target=cache.join(format!("{speaker}.wav"));
         if !target.is_file(){
             let scratch=tempfile::tempdir_in(&cache).map_err(|e|e.to_string())?;
-            let request=serde_json::json!({"prompt":VOICE_SAMPLE_TEXT,"maxNewTokens":1024,"language":"English","speaker":speaker,"seed":42});
+            let request=serde_json::json!({"prompt":text,"maxNewTokens":1024,"language":language,"speaker":speaker,"seed":42});
             let input=scratch.path().join("request.json");fs::write(&input,serde_json::to_vec(&request).map_err(|e|e.to_string())?).map_err(|e|e.to_string())?;
             let mut command=worker(&model_root,"generate",&model);
             command.arg("--output").arg(scratch.path()).arg("--request").arg(input).env("HF_HUB_OFFLINE","1");

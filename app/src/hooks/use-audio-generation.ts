@@ -6,7 +6,7 @@ import { useAudioLibrary, type SavedVoice } from "@/hooks/use-audio-library";
 import type { JobTracker, RunningJob } from "@/hooks/use-running-jobs";
 import { fileName } from "@/lib/media-utils";
 
-export async function previewPresetVoice(jobs: JobTracker, presetModel: "qwen_06" | "qwen_17", speaker: string) {
+export async function previewPresetVoice(jobs: JobTracker, presetModel: "qwen_06" | "qwen_17", speaker: string, targetLanguage?: string) {
   const id = jobs.begin({
     category: "audio",
     action: "voice_sample",
@@ -19,6 +19,7 @@ export async function previewPresetVoice(jobs: JobTracker, presetModel: "qwen_06
     return await invoke<string>("preview_audio_voice", {
       model: presetModel,
       speaker,
+      targetLanguage,
       jobId: id,
     });
   } finally {

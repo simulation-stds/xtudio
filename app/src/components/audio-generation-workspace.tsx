@@ -10,6 +10,8 @@ import {
   Pause,
   ChevronDown,
   LoaderCircle,
+  Mars,
+  Venus,
   X,
 } from "lucide-react";
 import { MediaSourceBar } from "@/components/previews/media-source-bar";
@@ -27,9 +29,8 @@ import { SavedOutputAlert } from "@/components/saved-output-alert";
 import { InspectorPopover } from "@/components/inspector-popover";
 import { AudioStemTracks } from "@/components/previews/audio-stem-tracks";
 import { AudioPlaybackSpeed } from "@/components/audio-playback-preferences";
-import { Badge } from "@/components/ui/badge";
-import { formatAudioLibraryDate } from "@/lib/audio-library";
-import type { LibraryAudio } from "@/hooks/use-audio-library";
+import { AudioHistoryItem, groupAudioHistory } from "@/components/audio-history-item";
+import { voicePreset } from "@/lib/preset-voices";
 import { AudioPreview } from "@/components/previews/audio-preview";
 import {
   createAudioContext,
@@ -234,7 +235,15 @@ export function ReferencePreview({ path, displayName, compact = false, autoPlay 
     {error && !onError && <small role="alert">Audio preview unavailable: {error}</small>}
   </section>;
 }
-type VoiceChoice = { id: string; name: string; path?: string };
+type VoiceChoice = { id: string; name: string; path?: string; gender?: "female" | "male" };
+
+function VoiceGenderIcon({ gender }: { gender?: VoiceChoice["gender"] }) {
+  if (!gender) return null;
+  const Icon = gender === "female" ? Venus : Mars;
+  return <span className="audio-voice-gender" title={gender === "female" ? "Female preset voice" : "Male preset voice"}>
+    <Icon aria-hidden="true" />
+  </span>;
+}
 type VoiceGroup = { label: string; voices: VoiceChoice[]; empty?: string };
 
 export function VoiceChoicePicker({ label, value, displayName, groups, onSelect, previewVoice, sampleModel,
@@ -280,7 +289,7 @@ export function VoiceChoicePicker({ label, value, displayName, groups, onSelect,
     <Popover.Trigger asChild>
       <Button type="button" variant="outline" aria-label={`${label}: ${name}`}
         className="sidebar-select-trigger audio-voice-trigger" disabled={disabled}>
-        {name}<ChevronDown aria-hidden="true" />
+        <span className="audio-voice-name"><VoiceGenderIcon gender={selected?.gender} />{name}</span><ChevronDown aria-hidden="true" />
       </Button>
     </Popover.Trigger>
     <Popover.Portal>
@@ -293,7 +302,10 @@ export function VoiceChoicePicker({ label, value, displayName, groups, onSelect,
             const path = voice.path ?? samples[key];
             return <div className="audio-voice-choice" key={key}>
               <Button type="button" variant="ghost" title={voice.name} aria-pressed={value === voice.id}
-                onClick={() => { onSelect(voice.id); changeOpen(false); }}>{voice.name}</Button>
+                aria-description={voice.gender ? `${voice.gender} preset voice` : undefined}
+                onClick={() => { onSelect(voice.id); changeOpen(false); }}>
+                <VoiceGenderIcon gender={voice.gender} /><span className="audio-voice-option-name">{voice.name}</span>
+              </Button>
               {path ? <ReferencePreview compact path={path} label={voice.name} active={activeSpeaker === key}
                 onActivate={() => { setActiveSpeaker(key); onSamplePlay?.(); }} autoPlay={autoPlay === key} onPlayed={() => setAutoPlay("")} /> :
                 <>
@@ -323,7 +335,7 @@ function VoicePicker({ generation: g, ready }: { generation: AudioGeneration; re
   if (g.options.referencePath && !g.selectedVoice && (g.voiceMode === "clone" || (g.voiceMode === "voice_to_voice" && !usesPreset))) {
     groups.push({ label: "Current reference", voices: [{ id: currentReference, name: reference, path: g.referencePreviewPath }] });
   }
-  groups.push({ label: "Preset voices", voices: speakers.map(id => ({ id, name: id.replace(/_/g, " ") })) });
+  groups.push({ label: "Preset voices", voices: speakers.map(voicePreset) });
   return <VoiceChoicePicker label="Voice" value={g.selectedVoice || (usesPreset ? g.options.speaker : currentReference)}
     displayName={g.selectedVoice || usesPreset ? undefined : reference} groups={groups}
     sampleModel={g.options.model} disabled={g.generating || Boolean(g.busy)} ready={ready} previewVoice={g.previewVoice}
@@ -333,14 +345,6 @@ function VoicePicker({ generation: g, ready }: { generation: AudioGeneration; re
       if (saved) void g.useSavedVoice(saved);
       else if (id !== currentReference) g.usePresetVoice(id);
     }} />;
-}
-function libraryDateLabel(seconds: number) {
-  const date = new Date(seconds * 1000);
-  const today = new Date();
-  const yesterday = new Date(today.getFullYear(), today.getMonth(), today.getDate() - 1);
-  if (date.toDateString() === today.toDateString()) return "Today";
-  if (date.toDateString() === yesterday.toDateString()) return "Yesterday";
-  return new Intl.DateTimeFormat(undefined, { year: "numeric", month: "short", day: "numeric" }).format(date);
 }
 type TranscriptWord = {word:string; start:number; end:number};
 type TranscriptSegment = {start:number; end:number; text:string; words:TranscriptWord[]};
@@ -391,15 +395,7 @@ export function AudioGenerationWorkspace({
   const [expandedTranscript, setExpandedTranscript] = useState<number | null>(null);
   const [transcriptDraft, setTranscriptDraft] = useState<{start:number; end:number; text:string; words:{word:string; start:number; end:number}[]}[]>([]);
   useEffect(() => { setTranscriptDraft(groupTranscript(g.options.sourceWords ?? [])); setExpandedTranscript(null); }, [g.options.sourceWords]);
-  const libraryGroups = useMemo(() => {
-    const groups = new Map<string, { label: string; items: LibraryAudio[] }>();
-    for (const item of g.library.audio) {
-      const date = formatAudioLibraryDate(item.createdAt);
-      if (!groups.has(date)) groups.set(date, { label: libraryDateLabel(item.createdAt), items: [] });
-      groups.get(date)!.items.push(item);
-    }
-    return [...groups.entries()];
-  }, [g.library.audio]);
+  const libraryGroups = useMemo(() => groupAudioHistory(g.library.audio, item => item.createdAt), [g.library.audio]);
   function startNewTask() {
     preview.audioRef.current?.pause();
     setDescriptionOpen(false); setSaveVoiceOpen(false); setExpandedTranscript(null);
@@ -764,13 +760,9 @@ export function AudioGenerationWorkspace({
         {!g.library.loading && !g.library.audio.length && <p className="audio-library-empty">{sound ? "Generated sound effects" : "Generated voices"} will appear here.</p>}
         <div className="audio-library-items">{libraryGroups.map(([date, group]) => <section className="audio-library-group" key={date} aria-label={group.label}>
           <div className="audio-library-date">{group.label}</div>
-          {group.items.map(item => {
-            const match = /^(.*?)(\.[^.]+)$/.exec(item.label); const stem = match ? match[1] : item.label; const tail = stem.length > 12 ? stem.slice(-6) : "";
-            return <button type="button" className="audio-library-item" key={item.path} disabled={g.generating}
-              aria-pressed={output?.path === item.path} onClick={() => { preview.audioRef.current?.pause(); void g.openProject(item.projectPath, item.take); }}>
-              <div className="audio-library-item-heading"><strong title={item.label}><span>{tail ? stem.slice(0, -6) : stem}</span>{tail && <span className="audio-library-tail">{tail}</span>}{match && <span className="audio-library-extension">{match[2]}</span>}</strong><small>{item.duration.toFixed(1)} s</small>{sound && item.variations > 1 && <Badge variant="secondary" aria-label={`${item.variations} variations`}>×{item.variations}</Badge>}</div><span className="audio-library-prompt">{item.prompt}</span>
-            </button>;
-          })}
+          {group.items.map(item => <AudioHistoryItem key={item.path} label={item.label} detail={item.prompt}
+            duration={item.duration} variations={sound ? item.variations : undefined} disabled={g.generating}
+            pressed={output?.path === item.path} onOpen={() => { preview.audioRef.current?.pause(); void g.openProject(item.projectPath, item.take); }} />)}
         </section>)}</div>
       </aside>}
       <LogPanel transcription={transcription} lines={log} />

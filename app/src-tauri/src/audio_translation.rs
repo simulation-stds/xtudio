@@ -14,6 +14,8 @@ use std::{
     sync::Mutex,
 };
 
+pub(crate) mod history;
+
 const RENDER: &str = include_str!("dub_audio_runner.py");
 // Prefer distinct, readily auditionable preset voices for a translated recording.
 const DUB_PRESETS: [&str; 9] = [
@@ -79,7 +81,7 @@ pub(crate) enum TargetLanguage {
 }
 
 impl TargetLanguage {
-    fn name(self) -> &'static str {
+    pub(crate) fn name(self) -> &'static str {
         match self {
             Self::Spanish => "Spanish",
             Self::French => "French",
@@ -89,7 +91,7 @@ impl TargetLanguage {
         }
     }
 
-    fn reference_text(self) -> &'static str {
+    pub(crate) fn reference_text(self) -> &'static str {
         match self {
             Self::Spanish => "Hola, hoy vamos a hablar con calma de las ideas y las historias que nos acompañan cada día.",
             Self::French => "Bonjour, aujourd’hui nous allons parler tranquillement des idées et des histoires qui nous accompagnent chaque jour.",
@@ -701,7 +703,11 @@ fn open_project(path: &Path) -> Result<DubResult, String> {
 
 #[tauri::command]
 pub(crate) async fn open_audio_translation_project(app: tauri::AppHandle, path: String) -> Result<DubResult, String> {
-    jobs::spawn(None, move || scope_result(&app, open_project(Path::new(&path))?)).await
+    jobs::spawn(None, move || {
+        let result = scope_result(&app, open_project(Path::new(&path))?)?;
+        let _ = crate::audio_library::remember_project(&result.project_path);
+        Ok(result)
+    }).await
 }
 
 fn scope_result(app: &tauri::AppHandle, result: DubResult) -> Result<DubResult, String> {
@@ -874,7 +880,9 @@ pub(crate) async fn render_audio_translation(
             },
         )?;
         let destination = exports::publish_folder(export, &output_root.join(stem))?;
-        scope_result(&app, open_project(&destination.join(manifest))?)
+        let result = scope_result(&app, open_project(&destination.join(manifest))?)?;
+        let _ = crate::audio_library::remember_project(&result.project_path);
+        Ok(result)
     })
     .await
 }

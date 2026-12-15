@@ -8,6 +8,8 @@ import { AudioPlaybackSpeed } from "@/components/audio-playback-preferences";
 import { AudioStemTracks } from "@/components/previews/audio-stem-tracks";
 import { MediaSourceBar } from "@/components/previews/media-source-bar";
 import { GenerativePromptBox, ModelPicker } from "@/components/generative-controls";
+import { DubbingHistory } from "@/components/dubbing-history";
+import { voicePreset } from "@/lib/preset-voices";
 import { LogPanel } from "@/components/log-panel";
 import { ReferencePreview, VoiceChoicePicker } from "@/components/audio-generation-workspace";
 import { SidebarAlert } from "@/components/sidebar-alert";
@@ -19,7 +21,7 @@ import type { Transcription } from "@/hooks/use-transcription";
 import { fileName, formatTimecode } from "@/lib/media-utils";
 
 type Dubbing = ReturnType<typeof useAudioTranslation>;
-const voiceGroups = [{ label: "Preset voices", voices: dubPresets.map(id => ({ id, name: id.replace(/_/g, " ") })) }];
+const voiceGroups = [{ label: "Preset voices", voices: dubPresets.map(voicePreset) }];
 
 function speakerLabel(id: string) {
   return id ? `Speaker ${id.replace("speaker-", "")}` : "Unassigned speaker";
@@ -157,14 +159,16 @@ export function AudioTranslationWorkspace({ dub, onSettings, transcription, log 
   const displayedCues = reviewing ? reviewing.options.cues : dub.cues;
   const renderedTimes = new Map(reviewing ? reviewing.timing.cues.map(cue => [cue.id, cue]) : []);
   const speakerIds = Object.keys(dub.voices);
+  const mentions = useMemo(() => dub.names.reduce((count, item) => count + mentionCount(item.word, dub.cues), 0), [dub.names, dub.cues]);
   const voiceOptions = speakerIds
     .map(value => ({ value, label: speakerLabel(value) }));
   const availableVoiceOptions = voiceOptions.length < MAX_DUB_SPEAKERS
     ? [...voiceOptions, { value: "new", label: "Add speaker…" }] : voiceOptions;
+  const choosingVoices = !reviewing && dub.tab === "voices";
   const reviewResult = () => { dub.setTab("transcript"); dub.setReview(true); };
   const submit = !dub.cues.length ? () => void dub.process() : dub.needsTranslation ? () => void dub.retranslate() : dub.resultIsCurrent ? reviewResult : dub.ready ? () => void dub.render() : () => {
-    dub.setTab(dub.approved ? "pronunciations" : "transcript");
-    if (!dub.approved) setActiveCue((dub.cues.find(cue => !cue.speaker) ?? dub.cues[0])?.id ?? "");
+    dub.setTab(!dub.voicesConfirmed ? "voices" : dub.approved ? "pronunciations" : "transcript");
+    if (dub.voicesConfirmed && !dub.approved) setActiveCue((dub.cues.find(cue => !cue.speaker) ?? dub.cues[0])?.id ?? "");
   };
   const cleanNotice = dub.notice;
   const noticeActions = cleanNotice && (cleanNotice.model || cleanNotice.retry || cleanNotice.continueWithOneVoice) ? <>
@@ -187,20 +191,15 @@ export function AudioTranslationWorkspace({ dub, onSettings, transcription, log 
   return <section className="workspace audio-workspace audio-generation-workspace dub-workspace" aria-label="Translate audio">
     <WorkspaceInspector title="Translate audio" description="Transcribe English audio or video, review the translation, and dub it using a voice for each speaker."
       fileName={dub.outputName} fileExtension=".wav" fileNameLocked={blocked} onFileNameChange={dub.setOutputName} status={status}
-      actions={reviewing ? <PrimaryButton onClick={() => void dub.exportResult(false)}>Export dub</PrimaryButton> :
-        <SecondaryButton disabled={blocked} onClick={() => void dub.openProject()}>Open project…</SecondaryButton>}>
+      actions={reviewing ? <PrimaryButton onClick={() => void dub.exportResult(false)}>Export dub</PrimaryButton> : <>
+        {dub.source && <SecondaryButton disabled={blocked} onClick={dub.reset}>New task</SecondaryButton>}
+        <SecondaryButton disabled={blocked} onClick={() => void dub.openProject()}>Open project…</SecondaryButton>
+      </>}>
       <FormRow label="Source language"><SelectControl disabled onChange={() => {}} value="en" options={[{ value: "en", label: "English" }]} /></FormRow>
       <FormRow label="Target language" help="Translate the transcript and generate the dub in this language.">
         <SelectControl value={dub.targetLanguage} options={dubLanguages} disabled={blocked}
           onChange={value => dub.changeTargetLanguage(value as DubLanguage)} />
       </FormRow>
-      {speakerIds.length > 0 ? speakerIds.map(id => <FormRow key={id}
-        label={`${speakerLabel(id)} voice`}
-        help="Choose the voice used for this speaker in the dub.">
-        <VoiceChoicePicker label={`${speakerLabel(id)} voice`} value={dub.voices[id].preset} groups={voiceGroups}
-          disabled={blocked || Boolean(reviewing)} sampleModel="qwen_06" previewVoice={dub.previewVoice} onSamplePlay={() => setPlayer("")}
-          onSelect={preset => dub.selectVoice(id, preset)} />
-      </FormRow>) : !blocked && <p className="settings-note">Process the source to detect speakers before choosing their voices.</p>}
       {Object.keys(dub.sourceDevices).length > 0 && <div className="settings-note" role="status" aria-label="Processing devices">
         {dub.sourceDevices.separation && <div>Dialogue separation · {dub.sourceDevices.separation}</div>}
         {dub.sourceDevices.transcription && <div>Transcription · {dub.sourceDevices.transcription}</div>}
@@ -210,6 +209,7 @@ export function AudioTranslationWorkspace({ dub, onSettings, transcription, log 
       {reviewing && <FormRow label="Dub engine">
         <SelectControl disabled onChange={() => {}} value={reviewing.options.engine} options={dubEngines} />
       </FormRow>}
+      <DubbingHistory dub={dub} blocked={blocked} />
     </WorkspaceInspector>
     <div className="media-workspace-main">
       {reviewing ? <>
@@ -242,8 +242,9 @@ export function AudioTranslationWorkspace({ dub, onSettings, transcription, log 
           </section>}
           <GenerativePromptBox prompt="" allowEmptyPrompt
             promptContent={turns.length ? null : <p className="dub-composer-placeholder">Drop audio or video here, or browse to choose a file…</p>}
-            submitTitle={!dub.cues.length ? "Process source" : dub.needsTranslation ? `Translate to ${dubLanguageName(dub.targetLanguage)}` : dub.resultIsCurrent ? "Review dub" : dub.ready ? dub.result ? "Update affected lines" : "Render dub" : dub.approved ? "Review pronunciations" : "Review transcript"}
-            submitText={!dub.cues.length ? "Process" : dub.needsTranslation ? "Translate" : dub.ready && !dub.resultIsCurrent ? undefined : "Review"}
+            submitTitle={!dub.cues.length ? "Process source" : dub.needsTranslation ? `Translate to ${dubLanguageName(dub.targetLanguage)}` : dub.resultIsCurrent ? "Review dub" : dub.ready ? dub.result ? "Update affected lines" : "Render dub" : !dub.voicesConfirmed ? "Choose voices" : dub.approved ? "Review pronunciations" : "Review transcript"}
+            hideSubmit={dub.cues.length > 0 && !dub.needsTranslation && (choosingVoices || (!dub.ready && !dub.resultIsCurrent))}
+            submitText={!dub.cues.length ? "Process" : dub.needsTranslation ? "Translate" : dub.ready && !dub.resultIsCurrent ? "Render dub" : "Review"}
             isRunning={false} disabled={blocked || !dub.source} onPromptChange={() => {}} onSubmit={submit}
             onCancel={dub.work.cancel}
             modelPicker={<ModelPicker value={dub.engine} options={dubEngines} disabled={blocked} onChange={value => dub.setEngine(value as Engine)} />}
@@ -256,13 +257,36 @@ export function AudioTranslationWorkspace({ dub, onSettings, transcription, log 
       </div>}
     </div>
     <aside className="subtitle-editor dub-review-sidebar" aria-label="Dub review">
-      {displayedCues.length > 0 && <Tabs value={dub.tab} onValueChange={tab => {
+      {!displayedCues.length && <p className="voice-transcript-help">Process the source to detect speakers and start review.</p>}
+      {displayedCues.length > 0 && choosingVoices && <section className="dub-voice-step" aria-label="Choose voices">
+        <header className="dub-step-heading"><small>Step 1 of 4</small><h2>Choose voices</h2></header>
+        <div className="dub-voice-step-fields">
+          {speakerIds.map(id => <FormRow key={id} label={`${speakerLabel(id)} voice`}
+            help={`Choose a voice for this speaker. Samples play in ${dubLanguageName(dub.targetLanguage)}.`}>
+            <VoiceChoicePicker label={`${speakerLabel(id)} voice`} value={dub.voices[id].preset} groups={voiceGroups}
+              disabled={blocked} sampleModel={`qwen_06:${dub.targetLanguage}`} previewVoice={dub.previewVoice}
+              onSamplePlay={() => setPlayer("")} onSelect={preset => dub.selectVoice(id, preset)} />
+          </FormRow>)}
+        </div>
+        <footer className="voice-transcript-footer">
+          <PrimaryButton type="button" disabled={blocked || !speakerIds.length || dub.needsTranslation} onClick={dub.confirmVoices}>
+            Continue to transcript
+          </PrimaryButton>
+        </footer>
+      </section>}
+      {displayedCues.length > 0 && !choosingVoices && <>
+        {!reviewing && <header className="dub-step-heading">
+          <small>{dub.tab === "transcript" ? "Step 2 of 4" : dub.ready ? "Step 4 of 4" : "Step 3 of 4"}</small>
+          <h2>{dub.tab === "transcript" ? "Review transcript" : dub.ready ? "Render dub" : "Review pronunciations"}</h2>
+          <SecondaryButton type="button" disabled={blocked} onClick={() => dub.setTab("voices")}>Change voices</SecondaryButton>
+        </header>}
+      <Tabs value={dub.tab} onValueChange={tab => {
         if (reviewing && tab === "pronunciations") dub.setReview(false);
         dub.setTab(tab as Dubbing["tab"]);
       }}>
         <TabsList className="settings-catalog-tabs" variant="line" aria-label="Review tabs">
           <TabsTrigger value="transcript">Transcript</TabsTrigger>
-          <TabsTrigger value="pronunciations" disabled={dub.needsTranslation}>Pronunciations</TabsTrigger>
+          <TabsTrigger value="pronunciations" disabled={dub.needsTranslation || !dub.approved || !dub.voicesConfirmed}>Pronunciations</TabsTrigger>
         </TabsList>
         <TabsContent value="transcript" className="dub-review-body">
           <p className="voice-transcript-help">{reviewing ? `${dubLanguageName(reviewing.options.targetLanguage)} subtitles` :
@@ -297,12 +321,12 @@ export function AudioTranslationWorkspace({ dub, onSettings, transcription, log 
           <footer className="voice-transcript-footer">{reviewing ?
             <SecondaryButton onClick={() => void dub.exportResult(true)}>Export subtitles…</SecondaryButton> :
             <PrimaryButton disabled={blocked || !dub.transcriptReady} onClick={() => { setActiveCue(""); void dub.approve(); }}>
-              {dub.approved ? "Transcript approved" : "Approve transcript"}
+              {dub.approved ? "Continue to pronunciations" : "Approve transcript"}
             </PrimaryButton>}
           </footer>
         </TabsContent>
         <TabsContent value="pronunciations" className="dub-review-body">
-          <p className="voice-transcript-help">{dub.names.length ? `${dub.names.length} ${dub.names.length === 1 ? "name" : "names"} flagged · ${dub.names.reduce((n, item) => n + mentionCount(item.word, dub.cues), 0)} mentions` : "No names flagged."}</p>
+          <p className="voice-transcript-help">{dub.names.length ? `${dub.names.length} ${dub.names.length === 1 ? "name" : "names"} flagged · ${mentions} ${mentions === 1 ? "mention" : "mentions"}` : "No names flagged."}</p>
           <div className="subtitle-cues">
             {dub.names.map(item => <PronunciationCard key={item.word} dub={dub} item={item}
               expanded={!reviewing && activeName === item.word} onExpand={() => {
@@ -314,7 +338,7 @@ export function AudioTranslationWorkspace({ dub, onSettings, transcription, log 
             <SecondaryButton disabled={blocked} onClick={dub.useSuggestions}>Use suggestions</SecondaryButton>
           </footer>}
         </TabsContent>
-      </Tabs>}
+      </Tabs></>}
     </aside>
     <LogPanel transcription={transcription} lines={log} />
   </section>;
