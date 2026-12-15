@@ -1,6 +1,7 @@
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { constants, copyFileSync, mkdirSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { homedir } from "node:os";
+import { delimiter, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const [mode = "dev", portArg = mode === "staging" ? "1425" : "1420", ...extra] = process.argv.slice(2);
@@ -19,6 +20,17 @@ const env = {
   CARGO_TARGET_DIR: join(app, "src-tauri", "target", process.platform, mode),
 };
 delete env.VIDEOMAXXING_STAGING_PROFILE;
+
+const cargoProbe = { cwd: app, env, stdio: "ignore" };
+if (spawnSync("cargo", ["--version"], cargoProbe).error?.code === "ENOENT") {
+  const cargoBin = join(env.CARGO_HOME || join(homedir(), ".cargo"), "bin");
+  const pathKey = Object.keys(env).find(key => key.toLowerCase() === "path") ?? "PATH";
+  env[pathKey] = [cargoBin, env[pathKey]].filter(Boolean).join(delimiter);
+  if (spawnSync("cargo", ["--version"], cargoProbe).error?.code === "ENOENT") {
+    console.error(`Cargo is required to launch Videomaxxing. Add the Rust toolchain to PATH or install it in ${cargoBin}.`);
+    process.exit(1);
+  }
+}
 
 if (mode === "staging") {
   const profile = join(root, "profiles", "staging.local.json");
