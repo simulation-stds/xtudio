@@ -1,3 +1,7 @@
+import type { ReactNode } from "react";
+import { RefreshCw } from "lucide-react";
+import { FieldLabel } from "@/components/app-controls";
+import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { formatAudioLibraryDate } from "@/lib/audio-library";
 
@@ -49,4 +53,25 @@ export function AudioHistoryItem({ label, detail, duration, variations, onOpen, 
   return onOpen ? <button type="button" className="audio-library-item" disabled={disabled} aria-pressed={pressed} onClick={onOpen}>
     {content}
   </button> : <div className="audio-library-item">{content}</div>;
+}
+
+export function AudioHistoryPanel({ title, label, help, refreshLabel, onRefresh, loading, className, children }: {
+  title: string;
+  label: string;
+  help: string;
+  refreshLabel: string;
+  onRefresh: () => void;
+  loading?: boolean;
+  className?: string;
+  children: ReactNode;
+}) {
+  return <aside className={className ? `audio-library ${className}` : "audio-library"} aria-label={label}>
+    <header>
+      <h2><FieldLabel help={help}>{title}</FieldLabel></h2>
+      <Button type="button" size="icon" variant="ghost" aria-label={refreshLabel} disabled={loading} onClick={onRefresh}>
+        <RefreshCw aria-hidden="true" />
+      </Button>
+    </header>
+    {children}
+  </aside>;
 }

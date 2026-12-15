@@ -209,7 +209,6 @@ export function AudioTranslationWorkspace({ dub, onSettings, transcription, log 
       {reviewing && <FormRow label="Dub engine">
         <SelectControl disabled onChange={() => {}} value={reviewing.options.engine} options={dubEngines} />
       </FormRow>}
-      <DubbingHistory dub={dub} blocked={blocked} />
     </WorkspaceInspector>
     <div className="media-workspace-main">
       {reviewing ? <>
@@ -256,9 +255,8 @@ export function AudioTranslationWorkspace({ dub, onSettings, transcription, log 
         </div>
       </div>}
     </div>
-    <aside className="subtitle-editor dub-review-sidebar" aria-label="Dub review">
-      {!displayedCues.length && <p className="voice-transcript-help">Process the source to detect speakers and start review.</p>}
-      {displayedCues.length > 0 && choosingVoices && <section className="dub-voice-step" aria-label="Choose voices">
+    {displayedCues.length ? <aside className="subtitle-editor dub-review-sidebar" aria-label="Dub review">
+      {choosingVoices && <section className="dub-voice-step" aria-label="Choose voices">
         <header className="dub-step-heading"><small>Step 1 of 4</small><h2>Choose voices</h2></header>
         <div className="dub-voice-step-fields">
           {speakerIds.map(id => <FormRow key={id} label={`${speakerLabel(id)} voice`}
@@ -274,7 +272,7 @@ export function AudioTranslationWorkspace({ dub, onSettings, transcription, log 
           </PrimaryButton>
         </footer>
       </section>}
-      {displayedCues.length > 0 && !choosingVoices && <>
+      {!choosingVoices && <>
         {!reviewing && <header className="dub-step-heading">
           <small>{dub.tab === "transcript" ? "Step 2 of 4" : dub.ready ? "Step 4 of 4" : "Step 3 of 4"}</small>
           <h2>{dub.tab === "transcript" ? "Review transcript" : dub.ready ? "Render dub" : "Review pronunciations"}</h2>
@@ -339,7 +337,7 @@ export function AudioTranslationWorkspace({ dub, onSettings, transcription, log 
           </footer>}
         </TabsContent>
       </Tabs></>}
-    </aside>
+    </aside> : <DubbingHistory dub={dub} blocked={blocked} />}
     <LogPanel transcription={transcription} lines={log} />
   </section>;
 }

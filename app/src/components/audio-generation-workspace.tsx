@@ -3,7 +3,6 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Popover } from "radix-ui";
 import {
   Timer,
-  RefreshCw,
   FolderOpen,
   UserRound,
   Play,
@@ -29,7 +28,7 @@ import { SavedOutputAlert } from "@/components/saved-output-alert";
 import { InspectorPopover } from "@/components/inspector-popover";
 import { AudioStemTracks } from "@/components/previews/audio-stem-tracks";
 import { AudioPlaybackSpeed } from "@/components/audio-playback-preferences";
-import { AudioHistoryItem, groupAudioHistory } from "@/components/audio-history-item";
+import { AudioHistoryItem, AudioHistoryPanel, groupAudioHistory } from "@/components/audio-history-item";
 import { voicePreset } from "@/lib/preset-voices";
 import { AudioPreview } from "@/components/previews/audio-preview";
 import {
@@ -752,9 +751,10 @@ export function AudioGenerationWorkspace({
           {expandedTranscript === index && <div className="subtitle-cue-editor"><textarea aria-label={`Transcript segment ${index + 1}`} rows={3} value={cue.text} disabled={g.generating} onChange={event => { g.setTranscriptApproved(false); setTranscriptDraft(old => old.map((item, i) => i === index ? {...item, text: event.target.value} : item)); }} /></div>}
         </article>)}</div>
         <div className="voice-transcript-footer"><Button type="button" disabled={g.generating || !transcriptDraft.length || transcriptDraft.some(cue => !cue.text.trim())} onClick={() => { const words = applyTranscript(transcriptDraft); g.update({sourceWords: words, prompt: words.map(word => word.word).join(" ")}); g.setTranscriptApproved(true); setExpandedTranscript(null); }}>{g.transcriptApproved ? "Transcript approved" : "Approve transcript"}</Button></div>
-      </aside> : <aside className="audio-library" aria-label={sound ? "Generated sound effects library" : "Generated voices library"}>
-        <header><h2><FieldLabel help="Generated audio saved in this profile. Open a result to review its waveform and generation settings.">{sound ? "Sound effects library" : "Voice library"}</FieldLabel></h2>
-          <Button size="icon" variant="ghost" aria-label="Refresh audio library" disabled={g.library.loading} onClick={() => void g.library.refresh()}><RefreshCw /></Button></header>
+      </aside> : <AudioHistoryPanel title={sound ? "Sound effects library" : "Voice library"}
+        label={sound ? "Generated sound effects library" : "Generated voices library"}
+        help="Generated audio saved in this profile. Open a result to review its waveform and generation settings."
+        refreshLabel="Refresh audio library" loading={g.library.loading} onRefresh={() => void g.library.refresh()}>
         {g.library.loading && !g.library.audio.length && <p role="status">Loading audio…</p>}
         {g.library.error && <p role="alert">{g.library.error}</p>}
         {!g.library.loading && !g.library.audio.length && <p className="audio-library-empty">{sound ? "Generated sound effects" : "Generated voices"} will appear here.</p>}
@@ -764,7 +764,7 @@ export function AudioGenerationWorkspace({
             duration={item.duration} variations={sound ? item.variations : undefined} disabled={g.generating}
             pressed={output?.path === item.path} onOpen={() => { preview.audioRef.current?.pause(); void g.openProject(item.projectPath, item.take); }} />)}
         </section>)}</div>
-      </aside>}
+      </AudioHistoryPanel>}
       <LogPanel transcription={transcription} lines={log} />
       <Dialog open={saveVoiceOpen} onOpenChange={next => { if (!savingVoice) setSaveVoiceOpen(next); }}><DialogContent className="audio-save-voice-dialog">
         <div className="audio-save-voice-heading"><DialogTitle>Save voice</DialogTitle><InfoTooltip text="Store an owned 0.5–30 second reference and transcript for future cloning." /></div><DialogDescription>Keep this reference in your voice dropdown for future cloning.</DialogDescription>

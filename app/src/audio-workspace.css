@@ -386,7 +386,6 @@
 .audio-library-item-heading strong > span:first-child { min-width: 0; }
 .audio-library-item-heading strong > .audio-library-tail { flex: none; }
 
-.dub-workspace { grid-template-columns: var(--app-inspector-width) minmax(0, 1fr) 304px; }
 .dub-workspace .audio-generation-composer { gap: var(--app-space-3); }
 .dub-workspace .audio-generation-composer[data-dragging] .generative-prompt-box { outline: 1px solid var(--app-accent); }
 .dub-workspace .audio-generation-stage[data-transcript] { align-items: stretch; overflow: hidden; }
@@ -500,20 +499,16 @@
 }
 .dub-custom-reading-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--app-space-2); }
 .dub-custom-reading-actions > button { min-width: 0; }
-@media (max-width: 1350px) {
-  .dub-workspace { grid-template-columns: 264px minmax(0, 1fr) 264px; }
-}
 
 .audio-voice-name { display: flex; align-items: center; gap: var(--app-space-1); min-width: 0; }
 .audio-voice-gender { display: inline-flex; flex: none; color: var(--muted-foreground); }
 .audio-voice-gender svg { width: 14px; height: 14px; }
 .audio-voice-option-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 
-.dub-history { display: grid; min-width: 0; border-top: 1px solid var(--border); padding-top: var(--app-space-2); gap: var(--app-space-2); }
-.dub-history > header { display: flex; align-items: center; justify-content: space-between; gap: var(--app-space-2); }
-.dub-history h3 { margin: 0; font-size: 14px; font-weight: 500; }
+.dub-history > [data-slot="tabs"], .dub-history-panel { display: flex; flex: 1; flex-direction: column; min-height: 0; }
+.dub-history .settings-catalog-tabs[data-slot="tabs-list"] { flex-shrink: 0; width: auto; margin-inline: var(--app-space-4); }
 .dub-history .settings-catalog-tabs [data-slot="tabs-trigger"] { flex: 1 1 0; min-width: 0; padding-inline: var(--app-space-1); }
-.dub-history .audio-library-items { max-height: 36vh; }
+.dub-history-panel .audio-library-items { flex: 1; }
 .dub-history-row { display: flex; align-items: start; border-top: 1px solid var(--border); }
 .dub-history-row .audio-library-item { flex: 1; min-width: 0; border: 0; }
 .dub-history-row > button[data-slot="button"] { margin-top: var(--app-space-1); flex: none; }
