@@ -69,7 +69,7 @@ function App() {
     ? backendDevice(deviceOrder, deviceRows, "cuda", true)
     : cudaPreference(savedDevice, toolState.devices, toolState.cudaDevices);
   const dubbing = useAudioTranslation(runningJobs.tracker, runningJobs.active, appendLog,
-    whisperxDeviceOrder(deviceOrder, deviceRows));
+    whisperxDeviceOrder(deviceOrder, deviceRows), savedSettings.automaticDubDevices);
   const imageTools = useImageTools({
     toolCategory,
     preferredModelDevice: savedSettings.processingDevicePriority.length ? "priority" : savedDevice,
@@ -277,6 +277,7 @@ function App() {
           modelCompare={modelCompare} imageSource={imageSource} />
 
         <SettingsDialog
+          dubbing={dubbing}
           transcription={transcription}
           audioModels={audioModels}
           audioGeneration={audioGeneration}

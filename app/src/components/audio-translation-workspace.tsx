@@ -132,8 +132,8 @@ export function AudioTranslationWorkspace({ dub, onSettings, transcription, log 
   const [loop, setLoop] = useState(false);
   const { dropTarget, dragging } = useNativeMediaDrop<HTMLDivElement>(paths => {
     if (paths[0]) dub.select(paths[0]);
-  }, dub.work.running || dub.review);
-  const blocked = dub.work.running;
+  }, dub.work.running || Boolean(dub.setupStep) || dub.review);
+  const blocked = dub.work.running || Boolean(dub.setupStep);
   const reviewing = dub.review && dub.result;
   const output = dub.result;
   const names = reviewing ? reviewing.options.pronunciations : dub.names;
@@ -169,10 +169,12 @@ export function AudioTranslationWorkspace({ dub, onSettings, transcription, log 
   const cleanNotice = dub.notice;
   const noticeActions = cleanNotice && (cleanNotice.model || cleanNotice.retry || cleanNotice.continueWithOneVoice) ? <>
     {cleanNotice.continueWithOneVoice && <SecondaryButton onClick={cleanNotice.continueWithOneVoice}>Continue with one voice</SecondaryButton>}
-    {cleanNotice.model ? <PrimaryButton onClick={() => onSettings(cleanNotice.model!)}>Set up model</PrimaryButton> :
+    {cleanNotice.model && cleanNotice.retry && <SecondaryButton onClick={cleanNotice.retry}>Try again</SecondaryButton>}
+    {cleanNotice.model ? <PrimaryButton onClick={() => onSettings(cleanNotice.model!)}>{cleanNotice.model === "Translate audio" ? "Set up Translate audio" : "Set up model"}</PrimaryButton> :
       cleanNotice.retry && <PrimaryButton onClick={cleanNotice.retry}>Try again</PrimaryButton>}
   </> : undefined;
-  const status = blocked ? <SidebarAlert severity="running" title={dub.work.active?.label ?? "Working on audio"}
+  const status = dub.setupStep ? <SidebarAlert severity="running" title="Setting up Translate audio">{dub.setupStep}</SidebarAlert> :
+    dub.work.running ? <SidebarAlert severity="running" title={dub.work.active?.label ?? "Working on audio"}
       detail={fileName(dub.source)} progress={dub.work.active?.progress || undefined}
       actions={<SecondaryButton disabled={dub.work.active?.cancelling} onClick={() => dub.work.cancel()}>Cancel</SecondaryButton>}>
       {dub.work.active?.step === "Starting…" ? dub.work.step : dub.work.active?.step || dub.work.step}
@@ -199,9 +201,11 @@ export function AudioTranslationWorkspace({ dub, onSettings, transcription, log 
           disabled={blocked || Boolean(reviewing)} sampleModel="qwen_06" previewVoice={dub.previewVoice} onSamplePlay={() => setPlayer("")}
           onSelect={preset => dub.selectVoice(id, preset)} />
       </FormRow>) : !blocked && <p className="settings-note">Process the source to detect speakers before choosing their voices.</p>}
-      {(dub.sourceDevices.transcription || dub.sourceDevices.speakers) && <div className="settings-note" role="status" aria-label="Processing devices">
+      {Object.keys(dub.sourceDevices).length > 0 && <div className="settings-note" role="status" aria-label="Processing devices">
+        {dub.sourceDevices.separation && <div>Dialogue separation · {dub.sourceDevices.separation}</div>}
         {dub.sourceDevices.transcription && <div>Transcription · {dub.sourceDevices.transcription}</div>}
         {dub.sourceDevices.speakers && <div>Speaker detection · {dub.sourceDevices.speakers}</div>}
+        {dub.sourceDevices.translation && <div>Translation · {dub.sourceDevices.translation}</div>}
       </div>}
       {reviewing && <FormRow label="Dub engine">
         <SelectControl disabled onChange={() => {}} value={reviewing.options.engine} options={dubEngines} />

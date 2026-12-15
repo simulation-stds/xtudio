@@ -139,41 +139,41 @@ fn gpu_available() -> bool {
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct WhisperxCudaDevice {
-    id: String,
-    name: String,
-    free_memory_mib: u64,
+    pub(crate) id: String,
+    pub(crate) name: String,
+    pub(crate) free_memory_mib: u64,
 }
 
 #[tauri::command]
 pub(crate) async fn whisperx_cuda_devices() -> Result<Vec<WhisperxCudaDevice>, String> {
-    tauri::async_runtime::spawn_blocking(|| {
-        let Some(output) = crate::find_tool("nvidia-smi").and_then(|path| {
-            Command::new(path)
-                .args(["--query-gpu=uuid,name,memory.free", "--format=csv,noheader,nounits"])
-                .output()
-                .ok()
-        }).filter(|output| output.status.success()) else {
-            return Vec::new();
-        };
-        String::from_utf8_lossy(&output.stdout)
-            .lines()
-            .filter_map(|line| {
-                let (identity, free) = line.rsplit_once(',')?;
-                let (id, name) = identity.split_once(',')?;
-                let (id, name) = (id.trim(), name.trim());
-                if !id.starts_with("GPU-") || !crate::valid_cuda_device(id) || name.is_empty() {
-                    return None;
-                }
-                Some(WhisperxCudaDevice {
-                    id: id.into(),
-                    name: name.into(),
-                    free_memory_mib: free.trim().parse().ok()?,
-                })
+    tauri::async_runtime::spawn_blocking(read_cuda_devices).await.map_err(|error| error.to_string())
+}
+
+pub(crate) fn read_cuda_devices() -> Vec<WhisperxCudaDevice> {
+    let Some(output) = crate::find_tool("nvidia-smi").and_then(|path| {
+        Command::new(path)
+            .args(["--query-gpu=uuid,name,memory.free", "--format=csv,noheader,nounits"])
+            .output()
+            .ok()
+    }).filter(|output| output.status.success()) else {
+        return Vec::new();
+    };
+    String::from_utf8_lossy(&output.stdout)
+        .lines()
+        .filter_map(|line| {
+            let (identity, free) = line.rsplit_once(',')?;
+            let (id, name) = identity.split_once(',')?;
+            let (id, name) = (id.trim(), name.trim());
+            if !id.starts_with("GPU-") || !crate::valid_cuda_device(id) || name.is_empty() {
+                return None;
+            }
+            Some(WhisperxCudaDevice {
+                id: id.into(),
+                name: name.into(),
+                free_memory_mib: free.trim().parse().ok()?,
             })
-            .collect()
-    })
-    .await
-    .map_err(|error| error.to_string())
+        })
+        .collect()
 }
 
 fn select_cuda_device(command: &mut Command, device: &str, cuda_device: Option<&str>) -> Result<(), String> {

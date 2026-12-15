@@ -12,7 +12,7 @@ type FolderPaths = { defaultDownloadFolder: string; tempFolder: string; previewC
 type FolderDefaults = FolderPaths & { outputPath: string };
 
 export function GeneralSettings({ defaultDownloadFolder, tempFolder, savedTempFolder, previewCacheFolder, savedPreviewCacheFolder, detectedDeviceRows, tab, deviceOrder,
-  playNotifications, showInfoIcons, onSetDeviceOrder, onSetPlayNotifications, onSetShowInfoIcons,
+  playNotifications, showInfoIcons, automaticDubDevices, onSetAutomaticDubDevices, onSetDeviceOrder, onSetPlayNotifications, onSetShowInfoIcons,
   onChooseDefaultDownloadFolder, onChooseTempFolder, onChoosePreviewCacheFolder, onChangeFolderPaths, onFlushTempFolder, tempClear, isSaving,
   deviceCheck, onRetryDevices,
 }: {
@@ -28,6 +28,8 @@ export function GeneralSettings({ defaultDownloadFolder, tempFolder, savedTempFo
   onRetryDevices: () => void;
   tab: "folders" | "devices" | "interface";
   deviceOrder: string[];
+  automaticDubDevices: boolean;
+  onSetAutomaticDubDevices: (checked: boolean) => void;
   playNotifications: boolean;
   showInfoIcons: boolean;
   onSetDeviceOrder: (order: string[]) => void;
@@ -139,7 +141,11 @@ export function GeneralSettings({ defaultDownloadFolder, tempFolder, savedTempFo
     return (
       <section className="settings-general-page">
         <h2>Processing device</h2>
-        <p>Tools try compatible devices from top to bottom.</p>
+        <p>Tools using device priority try compatible devices from top to bottom.</p>
+        <SwitchRow checked={automaticDubDevices} onCheckedChange={onSetAutomaticDubDevices}
+          help="Choose a device for each Translate Audio step using available hardware and past processing times. Turn this off to use the priority below.">
+          Auto device selection for Translate audio
+        </SwitchRow>
         {deviceCheck === "failed" && (
           <SidebarAlert severity="failure" title="Couldn’t detect graphics devices"
             actions={<SecondaryButton type="button" onClick={onRetryDevices}>Retry detection</SecondaryButton>}>

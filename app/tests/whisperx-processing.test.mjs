@@ -7,7 +7,7 @@ const source = await readFile(new URL("../src/lib/whisperx-processing.ts", impor
 const { outputText } = ts.transpileModule(source, {
   compilerOptions: { target: ts.ScriptTarget.ES2020, module: ts.ModuleKind.ESNext },
 });
-const { isWhisperxDeviceFailure, whisperxChoices } =
+const { isWhisperxDeviceFailure, recordWhisperxTime, whisperxChoices, whisperxTimingKey } =
   await import(`data:text/javascript;base64,${Buffer.from(outputText).toString("base64")}`);
 
 const ready = { installed: true, speakerModelReady: true, gpuAvailable: true };
@@ -44,4 +44,25 @@ test("only recoverable device errors and empty speaker detection can retry", () 
   assert.equal(isWhisperxDeviceFailure("No speakers were detected."), true);
   assert.equal(isWhisperxDeviceFailure("Transcription cancelled. CUDA error"), false);
   assert.equal(isWhisperxDeviceFailure("Source media is unavailable."), false);
+});
+
+test("Auto starts with an eligible GPU and only compares timings for the same stage and clip length", () => {
+  const handles = {
+    cpu: { installed: true, speakerModelReady: true, gpuAvailable: false },
+    cuda: { installed: true, speakerModelReady: true, gpuAvailable: true },
+  };
+  const gpu = { id: "GPU-rtx", name: "RTX", freeMemoryMib: 6000 };
+  const stage = "speakers";
+  const duration = 30;
+  const cpuFirst = [""];
+  const cpuKey = whisperxTimingKey(stage, duration);
+  const gpuKey = whisperxTimingKey(stage, duration, gpu.id);
+  const timings = recordWhisperxTime(recordWhisperxTime({}, cpuKey, 8, duration), gpuKey, 13, duration);
+  const select = (devices, length, history) => whisperxChoices(stage, cpuFirst, handles, devices, { duration: length, timings: history });
+
+  assert.deepEqual(select([gpu], duration, {}).map(choice => choice.device), ["cuda", "cpu"]);
+  assert.deepEqual(select([gpu], duration, timings).map(choice => choice.device), ["cpu", "cuda"]);
+  assert.equal(select([gpu], 600, timings)[0].device, "cuda");
+  assert.deepEqual(select([{ ...gpu, freeMemoryMib: 1024 }], 600, timings).map(choice => choice.device), ["cpu"]);
+  assert.equal(whisperxChoices(stage, cpuFirst, handles, [gpu])[0].device, "cpu");
 });

@@ -74,6 +74,7 @@ export type AppSettings = {
   cudnnBinFolder: string;
   preferredModelDevice: string;
   processingDevicePriority: string[];
+  automaticDubDevices: boolean;
   playNotifications: boolean;
   showInfoIcons: boolean;
 };
@@ -127,6 +128,7 @@ export const defaultAppSettings: AppSettings = {
   cudnnBinFolder: "",
   preferredModelDevice: "",
   processingDevicePriority: [],
+  automaticDubDevices: true,
   playNotifications: true,
   showInfoIcons: true,
 };

@@ -992,18 +992,87 @@ pub(crate) async fn prepare_video_audio(
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-pub(crate) struct PreparedVoiceSource { original_path: String, cleaned_path: String, duration: f64 }
+pub(crate) struct PreparedVoiceSource {
+    original_path: String,
+    cleaned_path: String,
+    duration: f64,
+    separation_device: String,
+}
+
+struct BanditTarget {
+    root: PathBuf,
+    device: BanditDevice,
+    gpu: Option<crate::transcription::WhisperxCudaDevice>,
+}
+
+fn bandit_targets(automatic: bool) -> Result<Vec<BanditTarget>, String> {
+    let bandit = AudioModel::Bandit;
+    #[cfg(target_os = "linux")]
+    if automatic {
+        let legacy = bandit.legacy_directory();
+        let cpu = managed(bandit, BanditDevice::Cpu)?.selected(&legacy);
+        let mut targets = Vec::new();
+        if let Ok(cuda) = managed(bandit, BanditDevice::Cuda) {
+            let root = cuda.selected(&legacy);
+            let gpu = crate::transcription::read_cuda_devices().into_iter()
+                .filter(|device| device.free_memory_mib >= 2048)
+                .max_by_key(|device| device.free_memory_mib);
+            if active_bandit_device(&root) == BanditDevice::Cuda && status(bandit, &root).installed && gpu.is_some() {
+                targets.push(BanditTarget { root, device: BanditDevice::Cuda, gpu });
+            }
+        }
+        if active_bandit_device(&cpu) == BanditDevice::Cpu && status(bandit, &cpu).installed {
+            targets.push(BanditTarget { root: cpu, device: BanditDevice::Cpu, gpu: None });
+        }
+        if !targets.is_empty() {
+            return Ok(targets);
+        }
+        if status(bandit, &audio_directory(bandit)?).installed {
+            return Err("Bandit needs more free GPU memory. Free GPU memory or set up the Bandit CPU runtime in Settings.".into());
+        }
+    }
+    let root = audio_directory(bandit)?;
+    if !status(bandit, &root).installed {
+        return Err("Install Bandit v2 in Settings → Tool catalog → Audio.".into());
+    }
+    Ok(vec![BanditTarget { device: active_bandit_device(&root), root, gpu: None }])
+}
+
+fn separate_voice_source(app: &tauri::AppHandle, targets: Vec<BanditTarget>, original: &Path, stems: &Path) -> Result<String, String> {
+    let count = targets.len();
+    for (index, target) in targets.into_iter().enumerate() {
+        let label = target.gpu.as_ref().map(|gpu| gpu.name.as_str()).unwrap_or(if target.device == BanditDevice::Cuda { "NVIDIA CUDA" } else { "CPU" });
+        let step = if index > 0 { format!("GPU unavailable. Separating dialogue on {label}") } else { format!("Separating dialogue on {label}") };
+        emit_progress_detail(app, "Audio", step.clone(), Some(15.0), Some(&step));
+        let mut command = bandit_command(&target.root, target.device);
+        if let Some(gpu) = &target.gpu {
+            command.env("CUDA_VISIBLE_DEVICES", &gpu.id);
+        }
+        match run_child(command.arg(original).arg(stems)) {
+            Ok(()) => return Ok(label.to_owned()),
+            Err(error) => {
+                let reason = error.to_ascii_lowercase();
+                if index + 1 == count || reason.contains("cancelled") ||
+                    !["cuda", "out of memory", "cublas", "cudnn"].iter().any(|marker| reason.contains(marker)) {
+                    return Err(error);
+                }
+                fs::remove_dir_all(stems).map_err(|e| e.to_string())?;
+                fs::create_dir(stems).map_err(|e| e.to_string())?;
+            }
+        }
+    }
+    Err("Dialogue separation did not complete.".into())
+}
 
 #[tauri::command]
-pub(crate) async fn prepare_voice_to_voice_source(app: tauri::AppHandle, path: String, job_id: Option<String>, purpose: Option<String>) -> Result<PreparedVoiceSource, String> {
+pub(crate) async fn prepare_voice_to_voice_source(app: tauri::AppHandle, path: String, job_id: Option<String>, purpose: Option<String>, auto_device: Option<bool>) -> Result<PreparedVoiceSource, String> {
     crate::jobs::spawn(job_id, move || {
         let _guard = AUDIO_MODEL_LOCK.try_lock().map_err(|_| "An audio model is busy.")?;
         let _generation_guard = crate::audio_generation::LOCK.try_lock().map_err(|_| "A generative audio operation is already running.")?;
         #[cfg(target_os = "linux")]
         crate::audio_generation_session::shutdown();
-        let bandit = audio_directory(AudioModel::Bandit)?;
+        let targets = bandit_targets(purpose.as_deref() == Some("dubbing") && auto_device == Some(true))?;
         let deep = audio_directory(AudioModel::Deepfilter)?;
-        if !status(AudioModel::Bandit, &bandit).installed { return Err("Install Bandit v2 in Settings → Tool catalog → Audio.".into()); }
         if !status(AudioModel::Deepfilter, &deep).installed { return Err("Install DeepFilterNet in Settings → Tool catalog → Audio.".into()); }
         let ffmpeg = find_tool("ffmpeg").ok_or("FFmpeg is required for voice-to-voice.")?;
         let lease = crate::scratch::configured()?;
@@ -1015,9 +1084,7 @@ pub(crate) async fn prepare_voice_to_voice_source(app: tauri::AppHandle, path: S
         let duration = probe_audio(original.display().to_string())?.duration;
         if !duration.is_finite() || !(0.1..=3600.0).contains(&duration) { return Err("Choose a source between 0.1 seconds and one hour.".into()); }
         let stems = scratch.path().join("stems"); fs::create_dir(&stems).map_err(|e|e.to_string())?;
-        let device = active_bandit_device(&bandit);
-        emit_progress_detail(&app, "Audio", "Separating dialogue with Bandit".into(), Some(15.0), Some("Separating dialogue"));
-        run_child(bandit_command(&bandit, device).arg(&original).arg(&stems))?;
+        let separation_device = separate_voice_source(&app, targets, &original, &stems)?;
         let speech = stems.join("speech.wav"); verify_wav(&speech)?;
         let cleaned = scratch.path().join("cleaned.wav");
         emit_progress_detail(&app, "Audio", "Cleaning dialogue with DeepFilterNet".into(), Some(70.0), Some("Cleaning dialogue"));
@@ -1027,7 +1094,7 @@ pub(crate) async fn prepare_voice_to_voice_source(app: tauri::AppHandle, path: S
         fs::remove_dir_all(&stems).map_err(|e|e.to_string())?;
         app.asset_protocol_scope().allow_file(&original).map_err(|e|e.to_string())?;
         app.asset_protocol_scope().allow_file(&cleaned).map_err(|e|e.to_string())?;
-        let result=PreparedVoiceSource{original_path:original.display().to_string(),cleaned_path:cleaned.display().to_string(),duration};
+        let result=PreparedVoiceSource{original_path:original.display().to_string(),cleaned_path:cleaned.display().to_string(),duration,separation_device};
         let state = app.state::<VideoAudioPreview>();
         let slot = if purpose.as_deref() == Some("dubbing") { &state.2 } else { &state.1 };
         *slot.lock().map_err(|_| "Voice source is unavailable.")? = Some(scratch);

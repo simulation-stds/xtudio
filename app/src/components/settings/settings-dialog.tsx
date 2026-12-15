@@ -11,6 +11,8 @@ import { Button } from "@/components/ui/button";
 import { SidebarAlert } from "@/components/sidebar-alert";
 import type { Transcription } from "@/hooks/use-transcription";
 import { TranscriptionTools } from "@/components/transcription-tools";
+import { DubbingSetup } from "./dubbing-setup";
+import type { useAudioTranslation } from "@/hooks/use-audio-translation";
 import { AudioGenerationSettings } from "./audio-generation-settings";
 import type { AudioGeneration } from "@/hooks/use-audio-generation";
 import { AudioModelSettings } from "@/components/settings/audio-model-settings";
@@ -41,6 +43,7 @@ import { settingsTools } from "@/lib/tool-loading";
 import { backendDevice, processingDeviceOrder, processingDevices } from "@/lib/model-devices";
 
 type SettingsDialogProps = {
+  dubbing: ReturnType<typeof useAudioTranslation>;
   transcription: Transcription;
   audioModels: ReturnType<typeof useAudioModels>;
   audioGeneration: AudioGeneration;
@@ -62,6 +65,7 @@ const updateCheckLabels: Record<ToolUpdateCheck["status"], string> = {
 };
 
 export function SettingsDialog({
+  dubbing,
   transcription,
   audioModels,
   audioGeneration,
@@ -295,6 +299,8 @@ export function SettingsDialog({
                   onRetryDevices={() => void toolState.refreshToolState(["devices", "cudaDevices", "cpuDevice"])}
                   tab={settingsState.generalTab}
                   deviceOrder={deviceOrder}
+                  automaticDubDevices={appSettingsState.appSettings.automaticDubDevices}
+                  onSetAutomaticDubDevices={checked => appSettingsState.updateAppSettings({ automaticDubDevices: checked })}
                   playNotifications={appSettingsState.appSettings.playNotifications}
                   showInfoIcons={appSettingsState.appSettings.showInfoIcons}
                   onSetDeviceOrder={(order) => appSettingsState.updateAppSettings({ processingDevicePriority: order, preferredModelDevice: order[0] ?? "" })}
@@ -414,6 +420,9 @@ export function SettingsDialog({
                 <AboutSettings />
               </TabsContent>
               <TabsContent value="audio" className="settings-tab-content">
+                <DubbingSetup dub={dubbing} open={packageId === "Translate audio"}
+                  onPreferences={() => { backToCatalog(); settingsState.setSettingsTab("general"); settingsState.selectGeneralTab("interface"); }}
+                  onCore={() => { backToCatalog(); settingsState.setSettingsTab("must"); settingsState.selectMustHaveTab("tools"); }} />
                 <AudioModelSettings audioModels={audioModels} preferredDevice={setupDevice} />
                 <CatalogRow title="WhisperX" description="Transcription and word alignment" fact="Speaker labels · Optional pyannote model" installed={Boolean(transcription.status?.installed)}
                   status={transcription.busy ? transcription.step : transcription.status?.installed ? "Installed" : transcription.status ? "Not installed" : transcription.error ? "Check failed" : "Checking…"}>

@@ -1,10 +1,12 @@
-import { useMemo, useRef, useState } from "react";
+import { useCallback, useMemo, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { open } from "@tauri-apps/plugin-dialog";
 import { previewPresetVoice } from "@/hooks/use-audio-generation";
 import type { JobTracker, RunningJob } from "@/hooks/use-running-jobs";
 import { fileName } from "@/lib/media-utils";
-import { isWhisperxDeviceFailure, whisperxChoices, whisperxReady, type WhisperxChoice, type WhisperxGpu,
+import { inspectDubSetup, type DubSetupPlan } from "@/lib/dub-setup";
+import { isWhisperxDeviceFailure, recordWhisperxTime, whisperxChoices, whisperxTimingKey, type WhisperxChoice, type WhisperxGpu,
+  type WhisperxTimings,
   type WhisperxPreference, type WhisperxStage, type WhisperxStatus } from "@/lib/whisperx-processing";
 
 export const dubPresets = ["Ryan", "Vivian", "Aiden", "Serena", "Dylan", "Sohee", "Eric", "Ono_Anna", "Uncle_Fu"];
@@ -23,7 +25,7 @@ export type DubName = { word: string; sourceWord: string; cueId: string; reading
 type Voice = { model: string; preset: string };
 type DubOptions = { sourcePath: string; duration: number; outputName: string; cues: DubCue[]; voices: Record<string, Voice>; engine: Engine; pronunciations: DubName[]; targetLanguage: DubLanguage };
 type DubResult = { projectPath: string; outputPath: string; options: DubOptions; timing: { duration: number; cues: { id: string; start: number; end: number; overrun: number; sourceOverlap?: number }[] } };
-type Prepared = { originalPath: string; cleanedPath: string; duration: number };
+type Prepared = { originalPath: string; cleanedPath: string; duration: number; separationDevice?: string };
 type Transcript = { language: string; cues: { start: number; end: number; text: string; speaker?: string }[]; warnings?: string[] };
 type Notice = { severity: "failure" | "setup" | "cancelled" | "success"; title: string; message: string; model?: string; retry?: () => void; continueWithOneVoice?: () => void };
 type Status = { installed: boolean };
@@ -110,8 +112,27 @@ function useOperation(jobs: JobTracker, activeJobs: RunningJob[]) {
   };
 }
 
-export function useAudioTranslation(jobs: JobTracker, activeJobs: RunningJob[], appendLog: (message: string) => void, devicePreference: WhisperxPreference) {
+class CpuDubbingSetupError extends Error {}
+
+const whisperxTimingStore = "xtudio.translate.whisperxDurations.v1";
+
+function loadWhisperxTimings(): WhisperxTimings {
+  try {
+    const stored = JSON.parse(localStorage.getItem(whisperxTimingStore) ?? "{}");
+    return stored && typeof stored === "object" && !Array.isArray(stored) ? stored : {};
+  } catch { return {}; }
+}
+
+export function useAudioTranslation(jobs: JobTracker, activeJobs: RunningJob[], appendLog: (message: string) => void, devicePreference: WhisperxPreference, automaticDevices = true) {
   const work = useOperation(jobs, activeJobs);
+  const timings = useRef<WhisperxTimings | undefined>(undefined);
+  const setupLock = useRef(false);
+  const setupCheck = useRef(0);
+  const [setupStep, setSetupStep] = useState("");
+  const [setupError, setSetupError] = useState("");
+  const [setupPlan, setSetupPlan] = useState<DubSetupPlan>();
+  const [forceCpuSetup, setForceCpuSetup] = useState(false);
+  const [detectSpeakers, setDetectSpeakers] = useState(true);
   const [source, setSource] = useState("");
   const [prepared, setPrepared] = useState<Prepared>();
   const [sourcePreview, setSourcePreview] = useState("");
@@ -129,7 +150,7 @@ export function useAudioTranslation(jobs: JobTracker, activeJobs: RunningJob[], 
   const [review, setReview] = useState(false);
   const [notice, setNotice] = useState<Notice>();
   const [warning, setWarning] = useState("");
-  const [sourceDevices, setSourceDevices] = useState<Partial<Record<WhisperxStage, string>>>({});
+  const [sourceDevices, setSourceDevices] = useState<Partial<Record<WhisperxStage | "separation" | "translation", string>>>({});
   const [audition, setAudition] = useState<{ key: string; path: string }>();
   const [notification, setNotification] = useState<{ id: number; kind: "success" | "failure" }>();
   const notificationId = useRef(0);
@@ -172,14 +193,15 @@ export function useAudioTranslation(jobs: JobTracker, activeJobs: RunningJob[], 
     }
   }
   function reset() {
-    if (work.blocked()) return;
+    if (work.blocked() || setupLock.current) return;
+    setForceCpuSetup(false);
     setSource(""); setPrepared(undefined); setSourcePreview(""); setCues([]); setNames([]);
     setVoiceSelection({}); setOutputName("translated_audio.wav");
     setApproved(false); setNamesDirty(false); setTab("transcript"); setResult(undefined);
     setReview(false); setNotice(undefined); setWarning(""); setAudition(undefined); setSourceDevices({});
   }
   function select(path: string) {
-    if (work.blocked()) return;
+    if (work.blocked() || setupLock.current) return;
     reset();
     setSource(path);
     setOutputName(`${sourceName(path)}_${targetLanguage}.wav`);
@@ -191,7 +213,7 @@ export function useAudioTranslation(jobs: JobTracker, activeJobs: RunningJob[], 
     } catch (e) { fail(e, "Could not open source"); }
   }
   async function openProject() {
-    if (work.blocked()) return;
+    if (work.blocked() || setupLock.current) return;
     try {
       const path = await open({ multiple: false, filters: [{ name: "Audio translation project", extensions: ["json"] }] });
       if (typeof path !== "string") return;
@@ -227,29 +249,97 @@ export function useAudioTranslation(jobs: JobTracker, activeJobs: RunningJob[], 
     if (!path) throw new Error("Process the source audio first.");
     return invoke<string>("prepare_dub_original", { path, start: cue.start, end: Math.min(cue.end, cue.start + 15) });
   }
+  const preferredSetupDevice = automaticDevices || devicePreference[0] ? "cuda" : "cpu";
+  const checkSetup = useCallback(async () => {
+    if (setupLock.current) return;
+    const check = ++setupCheck.current;
+    setSetupPlan(undefined);
+    setSetupError("");
+    try {
+      const plan = await inspectDubSetup(engine, preferredSetupDevice, forceCpuSetup, detectSpeakers);
+      if (setupCheck.current === check) setSetupPlan(plan);
+    } catch (error) {
+      if (setupCheck.current === check) setSetupError(lastDiagnostic(error));
+    }
+  }, [engine, preferredSetupDevice, forceCpuSetup, detectSpeakers]);
+
+  async function installSetup() {
+    if (setupLock.current || work.blocked() || !setupPlan) return;
+    setupLock.current = true;
+    ++setupCheck.current;
+    setSetupStep("Checking installed tools…");
+    setSetupError("");
+    try {
+      const plan = await inspectDubSetup(engine, preferredSetupDevice, forceCpuSetup, detectSpeakers);
+      setSetupPlan(plan);
+      if (plan.requirements.length || plan.credentialRequired) return;
+      if (plan.steps.some(step => !setupPlan.steps.some(planned => planned.label === step.label))) {
+        setSetupError("The required tools changed. Review the updated list before installing.");
+        return;
+      }
+      for (const step of plan.steps) {
+        setSetupStep(`Setting up ${step.label}…`);
+        await invoke(step.command, step.args);
+      }
+      const result = await inspectDubSetup(engine, preferredSetupDevice, forceCpuSetup, detectSpeakers);
+      setSetupPlan(result);
+      if (!result.steps.length) {
+        setForceCpuSetup(false);
+        setNotice(current => current?.retry ? { severity: "setup", title: "Ready to continue", message: "The CPU fallback is ready. Continue with the work already completed.", retry: current.retry } : undefined);
+      }
+    } catch (error) {
+      setSetupError(lastDiagnostic(error));
+      try { setSetupPlan(await inspectDubSetup(engine, preferredSetupDevice, forceCpuSetup, detectSpeakers)); } catch {}
+    } finally {
+      setupLock.current = false;
+      setSetupStep("");
+    }
+  }
+
   async function runWhisperx<T>(
-    stage: WhisperxStage, status: Record<"cpu" | "cuda", WhisperxStatus>,
+    stage: WhisperxStage, status: Record<"cpu" | "cuda", WhisperxStatus>, duration: number,
     run: (choice: WhisperxChoice) => Promise<T>,
   ) {
     const gpus = status.cuda.installed && status.cuda.gpuAvailable
       ? await invoke<WhisperxGpu[]>("whisperx_cuda_devices")
       : [];
-    const choices = whisperxChoices(stage, devicePreference, status, gpus);
+    const history = timings.current ??= loadWhisperxTimings();
+    const choices = whisperxChoices(stage, devicePreference, status, gpus, automaticDevices ? { duration, timings: history } : undefined);
     const task = stage === "transcription" ? "Transcription" : "Speaker detection";
     if (!choices.length) {
+      if (!status.cpu.installed || (stage === "speakers" && !status.cpu.speakerModelReady)) {
+        throw new CpuDubbingSetupError(`${task} needs more free GPU memory or the CPU fallback setup.`);
+      }
       throw new Error(`${task} has no ready processing device. Check WhisperX setup or free GPU memory.`);
     }
+    let switchedToCpu = automaticDevices && choices[0].device === "cpu" &&
+      status.cuda.installed && (stage === "transcription" || status.cuda.speakerModelReady) &&
+      !whisperxChoices(stage, [], status, gpus, { duration, timings: {} }).some(choice => choice.device === "cuda");
     for (const [index, choice] of choices.entries()) {
       work.check();
-      setSourceDevices(previous => ({ ...previous, [stage]: choice.label }));
-      work.report(`${task} on ${choice.label}…`);
-      appendLog(`Translate audio: ${task} on ${choice.label}.`);
+      const label = switchedToCpu ? "CPU (GPU unavailable)" : choice.label;
+      setSourceDevices(previous => ({ ...previous, [stage]: label }));
+      work.report(`${task} on ${label}…`);
+      appendLog(`Translate audio: ${task} on ${label}.`);
+      const started = performance.now();
       try {
-        return await run(choice);
+        const result = await run(choice);
+        work.check();
+        timings.current = recordWhisperxTime(timings.current ?? history, whisperxTimingKey(stage, duration, choice.cudaDevice),
+          (performance.now() - started) / 1000, duration);
+        try { localStorage.setItem(whisperxTimingStore, JSON.stringify(timings.current)); } catch {}
+        return result;
       } catch (error) {
         work.check();
         const fallback = choices[index + 1];
-        if (!fallback || !isWhisperxDeviceFailure(error)) throw error;
+        if (!isWhisperxDeviceFailure(error)) throw error;
+        if (!fallback) {
+          if (choice.device === "cuda" && (!status.cpu.installed || (stage === "speakers" && !status.cpu.speakerModelReady))) {
+            throw new CpuDubbingSetupError(`${task} could not finish on the GPU. Set up the CPU fallback to retry this step.`);
+          }
+          throw error;
+        }
+        switchedToCpu = choice.device === "cuda" && fallback.device === "cpu";
         appendLog(`Translate audio: ${task} failed on ${choice.label}. Retrying on ${fallback.label}. ${lastDiagnostic(error)}`);
       }
     }
@@ -330,52 +420,45 @@ export function useAudioTranslation(jobs: JobTracker, activeJobs: RunningJob[], 
     finally { work.finish(id); }
   }
 
-  async function process(allowOneVoice = false, previous?: { media: Prepared; transcript: Transcript; warnings: string[] }) {
-    if (!source) return;
+  async function process(allowOneVoice = !detectSpeakers, previous?: { media: Prepared; transcript?: Transcript; warnings: string[]; speakerDetectionDone?: boolean }) {
+    if (!source || setupLock.current) return;
     const id = work.start(source, "Processing source audio");
     if (!id) return;
     setNotice(undefined); setWarning(""); setAudition(undefined);
     if (!previous) setSourceDevices({});
     try {
-      const [cpu, cuda] = await Promise.all([
-        invoke<WhisperxStatus>("transcription_status", { device: "cpu" }),
-        invoke<WhisperxStatus>("transcription_status", { device: "cuda" }),
-      ]);
-      const status = { cpu, cuda };
-      const readyOn = (stage: WhisperxStage) => whisperxReady(cpu, "cpu", stage) || whisperxReady(cuda, "cuda", stage);
+      const plan = await inspectDubSetup(engine, preferredSetupDevice, false, !allowOneVoice && !previous?.speakerDetectionDone);
+      setSetupPlan(plan);
       work.check();
-      if (!previous && !readyOn("transcription")) {
-        setNotice({ severity: "setup", title: "WhisperX setup required", message: "Set up WhisperX for CPU or NVIDIA in the Audio tool catalog.", model: "WhisperX" });
-        return;
-      }
-      if (!allowOneVoice && !readyOn("speakers")) {
+      if (plan.requirements.length || plan.steps.length || !plan.status) {
         setNotice({
-          severity: "setup", title: "Speaker detection setup required",
-          message: "Set up WhisperX speaker detection on CPU or NVIDIA, or continue with one voice and assign speakers in the transcript.",
-          model: "WhisperX", continueWithOneVoice: () => void process(true, previous),
+          severity: "setup", title: "Translate audio setup required", model: "Translate audio",
+          message: plan.requirements[0] ?? "Set up the missing tools for this computer before processing.",
+          continueWithOneVoice: plan.steps.length === 1 && plan.credentialRequired ? () => void process(true, previous) : undefined,
         });
         return;
       }
-      if (!previous && (!await settingsReady("audio_model_status", { model: "bandit" }, "BANDIT") ||
-          !await settingsReady("audio_model_status", { model: "deepfilter" }, "DeepFilterNet"))) return;
-      const provider = await translationProviderReady();
-      if (!provider.ready) return;
+      const status = plan.status;
+      setSourceDevices(devices => ({ ...devices, translation: plan.translationDevice }));
+      const media = previous?.media ?? await invoke<Prepared>("prepare_voice_to_voice_source", { path: source, purpose: "dubbing",
+        autoDevice: automaticDevices, jobId: id });
+      if (media.separationDevice) setSourceDevices(devices => ({ ...devices, separation: media.separationDevice }));
+      previous = { ...previous, media, warnings: previous?.warnings ?? [] };
       work.check();
-      const media = previous?.media ?? await invoke<Prepared>("prepare_voice_to_voice_source", { path: source, purpose: "dubbing", jobId: id });
-      work.check();
-      let transcript = previous?.transcript ?? await runWhisperx("transcription", status, ({ device, cudaDevice }) =>
+      let transcript = previous?.transcript ?? await runWhisperx("transcription", status, media.duration, ({ device, cudaDevice }) =>
         invoke<Transcript>("run_transcription", { jobId: id, options: {
           source: media.cleanedPath, start: 0, end: media.duration, model: "small", device, cudaDevice, language: "en", saveProject: false,
         } }));
       work.check();
-      const warnings = [...(previous?.warnings ?? transcript.warnings ?? [])];
-      if (!previous && provider.credentialError) warnings.push("The credential store was unavailable, so translation used local Qwen.");
-      if (!allowOneVoice) {
+      const warnings = [...(previous.warnings.length ? previous.warnings : transcript.warnings ?? [])];
+      previous = { ...previous, media, transcript, warnings };
+      if (!allowOneVoice && !previous.speakerDetectionDone) {
         try {
-          transcript = await runWhisperx("speakers", status, ({ device, cudaDevice }) =>
+          transcript = await runWhisperx("speakers", status, media.duration, ({ device, cudaDevice }) =>
             invoke<Transcript>("detect_transcript_speakers", { device, cudaDevice, project: transcript, jobId: id, saveProject: false }));
         } catch (error) {
           work.check();
+          if (error instanceof CpuDubbingSetupError) throw error;
           const diagnostic = lastDiagnostic(error);
           appendLog(`Translate audio: Speaker detection failed. ${diagnostic}`);
           setNotice({
@@ -386,12 +469,24 @@ export function useAudioTranslation(jobs: JobTracker, activeJobs: RunningJob[], 
           });
           return;
         }
-      } else {
+      } else if (allowOneVoice) {
         setSourceDevices(previous => ({ ...previous, speakers: "Skipped" }));
       }
       work.check();
+      previous = { media, transcript, warnings, speakerDetectionDone: !allowOneVoice };
       await reviewTranscript(id, media, transcript, warnings, allowOneVoice);
-    } catch (e) { fail(e, "Source processing failed", () => void process(allowOneVoice, previous)); }
+    } catch (e) {
+      if (e instanceof CpuDubbingSetupError) {
+        setForceCpuSetup(true);
+        setNotice({ severity: "setup", title: "CPU fallback setup required", message: e.message, model: "Translate audio",
+          retry: () => void process(allowOneVoice, previous) });
+      } else if (String(e).includes("set up the Bandit CPU runtime")) {
+        setNotice({ severity: "setup", title: "Dialogue separation needs more GPU memory",
+          message: "Free GPU memory and try again, or choose CPU in Bandit setup.", model: "BANDIT", retry: () => void process(allowOneVoice, previous) });
+      } else {
+        fail(e, "Source processing failed", () => void process(allowOneVoice, previous));
+      }
+    }
     finally { work.finish(id); }
   }
   function editCue(id: string, change: Partial<Pick<DubCue, "translation" | "speaker">>) {
@@ -481,7 +576,8 @@ export function useAudioTranslation(jobs: JobTracker, activeJobs: RunningJob[], 
       setNotice({ severity: "success", title: subtitles ? "Subtitles exported" : "Dub exported", message: path });
     } catch (e) { fail(e, subtitles ? "Subtitle export failed" : "Audio export failed"); }
   }
-  return { work, source, prepared, sourcePreview, cues, names, voices, engine, setEngine, targetLanguage, translatedLanguage, changeTargetLanguage, needsTranslation, outputName, setOutputName,
+  return { work, setupPlan, setupError, setupStep, checkSetup, installSetup, detectSpeakers, setDetectSpeakers,
+    source, prepared, sourcePreview, cues, names, voices, engine, setEngine, targetLanguage, translatedLanguage, changeTargetLanguage, needsTranslation, outputName, setOutputName,
     tab, setTab, approved, transcriptReady, ready, result, resultIsCurrent, review, setReview, notice, warning, sourceDevices, audition,
     notification, reset, select, choose, openProject, originalPreview, process, editCue, approve, useReading,
     useSuggestions, playReading, render, exportResult, selectVoice, retranslate,

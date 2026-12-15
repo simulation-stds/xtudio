@@ -791,6 +791,8 @@ struct AppSettings {
     #[serde(default)]
     processing_device_priority: Vec<String>,
     #[serde(default = "default_true")]
+    automatic_dub_devices: bool,
+    #[serde(default = "default_true")]
     play_notifications: bool,
     #[serde(default = "default_true")]
     show_info_icons: bool,
@@ -816,6 +818,7 @@ impl Default for AppSettings {
                 .unwrap_or_default(),
             preferred_model_device: String::new(),
             processing_device_priority: Vec::new(),
+            automatic_dub_devices: true,
             play_notifications: true,
             show_info_icons: true,
         }
