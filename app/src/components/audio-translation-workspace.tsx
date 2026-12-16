@@ -1,4 +1,5 @@
 import { ContextMenu, Popover } from "radix-ui";
+import type { LogEntry } from "@/lib/job-log";
 import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Check, ChevronDown, FolderOpen, Languages, UserRound, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -281,7 +282,7 @@ function PronunciationCard({ dub, item, expanded, onExpand, player, setPlayer }:
 }
 
 export function AudioTranslationWorkspace({ dub, onSettings, transcription, log }: {
-  dub: Dubbing; onSettings: (model: string) => void; transcription: Transcription; log: string[];
+  dub: Dubbing; onSettings: (model: string) => void; transcription: Transcription; log: LogEntry[];
 }) {
   const [bilingual, setBilingual] = useState(false);
   const [retry, setRetry] = useState<{ cues: DubCue[]; anchor: HTMLElement }>();

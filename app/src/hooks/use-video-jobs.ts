@@ -1,3 +1,4 @@
+import type { AppendLog } from "@/lib/job-log";
 import { flashVsrOutputSize } from "@/lib/flashvsr";
 import { useCallback, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
@@ -43,7 +44,7 @@ type UseVideoJobsArgs = {
   lipSyncAudioPath: string;
   wan22ReferencePath: string;
   onVideoOutput: (path: string) => Promise<void>;
-  appendLog: (message: string) => void;
+  appendLog: AppendLog;
   jobs: JobTracker;
   activeJobs: RunningJob[];
   visible: boolean;
@@ -118,7 +119,8 @@ export function useVideoJobs({
     if (!id) return;
     const jobSource = { action, inputPath };
     const saveStatus = (status: VideoJobStatus) => setResults(previous => ({ ...previous, [currentKey]: status }));
-    appendLog(`${label} started: ${fileName(source) || "Text prompt"}`);
+    const logContext = { operationId: id, source: label };
+    appendLog(fileName(source) || "Text prompt", { ...logContext, kind: "run" });
     const startedAt = performance.now();
     const etaInput = buildVideoEtaInput({
       metadata,
@@ -264,10 +266,10 @@ export function useVideoJobs({
                       },
                     });
       if (result.log.trim() && videoForm.action !== "realesrgan_upscale") {
-        appendLog(lastLogLines(result.log));
+        appendLog(lastLogLines(result.log), { ...logContext, kind: "detail" });
       }
       recordVideoEtaRuntime(etaInput, performance.now() - startedAt);
-      appendLog(`Done: ${result.outputPath}`);
+      appendLog(`${fileName(result.outputPath)}\n${result.outputPath}`, { ...logContext, kind: "saved", notify: "success" });
       saveStatus({ ...jobSource, kind: "saved", outputPath: result.outputPath,
         sourceStart: videoInteraction.trimStart, sourceEnd: videoInteraction.trimEnd, sourceFps: metadata?.fps ?? 0 });
       if (isGenerativeVideo) {
@@ -283,10 +285,10 @@ export function useVideoJobs({
       const message = String(error).trim();
       if (localCancel?.signal.aborted || /\bcancell?ed\b/i.test(message)) {
         saveStatus({ ...jobSource, kind: "cancelled" });
-        appendLog(`${label} cancelled: ${fileName(source) || "Text prompt"}`);
+        appendLog("Cancelled", { ...logContext, kind: "cancelled" });
       } else {
         saveStatus({ ...jobSource, kind: "failed", error: message });
-        appendLog(`Job failed: ${message}`);
+        appendLog(message, { ...logContext, kind: "error", notify: "failure" });
       }
     } finally {
       jobs.finish(id);

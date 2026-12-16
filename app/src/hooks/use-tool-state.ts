@@ -1,3 +1,4 @@
+import type { AppendLog } from "@/lib/job-log";
 import { ToolCheckCache } from "@/lib/tool-check-cache";
 import { useCallback, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
@@ -181,7 +182,7 @@ export type ToolKey = keyof ToolStatus | "devices" | "cudaDevices" | "cpuDevice"
 export type CheckState = "checking" | "checked" | "failed";
 
 type UseToolStateArgs = {
-  appendLog: (message: string) => void;
+  appendLog: AppendLog;
 };
 
 export function useToolState({ appendLog }: UseToolStateArgs) {
@@ -209,7 +210,9 @@ export function useToolState({ appendLog }: UseToolStateArgs) {
     try {
       await cache.current.run(tool, async () => {
         setChecks(previous => ({ ...previous, [tool]: "checking" }));
-        logRef.current(`Checking ${tool}...`);
+        const operationId = crypto.randomUUID();
+        const logContext = { operationId, source: tool };
+        logRef.current("Checking installation", { ...logContext, kind: "check" });
         try {
           const result = await invoke<{ path: string | null; models?: unknown; status?: unknown; devices?: RealEsrganDevice[]; name?: string | null }>("probe_tool", { tool });
           if (tool === "devices") setDevices(result.devices || []);
@@ -225,9 +228,16 @@ export function useToolState({ appendLog }: UseToolStateArgs) {
           if (tool === "wan21") setWan21Status(result.status as Wan21Status);
           if (tool === "wan22") setWan22Status(result.status as Wan22Status);
           setChecks(previous => ({ ...previous, [tool]: "checked" }));
+          if (tool === "devices" || tool === "cudaDevices") {
+            logRef.current(`Device check complete · ${result.devices?.length ?? 0} found`, { ...logContext, kind: "ok" });
+          } else if (result.path) {
+            logRef.current(`Installation found\n${result.path}`, { ...logContext, kind: "ok" });
+          } else {
+            logRef.current("No ready installation found", { ...logContext, kind: "info" });
+          }
         } catch (error) {
           setChecks(previous => ({ ...previous, [tool]: "failed" }));
-          logRef.current(`${tool} check failed: ${String(error)}`);
+          logRef.current(`Installation check failed\n${String(error)}`, { ...logContext, kind: "error" });
           throw error;
         }
       }, force);

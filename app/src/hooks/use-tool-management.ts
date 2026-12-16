@@ -2,7 +2,7 @@ import type { ToolKey } from "@/hooks/use-tool-state";
 import { useCallback, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import type { ImageCodecTool, InstalledModelLike, ModelTool } from "@/lib/app-options";
-import { appendTailLog } from "@/lib/job-log";
+import { appendTailLog, type AppendLog } from "@/lib/job-log";
 
 type JobResult = {
   outputPath: string;
@@ -13,7 +13,7 @@ type UseToolManagementArgs = {
   faceFusionRuntime: string;
   models: InstalledModelLike[];
   rifeModels: InstalledModelLike[];
-  appendLog: (message: string) => void;
+  appendLog: AppendLog;
   refreshToolState: (affected?: ToolKey[]) => Promise<void>;
 };
 

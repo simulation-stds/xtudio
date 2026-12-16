@@ -1,18 +1,10 @@
 import { useEffect } from "react";
 import type { Dispatch, SetStateAction } from "react";
 import { listen } from "@tauri-apps/api/event";
-import { formatProgressEvent } from "@/lib/media-utils";
-
-type ProgressEvent = {
-  jobId?: string | null;
-  stage: string;
-  message: string;
-  progress?: number | null;
-  step?: string | null;
-};
+import { appendProgressLog, type AppendLog, type LogProgress as ProgressEvent } from "@/lib/job-log";
 
 type UseAppLifecycleArgs = {
-  appendLog: (message: string) => void;
+  appendLog: AppendLog;
   updateJob: (id: string, progress: number | null, step: string) => void;
   setJobProgress: Dispatch<SetStateAction<number>>;
   setJobStep: Dispatch<SetStateAction<string>>;
@@ -34,7 +26,7 @@ export function useAppLifecycle({ appendLog, setJobProgress, setJobStep, updateJ
         if (progress !== null) setJobProgress(progress);
         setJobStep(step);
       }
-      appendLog(formatProgressEvent(event.payload));
+      appendProgressLog(appendLog, event.payload);
     }).then((unlisten) => {
       if (cancelled) {
         unlisten();

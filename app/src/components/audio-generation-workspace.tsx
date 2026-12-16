@@ -1,3 +1,4 @@
+import type { LogEntry } from "@/lib/job-log";
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Popover } from "radix-ui";
@@ -386,7 +387,7 @@ export function AudioGenerationWorkspace({
   settingsOpen: boolean;
   preview: Preview;
   transcription: Transcription;
-  log: string[];
+  log: LogEntry[];
   onSettings: (model: GenerationModel) => void;
   onWhisperSettings: () => void;
   onAudioModelSettings: (model: "bandit" | "deepfilter") => void;

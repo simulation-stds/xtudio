@@ -1,7 +1,7 @@
 import { useEffect, useState, type DragEvent, type MutableRefObject, type RefObject } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
-import { formatTime, localAssetSrc } from "@/lib/media-utils";
+import { fileName, formatTime, localAssetSrc } from "@/lib/media-utils";
 
 export type VideoMetadata = {
   rotation?: number;
@@ -77,7 +77,7 @@ export function useVideoMedia({
     setIsVideoPlaying(false);
     resetJobProgress();
     previewCanPlayLoggedRef.current = false;
-    appendLog(`Loading ${path}`);
+    appendLog(`Loading ${fileName(path)}`);
 
     try {
       const info = await invoke<VideoMetadata>("probe_video", { path });
