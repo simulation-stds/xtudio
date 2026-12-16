@@ -173,6 +173,10 @@ def load_voice_model(loader, model_path, torch):
 
 
 def render(request, destination, ffmpeg):
+    if request.get("hybrid"):
+        from dub_hybrid_render import render as render_hybrid
+        return render_hybrid(request, destination, ffmpeg, read_cue, cache_key, load_voice_model, fade_edges)
+
     import gc
     import numpy as np
     import soundfile as sf

@@ -13,7 +13,12 @@ export type DubSetupPlan = {
   translationDevice?: string;
 };
 
-export async function inspectDubSetup(engine: string, preferred: WhisperxDevice, forceCpu: boolean, detectSpeakers: boolean): Promise<DubSetupPlan> {
+export const dubEngineRuntime = {
+  omni_voice: { model: "omnivoice_q8", label: "OmniVoice Q8", estimateMb: 1200 },
+  moss_cosy_voice: { model: "dub_hybrid", label: "MOSS / CosyVoice", estimateMb: 11690 },
+} as const;
+
+export async function inspectDubSetup(engine: "qwen" | keyof typeof dubEngineRuntime, preferred: WhisperxDevice, forceCpu: boolean, detectSpeakers: boolean): Promise<DubSetupPlan> {
   const plan: DubSetupPlan = { steps: [], requirements: [], credentialRequired: false };
   if (!/Linux/i.test(navigator.userAgent)) {
     plan.requirements.push("Translate audio currently requires the Linux audio runtimes.");
@@ -29,14 +34,15 @@ export async function inspectDubSetup(engine: string, preferred: WhisperxDevice,
     plan.requirements.push("Install FFmpeg from the Core catalog or your system package manager, then check setup again.");
     return plan;
   }
-  const [cpu, cuda, bandit, cleanup, tts, credential, omni] = await Promise.all([
+  const speechRuntime = engine === "qwen" ? undefined : dubEngineRuntime[engine];
+  const [cpu, cuda, bandit, cleanup, tts, credential, speech] = await Promise.all([
     invoke<SpeakerStatus>("transcription_status", { device: "cpu" }),
     invoke<SpeakerStatus>("transcription_status", { device: "cuda" }),
     invoke<Installed>("audio_model_status", { model: "bandit" }),
     invoke<Installed>("audio_model_status", { model: "deepfilter" }),
     invoke<Installed>("audio_generation_status", { model: "qwen_06" }),
     invoke<{ configured: boolean }>("deepseek_key_status"),
-    engine === "omni_voice" ? invoke<Installed>("audio_generation_status", { model: "omnivoice_q8" }) : Promise.resolve({ installed: true }),
+    speechRuntime ? invoke<Installed>("audio_generation_status", { model: speechRuntime.model }) : undefined,
   ]);
   const models = { cpu, cuda };
   plan.status = models;
@@ -67,9 +73,12 @@ export async function inspectDubSetup(engine: string, preferred: WhisperxDevice,
   for (const [model, status, title, estimateMb] of [
     ["translation_qwen_4b", localTranslation, "Qwen 4B · Local translation", 3400],
     ["qwen_06", tts, "Qwen3-TTS · Preset voices", 5700],
-    ["omnivoice_q8", omni, "OmniVoice Q8 · Dubbing", 1200],
   ] as const) {
     if (status && !status.installed) plan.steps.push({ label: title, estimateMb, command: "manage_audio_generation", args: { model, uninstall: false } });
+  }
+  if (speechRuntime && !speech?.installed) {
+    const { model, label, estimateMb } = speechRuntime;
+    plan.steps.push({ label, estimateMb, command: "manage_audio_generation", args: { model, uninstall: false } });
   }
   return plan;
 }

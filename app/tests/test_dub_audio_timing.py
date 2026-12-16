@@ -68,5 +68,64 @@ class DubAudioTimingTests(unittest.TestCase):
         self.assertEqual(speed, 1)
 
 
+@unittest.skipUnless(np is not None, "requires NumPy and SciPy")
+class HybridTimingTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        spec = importlib.util.spec_from_file_location("dub_hybrid_timing", path.with_name("dub_hybrid_timing.py"))
+        cls.timing = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(cls.timing)
+
+    def test_schedule_places_complete_takes_and_preserves_a_handoff(self):
+        cues = [
+            {"start": .1, "end": 1.4, "speaker": "one"},
+            {"start": 1.75, "end": 2.45, "speaker": "two"},
+        ]
+        starts = self.timing.schedule(cues, [1.65, 1], 3.2)
+        self.assertAlmostEqual(starts[0], .1, places=4)
+        self.assertGreaterEqual(starts[1] - (starts[0]+1.65), .35-1/worker.RATE)
+        self.assertLessEqual(starts[1]+1, 3.2+1/worker.RATE)
+
+    def test_pacing_allocates_same_speaker_space_without_moving_handoffs(self):
+        cues = [
+            {"start": 0, "end": 2, "speaker": "one", "translation": "Uno dos tres cuatro cinco seis siete ocho."},
+            {"start": 2.7, "end": 3.2, "speaker": "one", "translation": "Claro."},
+            {"start": 3.55, "end": 4.1, "speaker": "two", "translation": "Exacto."},
+        ]
+        starts = [0,2.7,3.55]
+        lengths = [2,.5,.5]
+        _,gains = self.timing.pacing_budget(cues, starts, lengths, 4.2)
+        self.assertGreater(gains[0], .2)
+        updated,_ = self.timing.pacing_budget(cues, starts, lengths, 4.2, {0:gains[0]})
+        self.assertEqual(updated[2],starts[2])
+        self.assertGreaterEqual(updated[1]-(lengths[0]+gains[0]), .25-1/worker.RATE)
+
+    def test_pacing_cannot_move_a_line_earlier_than_the_sync_limit(self):
+        cues = [
+            {"start": 0, "end": 1.5, "speaker": "one", "translation": "Bien."},
+            {"start": 4.2, "end": 5.2, "speaker": "one", "translation": "Uno dos tres cuatro cinco seis siete ocho."},
+            {"start": 6.05, "end": 6.45, "speaker": "one", "translation": "Sí."},
+        ]
+        starts = [0,3.0,4.52]
+        lengths = [2.4,1.35,.8]
+        _,gains = self.timing.pacing_budget(cues, starts, lengths, 7)
+        self.assertEqual(gains[1],0)
+
+    def test_sync_retry_targets_only_earlier_speakers_short_replies(self):
+        cues = [
+            {"start": 0, "end": 1.2, "speaker": "one", "translation": "Estoy de acuerdo contigo."},
+            {"start": 1.35, "end": 2.6, "speaker": "one", "translation": "Bien, ahora lo entiendo."},
+            {"start": 2.8, "end": 4.1, "speaker": "two", "translation": "Puede ser una buena idea."},
+        ]
+        starts, lengths = [0,1.9,3.85],[1.75,1.75,1.7]
+        late, targets = self.timing.sync_candidates(cues, starts, lengths, {0,1,2})
+        self.assertEqual(late,2)
+        self.assertEqual(set(targets),{0,1})
+        improved = self.timing.accept_sync(cues,starts,lengths,[1.45,1.5,1.7],6,late,targets)
+        self.assertIsNotNone(improved)
+        self.assertLess(improved[late], starts[late]-.1)
+        self.assertGreaterEqual(improved[2]-(improved[1]+1.5), .2-1/worker.RATE)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -28,7 +28,8 @@ const QWEN_REQUIREMENTS: &str = include_str!("../audio-generation/qwen.txt");
 const STABLE_REQUIREMENTS: &str = include_str!("../audio-generation/stable.txt");
 const TRANSLATION_WORKER: &str = include_str!("translation_text_runner.py");
 const OMNI_SETUP: &str = include_str!("omnivoice_setup.py");
-const VARIANTS: [&str; 10] = [
+pub(crate) const HYBRID_RUNTIME: &str = include_str!("dub_hybrid_runtime.py");
+const VARIANTS: [&str; 11] = [
     "qwen_06",
     "qwen_clone_06",
     "qwen_17",
@@ -39,6 +40,7 @@ const VARIANTS: [&str; 10] = [
     "phoneme_aligner",
     "translation_qwen_4b",
     "omnivoice_q8",
+    "dub_hybrid",
 ];
 
 fn variant(value: &str) -> Result<&str, String> {
@@ -52,6 +54,8 @@ fn label(value: &str) -> &'static str {
         "Qwen 4B · Local translation"
     } else if value == "omnivoice_q8" {
         "OmniVoice Q8"
+    } else if value == "dub_hybrid" {
+        "MOSS / CosyVoice · Dubbing"
     } else if value == "phoneme_aligner" {
         "Phoneme alignment"
     } else if value == "sensevoice" {
@@ -63,7 +67,7 @@ fn label(value: &str) -> &'static str {
     }
 }
 fn requirements(value: &str) -> &'static str {
-    if matches!(value, "translation_qwen_4b" | "omnivoice_q8") {
+    if matches!(value, "translation_qwen_4b" | "omnivoice_q8" | "dub_hybrid") {
         ""
     } else if value == "phoneme_aligner" {
         PHONEME_REQUIREMENTS
@@ -84,7 +88,7 @@ fn python_version(value: &str) -> &'static str {
 fn runtime(value: &str) -> Result<crate::linux_runtimes::Runtime, String> {
     use sha2::{Digest, Sha256};
     variant(value)?;
-    let worker_hash = if value == "translation_qwen_4b" { TRANSLATION_WORKER.to_string() } else if value == "omnivoice_q8" { OMNI_SETUP.to_string() } else if value == "sensevoice" { format!("{SENSE_WORKER}\n{SENSE_EXTRA}") } else if value == "phoneme_aligner" { format!("{PHONEME_SETUP}\n{PHONEME_WORKER}\n{PHONEME_TIMING}") } else { WORKER.to_string() };
+    let worker_hash = if value == "translation_qwen_4b" { TRANSLATION_WORKER.to_string() } else if value == "omnivoice_q8" { OMNI_SETUP.to_string() } else if value == "dub_hybrid" { HYBRID_RUNTIME.to_string() } else if value == "sensevoice" { format!("{SENSE_WORKER}\n{SENSE_EXTRA}") } else if value == "phoneme_aligner" { format!("{PHONEME_SETUP}\n{PHONEME_WORKER}\n{PHONEME_TIMING}") } else { WORKER.to_string() };
     crate::linux_runtimes::Runtime::new(
         &format!("audio-{value}"),
         &format!(
@@ -115,7 +119,10 @@ pub(crate) fn python(root: &Path) -> PathBuf {
 fn ready(root: &Path) -> bool {
     root.join(".verified").is_file()
         && python(root).is_file()
-        && ((root.join("models/omnivoice-base-Q8_0.gguf").is_file() && root.join("models/omnivoice-tokenizer-Q8_0.gguf").is_file() && root.join("bin/omnivoice-tts-linux-x86_64").is_file()) || root.join("models/model.safetensors").is_file() || root.join("models/model.pt").is_file() || root.join("models/pytorch_model.bin").is_file() || root.join("models/model.gguf").is_file())
+        && ((root.join("native/audiocpp_cli").is_file()
+            && root.join("models/moss_tts_v15_q4_k_codec_f16.gguf").is_file()
+            && root.join("models/cosyvoice3-q8_0.gguf").is_file())
+            || (root.join("models/omnivoice-base-Q8_0.gguf").is_file() && root.join("models/omnivoice-tokenizer-Q8_0.gguf").is_file() && root.join("bin/omnivoice-tts-linux-x86_64").is_file()) || root.join("models/model.safetensors").is_file() || root.join("models/model.pt").is_file() || root.join("models/pytorch_model.bin").is_file() || root.join("models/model.gguf").is_file())
         && root.join("model-revision.json").is_file()
 }
 pub(crate) fn installed_path(model: &str) -> Result<PathBuf, String> {
@@ -154,6 +161,20 @@ pub(crate) fn prefer_omnivoice_vulkan(command: &mut Command) {
     }
 }
 
+pub(crate) fn dub_device_order() -> Vec<String> {
+    let Ok(settings) = crate::get_app_settings() else { return Vec::new() };
+    if settings.automatic_dub_devices { return Vec::new(); }
+    let cuda = crate::detect_cuda_devices().unwrap_or_default();
+    let vulkan = crate::realesrgan::devices().unwrap_or_default();
+    let mut order = settings.processing_device_priority;
+    if order.is_empty() { order.push(settings.preferred_model_device); }
+    order.into_iter().filter_map(|id| {
+        if id.is_empty() || id == "-1" { return Some("CPU".into()); }
+        cuda.iter().chain(vulkan.iter()).find(|device| device.id == id)
+            .map(|device| device.name.clone())
+    }).collect()
+}
+
 fn worker(path: &Path, operation: &str, model: &str) -> Command {
     let mut command = Command::new(python(path));
     if model == "translation_qwen_4b" { command.arg(path.join("translation_text_runner.py")).arg(operation).arg(path); }
@@ -161,6 +182,7 @@ fn worker(path: &Path, operation: &str, model: &str) -> Command {
         command.arg(path.join("omnivoice_setup.py")).arg(path);
         prefer_omnivoice_vulkan(&mut command);
     }
+    else if model == "dub_hybrid" { command.arg(path.join("dub_hybrid_runtime.py")).arg(path); }
     else if model == "phoneme_aligner" { command.arg(path.join("phoneme_setup.py")).arg(path); }
     else if model == "sensevoice" { command.arg(path.join("sensevoice_runner.py")).arg(operation).arg(path); }
     else { command.arg(path.join("audio_generation_runner.py")).args([operation, model]).arg(path); }
@@ -228,6 +250,8 @@ pub(crate) async fn manage_audio_generation(
                 fs::write(target.join("translation_text_runner.py"), TRANSLATION_WORKER).map_err(|e| e.to_string())?;
             } else if model == "omnivoice_q8" {
                 fs::write(target.join("omnivoice_setup.py"), OMNI_SETUP).map_err(|e| e.to_string())?;
+            } else if model == "dub_hybrid" {
+                fs::write(target.join("dub_hybrid_runtime.py"), HYBRID_RUNTIME).map_err(|e| e.to_string())?;
             } else {
                 fs::write(target.join("requirements.txt"),requirements(&model)).map_err(|e|e.to_string())?;
             }
@@ -238,7 +262,7 @@ pub(crate) async fn manage_audio_generation(
             let mut create=Command::new(&uv);
             create.args(["venv","--managed-python","--python",python_version(&model)]).arg(target.join("env"));
             crate::linux_runtimes::configure_uv(&mut create)?;stage(&app,&model,&mut create,&mut log)?;
-            if !matches!(model.as_str(), "translation_qwen_4b" | "omnivoice_q8") {
+            if !matches!(model.as_str(), "translation_qwen_4b" | "omnivoice_q8" | "dub_hybrid") {
                 let mut libraries=Command::new(&uv);
                 libraries.args(["pip","install","--python"]).arg(python(target)).args(["--extra-index-url","https://download.pytorch.org/whl/cu126","--index-strategy","unsafe-best-match","-r"]).arg(target.join("requirements.txt"));
                 libraries.env("UV_HTTP_TIMEOUT","180");
@@ -254,6 +278,9 @@ pub(crate) async fn manage_audio_generation(
                 download.arg("--cache").arg(crate::linux_runtimes::store()?.join("assets/audio-translation"));
             } else if model == "omnivoice_q8" {
                 download.arg("--cache").arg(crate::linux_runtimes::store()?.join("assets/omnivoice-q8"));
+            } else if model == "dub_hybrid" {
+                download.arg("--cache").arg(crate::linux_runtimes::store()?.join("assets/dub-hybrid"));
+                download.arg("--device-order").arg(serde_json::to_string(&dub_device_order()).map_err(|e| e.to_string())?);
             }
             download.env("HF_HOME",crate::linux_runtimes::store()?.join("assets/audio-generation/hf"));
             if model == "phoneme_aligner" { download.env("HF_HUB_DISABLE_XET", "1"); }
@@ -354,7 +381,7 @@ fn default_variations() -> u32 {
 }
 fn validate(options: &GenerationOptions) -> Result<(), String> {
     variant(&options.model)?;
-    if matches!(options.model.as_str(), "sensevoice" | "phoneme_aligner" | "translation_qwen_4b" | "omnivoice_q8") { return Err("Analysis models cannot generate audio.".into()); }
+    if matches!(options.model.as_str(), "sensevoice" | "phoneme_aligner" | "translation_qwen_4b" | "omnivoice_q8" | "dub_hybrid") { return Err("Choose a model supported by this audio tool.".into()); }
     if options.voice_mode == "voice_to_voice" {
         if options.original_source_path.is_empty() || !Path::new(&options.original_source_path).is_file() || options.original_source_path == options.source_audio_path { return Err("Choose the source again to separate and clean dialogue before generation.".into()); }
         if !matches!(options.model.as_str(), "qwen_17" | "qwen_clone_06" | "qwen_clone_17") {

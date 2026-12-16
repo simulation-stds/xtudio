@@ -104,7 +104,7 @@ impl TargetLanguage {
 
 #[derive(Clone, Copy, Default, PartialEq, Deserialize, Serialize)]
 #[serde(rename_all = "snake_case")]
-enum DubEngine { OmniVoice, #[default] Qwen }
+enum DubEngine { OmniVoice, MossCosyVoice, #[default] Qwen }
 
 #[derive(Clone, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -1006,12 +1006,19 @@ fn run_render(
     let omni = if options.engine == DubEngine::OmniVoice {
         Some(audio_generation::installed_path("omnivoice_q8")?)
     } else { None };
+    let hybrid = if options.engine == DubEngine::MossCosyVoice {
+        fs::write(scratch.join("dub_hybrid_runtime.py"), audio_generation::HYBRID_RUNTIME).map_err(|e| e.to_string())?;
+        fs::write(scratch.join("dub_hybrid_timing.py"), include_str!("dub_hybrid_timing.py")).map_err(|e| e.to_string())?;
+        fs::write(scratch.join("dub_hybrid_render.py"), include_str!("dub_hybrid_render.py")).map_err(|e| e.to_string())?;
+        Some(audio_generation::installed_path("dub_hybrid")?)
+    } else { None };
     let request = scratch.join("dub.json");
     let script = scratch.join("dub_audio_runner.py");
     fs::write(&script, RENDER).map_err(|e| e.to_string())?;
     write_json(&request, &serde_json::json!({
         "duration": options.duration, "cues": options.cues, "voices": options.voices,
-        "models": weights, "previous": previous, "omni": omni,
+        "models": weights, "previous": previous, "omni": omni, "hybrid": hybrid,
+        "dubDeviceOrder": if hybrid.is_some() { audio_generation::dub_device_order() } else { Vec::new() },
         "language": options.target_language.name(), "referenceText": options.target_language.reference_text(),
         "previews": previews,
     }))?;
@@ -1020,7 +1027,12 @@ fn run_render(
     let mut command = worker(audio_generation::python(python_root), &script, scratch);
     command.arg("--request").arg(request).arg("--destination").arg(export).arg("--ffmpeg").arg(ffmpeg);
     if omni.is_some() { audio_generation::prefer_omnivoice_vulkan(&mut command); }
-    audio_generation::stage(app, "Translate audio", &mut command, &mut String::new())
+    let stage = match options.engine {
+        DubEngine::MossCosyVoice => "dub_hybrid",
+        DubEngine::OmniVoice => "omnivoice_q8",
+        DubEngine::Qwen => "qwen_06",
+    };
+    audio_generation::stage(app, stage, &mut command, &mut String::new())
 }
 
 fn keep_preview(app: &tauri::AppHandle, dir: tempfile::TempDir, audio: &Path) -> Result<String, String> {
