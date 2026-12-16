@@ -13,7 +13,8 @@ import {
   Venus,
   X,
 } from "lucide-react";
-import { MediaSourceBar } from "@/components/previews/media-source-bar";
+import { AudioPlaybackRing } from "@/components/previews/audio-playback-ring";
+import { AudioTaskBar } from "@/components/audio-task-bar";
 import { LogPanel } from "@/components/log-panel";
 import { WorkspaceInspector } from "@/components/workspace-inspector";
 import {
@@ -125,8 +126,8 @@ function PromptNote({
     </Popover.Root>
   );
 }
-export function ReferencePreview({ path, displayName, compact = false, autoPlay = false, onPlayed, active = true, onActivate, label = "Reference", onError }: {
-  path: string; displayName?: string; compact?: boolean; autoPlay?: boolean; onPlayed?: () => void;
+export function ReferencePreview({ path, audioBytes, displayName, compact = false, ring = false, autoPlay = false, onPlayed, active = true, onActivate, label = "Reference", onError }: {
+  path: string; audioBytes?: ArrayBuffer; displayName?: string; compact?: boolean; ring?: boolean; autoPlay?: boolean; onPlayed?: () => void;
   active?: boolean; onActivate?: () => void; label?: string; onError?: (error: string) => void;
 }) {
   const canvas = useRef<HTMLCanvasElement>(null);
@@ -181,7 +182,9 @@ export function ReferencePreview({ path, displayName, compact = false, autoPlay 
     let observer: ResizeObserver | undefined;
     setPlaying(false); setTime(0); setDuration(0); setError("");
     try { context = createAudioContext(); } catch (e) { setError(String(e)); return; }
-    void decodeAudioBuffer(context, localAssetSrc(path), abort.signal).then(buffer => {
+    // decodeAudioData takes ownership of its input. Preserve cached audio for the next replay.
+    const decoded = audioBytes ? context.decodeAudioData(audioBytes.slice(0)) : decodeAudioBuffer(context, localAssetSrc(path), abort.signal);
+    void decoded.then(buffer => {
       if (abort.signal.aborted) return;
       playback.current = { context, buffer, start: 0, offset: 0 }; setDuration(buffer.duration);
       const el = canvas.current;
@@ -206,7 +209,7 @@ export function ReferencePreview({ path, displayName, compact = false, autoPlay 
       if (p?.context === context) { if (p.source) { p.source.onended = null; p.source.stop(); p.source.disconnect(); } playback.current = null; }
       void context.close().catch(() => {});
     };
-  }, [path]);
+  }, [path, audioBytes]);
   useEffect(() => { redraw.current?.(); }, [time]);
   useEffect(() => { if (!active) pause(); }, [active]);
   useEffect(() => {
@@ -215,6 +218,9 @@ export function ReferencePreview({ path, displayName, compact = false, autoPlay 
     const tick = () => { const p = playback.current; if (p) setTime(Math.min(p.buffer.duration, p.offset + p.context.currentTime - p.start)); frame = requestAnimationFrame(tick); };
     frame = requestAnimationFrame(tick); return () => cancelAnimationFrame(frame);
   }, [playing]);
+  if (ring) return <AudioPlaybackRing label={label} playing={playing} progress={duration ? time / duration : 0}
+    disabled={!duration} onClick={() => playing ? pause() : void play()} />;
+
   return <section className="audio-reference-preview" data-compact={compact || undefined} aria-label={`${label} audio preview`}>
     {!compact && <header><span>{displayName ?? fileName(path)}</span><code>{time.toFixed(1)} / {duration.toFixed(1)} s</code></header>}
     <div>
@@ -646,13 +652,11 @@ export function AudioGenerationWorkspace({
         {g.reuseError && <p role="alert" className="audio-generation-reuse-error">{g.reuseError}</p>}
       </WorkspaceInspector>
       <div className="media-workspace-main">
+        {output && <AudioTaskBar path={output.path} metadata={sound ? "Stereo · 44.1 kHz WAV" : "Mono · 24 kHz WAV"}
+          disabled={g.generating || g.transcribingSource} onNew={startNewTask}
+          onBack={reviewing ? () => { preview.audioRef.current?.pause(); g.setReview(false); } : undefined}
+          onReview={() => { g.setReview(true); void g.selectTake(g.take); }} />}
         {reviewing && output ? (
-          <>
-            <MediaSourceBar name={fileName(output.path)} path={output.path}
-              metadata={sound ? "Stereo · 44.1 kHz WAV" : "Mono · 24 kHz WAV"}
-              actions={<><SecondaryButton type="button" disabled={g.generating || g.transcribingSource} onClick={startNewTask}>New task</SecondaryButton><SecondaryButton type="button" onClick={() => {
-                preview.audioRef.current?.pause(); g.setReview(false);
-              }}>Back to tool</SecondaryButton></>} />
             <div className="preview-stack audio-preview-stack">
               {g.result?.options.voiceMode === "voice_to_voice" && g.result.options.sourceAudioPath && output ? <AudioStemTracks label="Original and generated audio" key={g.result.projectPath} outputs={[{label:"Original", path:g.result.options.originalSourcePath || g.result.options.sourceAudioPath}, {label:"Generated", path:output.path}]} initialEnabled={[output.path]} insetWaveforms speed={variationSpeed} onSpeedChange={setVariationSpeed} loopPlayback={variationLoop} renderSettings={onChange => <><AudioPlaybackSpeed value={variationSpeed} onChange={onChange} /><SwitchRow checked={variationLoop} onCheckedChange={setVariationLoop}>Loop playback</SwitchRow></>} /> : variationOutputs.length > 1 ? <AudioStemTracks label="Generated variations" key={g.result!.projectPath} outputs={variationOutputs} independent insetWaveforms
                 initialEnabled={g.enabledTakes} onEnabledChange={g.setEnabledTakes} speed={variationSpeed} onSpeedChange={setVariationSpeed} loopPlayback={variationLoop}
@@ -664,12 +668,7 @@ export function AudioGenerationWorkspace({
                 showOutputRange={false}
               />}
             </div>
-          </>
         ) : (
-          <>
-          {g.result && output && <MediaSourceBar name={fileName(output.path)} path={output.path}
-            metadata={sound ? "Stereo · 44.1 kHz WAV" : "Mono · 24 kHz WAV"}
-            actions={<><SecondaryButton type="button" disabled={g.generating || g.transcribingSource} onClick={startNewTask}>New task</SecondaryButton><SecondaryButton type="button" disabled={g.generating || g.transcribingSource} onClick={() => { g.setReview(true); void g.selectTake(g.take); }}>Review generated audio</SecondaryButton></>} />}
           <div className="audio-generation-stage">
             <div className="audio-generation-composer">
               <GenerativePromptBox
@@ -739,7 +738,6 @@ export function AudioGenerationWorkspace({
               )}
             </div>
           </div>
-          </>
         )}
       </div>
       {processedSource && !reviewing ? <aside className="subtitle-editor voice-transcript-sidebar" aria-label="Review transcript">

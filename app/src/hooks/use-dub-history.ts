@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { confirm } from "@tauri-apps/plugin-dialog";
 import { invoke } from "@tauri-apps/api/core";
 import type { DubCue, DubLanguage, DubName, Engine } from "./use-audio-translation";
 
@@ -26,6 +27,7 @@ export type DubDraft = {
   voicesConfirmed: boolean;
   approved: boolean;
   namesDirty: boolean;
+  dirtyNameCues?: string[];
   tab: DubReviewTab;
   warning: string;
   previousProject?: string | null;
@@ -93,5 +95,16 @@ export function useDubHistory(draftId: string, draft: DubDraft | undefined) {
       return false;
     }
   };
-  return { items, loading, error, refresh, flush, changeStatus };
+  const deleteArchived = async ({ id, label }: DubHistoryItem) => {
+    try {
+      if (!await confirm(`Permanently delete the draft “${label}”? The original file and exported dubs will be kept.`,
+        { title: "Delete archived draft", kind: "warning", okLabel: "Delete", cancelLabel: "Cancel" })) return;
+      await flush();
+      await invoke("delete_archived_dub_draft", { id });
+      ++revision.current;
+      setItems(previous => previous.filter(entry => entry.id !== id));
+      setError("");
+    } catch (reason) { setError(String(reason)); }
+  };
+  return { items, loading, error, refresh, flush, changeStatus, deleteArchived };
 }

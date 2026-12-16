@@ -26,6 +26,8 @@ pub(crate) struct DubDraft {
     voices_confirmed: bool,
     approved: bool,
     names_dirty: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    dirty_name_cues: Option<Vec<String>>,
     tab: String,
     warning: String,
     previous_project: Option<String>,
@@ -171,6 +173,24 @@ pub(crate) async fn set_dub_draft_status(id: String, status: DraftStatus) -> Res
     }).await
 }
 
+fn delete_archived(root: &Path, id: &str) -> Result<(), String> {
+    let directory = draft_directory(root, id)?;
+    let record: DraftRecord = json_file(&directory.join(DRAFT_MANIFEST))?;
+    if record.status != DraftStatus::Archived {
+        return Err("Only archived drafts can be deleted.".into());
+    }
+    // Only the private draft directory is owned here. Never follow source or project paths.
+    fs::remove_dir_all(directory).map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub(crate) async fn delete_archived_dub_draft(id: String) -> Result<(), String> {
+    jobs::spawn(None, move || {
+        let _lock = HISTORY_LOCK.lock().map_err(|error| error.to_string())?;
+        delete_archived(&draft_root()?, &id)
+    }).await
+}
+
 #[tauri::command]
 pub(crate) async fn list_dub_history() -> Result<Vec<DubHistoryItem>, String> {
     jobs::spawn(None, move || {
@@ -230,18 +250,36 @@ mod tests {
         let build = |approved| serde_json::from_value(serde_json::json!({
             "source": "input.wav", "preparedPath": input, "duration": 3,
             "outputName": "french.wav", "engine": "qwen", "targetLanguage": "fr", "translatedLanguage": "fr",
-            "cues": [], "names": [], "voices": {}, "voicesConfirmed": true, "approved": approved,
+            "cues": [], "names": [{
+                "word": "Lyon", "sourceWord": "Lyon", "cueId": "cue-1",
+                "readings": ["lion"], "customReadings": ["lee-on"], "selected": "lion"
+            }], "voices": {}, "voicesConfirmed": true, "approved": approved,
             "namesDirty": false, "tab": "transcript", "warning": ""
         })).unwrap();
         let item = save_draft(root.path(), id, build(false)).unwrap();
         assert_eq!(item.status, "draft");
         let directory = draft_directory(root.path(), id).unwrap();
-        fs::remove_file(input.clone()).unwrap();
-        save_draft(root.path(), id, build(true)).unwrap();
+        let legacy: DraftRecord = json_file(&directory.join(DRAFT_MANIFEST)).unwrap();
+        assert!(legacy.draft.dirty_name_cues.is_none());
+        assert!(delete_archived(root.path(), id).is_err());
+        assert!(delete_archived(root.path(), "../foreign").is_err());
+        let original = root.path().join("original.wav");
+        fs::rename(&input, &original).unwrap();
+        let mut updated: DubDraft = build(true);
+        updated.dirty_name_cues = Some(vec!["cue-1".into()]);
+        save_draft(root.path(), id, updated).unwrap();
         let record: DraftRecord = json_file(&directory.join(DRAFT_MANIFEST)).unwrap();
         assert!(record.draft.approved);
+        assert_eq!(record.draft.dirty_name_cues.as_deref(), Some(["cue-1".to_string()].as_slice()));
+        assert_eq!(record.draft.names[0].custom_readings, ["lee-on"]);
+        assert_eq!(record.draft.names[0].selected.as_deref(), Some("lion"));
         assert_eq!(record.draft.prepared_path.as_deref(), Some(DRAFT_AUDIO));
         assert_eq!(fs::read(directory.join(DRAFT_AUDIO)).unwrap(), b"recording");
-        assert!(draft_directory(root.path(), "../foreign").is_err());
+        let mut archived = record;
+        archived.status = DraftStatus::Archived;
+        save_record(&directory, &archived).unwrap();
+        delete_archived(root.path(), id).unwrap();
+        assert!(!directory.exists());
+        assert_eq!(fs::read(original).unwrap(), b"recording");
     }
 }

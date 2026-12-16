@@ -157,6 +157,21 @@ def read_cue(path):
         return None
 
 
+def load_voice_model(loader, model_path, torch):
+    if torch.cuda.is_available():
+        try:
+            torch.cuda.init()
+            model = loader(model_path, device_map="cuda:0", dtype=torch.bfloat16, attn_implementation="sdpa")
+            print("Dub: Qwen3-TTS on CUDA", flush=True)
+            return model
+        except RuntimeError as error:
+            if "cuda" not in str(error).lower():
+                raise
+            print(f"Dub: CUDA initialization failed ({error})", flush=True)
+    print("Dub: CUDA unavailable, running Qwen3-TTS on CPU", flush=True)
+    return loader(model_path, device_map="cpu", dtype=torch.float32, attn_implementation="sdpa")
+
+
 def render(request, destination, ffmpeg):
     import gc
     import numpy as np
@@ -170,7 +185,7 @@ def render(request, destination, ffmpeg):
     cues = request["cues"]
     voices = request["voices"]
     previous = Path(request["previous"]) if request.get("previous") else None
-    mixed = np.zeros(round(request["duration"] * RATE), dtype=np.float32)
+    previews = request.get("previews", False)
     rendered = [None] * len(cues)
     model_paths = request["models"]
     omni_root = Path(request["omni"]) if request.get("omni") else None
@@ -182,18 +197,31 @@ def render(request, destination, ffmpeg):
             raise RuntimeError("A voice line returned silence. Try regenerating the line.")
         return samples[max(0, active[0] - 480):active[-1] + 481]
 
+    backend = "Vulkan0"
+
     def native_take(text, ref, ref_text, output, seed):
+        nonlocal backend
         binary = omni_root / "bin/omnivoice-tts-linux-x86_64"
         args = [str(binary), "--model", str(omni_root / "models/omnivoice-base-Q8_0.gguf"),
                 "--codec", str(omni_root / "models/omnivoice-tokenizer-Q8_0.gguf"),
                 "-o", str(output), "--lang", language, "--steps", "32", "--seed", str(seed),
                 "--ref-wav", str(ref), "--ref-text", str(ref_text)]
         try:
-            subprocess.run(args, cwd=binary.parent, input=text, text=True, capture_output=True,
-                           env={**os.environ, "GGML_BACKEND": "Vulkan0", "LD_LIBRARY_PATH": str(binary.parent)},
-                           check=True, timeout=100)
+            while True:
+                result = subprocess.run(args, cwd=binary.parent, input=text, text=True, capture_output=True,
+                                        env={**os.environ, "GGML_BACKEND": backend, "LD_LIBRARY_PATH": str(binary.parent)},
+                                        timeout=900 if backend == "CPU" else 100)
+                if result.returncode == 0:
+                    break
+                diagnostic = result.stderr + result.stdout
+                if backend == "Vulkan0" and any(reason in diagnostic for reason in
+                        ("GGML_BACKEND=Vulkan0 not found", "backend_init failed", "VK_ERROR_DEVICE_LOST")):
+                    backend = "CPU"
+                    print("Dub: Vulkan unavailable, running OmniVoice on CPU", flush=True)
+                    continue
+                result.check_returncode()
         except (OSError, subprocess.SubprocessError) as error:
-            raise RuntimeError("OmniVoice could not synthesize the cue. Check the Vulkan runtime or try Qwen3-TTS.") from error
+            raise RuntimeError(f"OmniVoice could not synthesize the cue on {backend}.") from error
         samples = read_cue(output)
         if samples is None:
             raise RuntimeError("OmniVoice returned invalid audio. Try regenerating the line.")
@@ -231,9 +259,8 @@ def render(request, destination, ffmpeg):
                 pending.append((index, cue, voice, output_path))
         if not pending:
             continue
-        model = Qwen3TTSModel.from_pretrained(
-            model_path, device_map="cuda:0", dtype=torch.bfloat16, attn_implementation="sdpa",
-        )
+        needs_voice = omni_root is None or any(not voice.get("referencePath") for _, _, voice, _ in pending)
+        model = load_voice_model(Qwen3TTSModel.from_pretrained, model_path, torch) if needs_voice else None
         if omni_root is not None:
             for _, cue, voice, _ in pending:
                 speaker = cue["speaker"]
@@ -299,7 +326,11 @@ def render(request, destination, ffmpeg):
             samples = np.asarray(wavs[0], dtype=np.float32).reshape(-1)
             if sr != RATE or not 0 < len(samples) <= RATE * 60 or not np.isfinite(samples).all():
                 raise RuntimeError("A voice line returned invalid audio. Try regenerating the line.")
-            sf.write(out, trim(samples), RATE, subtype="FLOAT")
+            samples = trim(samples)
+            if previews:
+                sf.write(destination / f"preview-{index}.wav", samples, RATE, subtype="PCM_16")
+            else:
+                sf.write(out, samples, RATE, subtype="FLOAT")
             rendered[index] = (out, False)
             print(f"Dub: {sum(item is not None for item in rendered)}/{len(cues)} lines", flush=True)
         del prompts
@@ -309,6 +340,9 @@ def render(request, destination, ffmpeg):
         torch.cuda.empty_cache()
     if any(item is None for item in rendered):
         raise RuntimeError("Some voice lines could not be generated.")
+    if previews:
+        return {"clips": len(rendered)}
+    mixed = np.zeros(round(request["duration"] * RATE), dtype=np.float32)
     records = []
     natural_placements = None
     if omni_root is not None:

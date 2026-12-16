@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { Archive, ArchiveRestore } from "lucide-react";
+import { Archive, ArchiveRestore, Trash2 } from "lucide-react";
 import { AudioHistoryItem, AudioHistoryPanel, groupAudioHistory } from "@/components/audio-history-item";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -22,7 +22,7 @@ export function DubbingHistory({ dub, blocked }: { dub: ReturnType<typeof useAud
   }
 
   return <AudioHistoryPanel title="Dubbing history" label="Dubbing history" className="dub-history"
-    help="Open completed dubs or resume a saved draft. Archived drafts can be restored."
+    help="Open completed dubs or resume a saved draft. Archived drafts can be restored or permanently deleted."
     refreshLabel="Refresh dubbing history" loading={loading || changing} onRefresh={() => void refresh()}>
     <Tabs value={tab} onValueChange={setSelectedTab}>
       <TabsList className="settings-catalog-tabs" variant="line" aria-label="Dubbing history views">
@@ -44,15 +44,27 @@ export function DubbingHistory({ dub, blocked }: { dub: ReturnType<typeof useAud
                 pressed={item.id === dub.draftId || item.id === dub.result?.projectPath}
                 disabled={blocked || changing} onOpen={item.status === "archived" ? undefined :
                   () => void change(() => item.status === "draft" ? dub.resumeDraft(item.id) : dub.openResult(item.id))} />
-              {item.status !== "dub" && <Button type="button" size="icon-sm" variant="ghost" disabled={blocked || changing}
-                title={item.status === "draft" ? "Archive draft" : "Restore draft"}
-                aria-label={`${item.status === "draft" ? "Archive" : "Restore"} draft ${item.label}`}
-                onClick={() => void change(async () => {
-                  if (item.status === "draft") await dub.archiveDraft(item.id);
-                  else if (await dub.history.changeStatus(item.id, "draft")) setSelectedTab("draft");
-                })}>
-                {item.status === "draft" ? <Archive aria-hidden="true" /> : <ArchiveRestore aria-hidden="true" />}
-              </Button>}
+              {item.status !== "dub" && <div className="dub-history-actions">
+                {item.status === "draft" ?
+                  <Button type="button" size="icon-sm" variant="ghost" disabled={blocked || changing}
+                    title="Archive draft" aria-label={`Archive draft ${item.label}`}
+                    onClick={() => void change(() => dub.archiveDraft(item.id))}>
+                    <Archive aria-hidden="true" />
+                  </Button> : <>
+                    <Button type="button" size="icon-sm" variant="ghost" disabled={blocked || changing}
+                      title="Unarchive draft" aria-label={`Unarchive draft ${item.label}`}
+                      onClick={() => void change(async () => {
+                        if (await dub.history.changeStatus(item.id, "draft")) setSelectedTab("draft");
+                      })}>
+                      <ArchiveRestore aria-hidden="true" />
+                    </Button>
+                    <Button type="button" size="icon-sm" variant="ghost" disabled={blocked || changing}
+                      title="Delete draft" aria-label={`Delete draft ${item.label}`}
+                      onClick={() => void change(() => dub.history.deleteArchived(item))}>
+                      <Trash2 aria-hidden="true" />
+                    </Button>
+                  </>}
+              </div>}
             </div>)}
           </section>)}
         </div>

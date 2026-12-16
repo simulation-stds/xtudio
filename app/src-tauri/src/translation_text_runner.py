@@ -1,4 +1,4 @@
-"""Install and run the pinned Qwen 4B translation model on the local CUDA runtime."""
+"""Install and run the pinned Qwen 4B translation model locally with CUDA or CPU."""
 import argparse
 import contextlib
 import fcntl
@@ -62,7 +62,7 @@ def asset(cache, name):
 
 def install(root, cache):
     if platform.machine() != "x86_64":
-        raise RuntimeError("The managed Qwen CUDA runtime requires x86-64 Linux.")
+        raise RuntimeError("The managed Qwen runtime requires x86-64 Linux.")
     cache.mkdir(parents=True, exist_ok=True)
     runtime = root / "runtime"
     for filename in (LLAMA, CUDA):
@@ -104,6 +104,27 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
 def server(root):
     binary = root / "runtime" / f"llama-{RELEASE}" / "llama-server"
     libraries = root / "runtime" / CUDA.removesuffix(".tar.gz")
+    env = dict(os.environ, LD_LIBRARY_PATH=os.pathsep.join(map(str, (binary.parent, libraries))))
+    options = [
+        ("CUDA", ["--device", "CUDA0", "-ngl", "99"]),
+        ("CPU", ["--device", "none", "-ngl", "0", "-t", str(min(8, os.cpu_count() or 4))]),
+    ]
+    with contextlib.ExitStack() as stack:
+        for device, flags in options:
+            try:
+                backend = stack.enter_context(start_server(root, binary, env, flags))
+            except RuntimeError as error:
+                if device == "CPU":
+                    raise RuntimeError("Qwen could not start on GPU or CPU. Repair the local runtime.") from error
+                print("Qwen CUDA unavailable. Trying CPU.", flush=True)
+            else:
+                print(f"Qwen local translation on {device}.", flush=True)
+                break
+        yield backend
+
+
+@contextlib.contextmanager
+def start_server(root, binary, env, device_flags):
     with socket.socket() as address:
         address.bind(("127.0.0.1", 0))
         port = address.getsockname()[1]
@@ -112,11 +133,10 @@ def server(root):
         key_path = Path(directory) / "key"
         key_path.write_text(key + "\n")
         key_path.chmod(0o600)
-        env = dict(os.environ, LD_LIBRARY_PATH=os.pathsep.join(map(str, (binary.parent, libraries))))
         proc = subprocess.Popen(
             [str(binary), "-m", str(root / "models" / "model.gguf"),
              "--host", "127.0.0.1", "--port", str(port), "--alias", "qwen-translation",
-             "--api-key-file", str(key_path), "--no-webui", "--device", "CUDA0", "-ngl", "99", "-c", "4096", "-np", "1"],
+             "--api-key-file", str(key_path), "--no-webui", *device_flags, "-c", "4096", "-np", "1"],
             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=env,
         )
         try:
