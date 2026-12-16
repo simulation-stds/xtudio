@@ -5,7 +5,7 @@ import { useDubHistory, type DubDraft, type DubReviewTab } from "@/hooks/use-dub
 import { previewPresetVoice } from "@/hooks/use-audio-generation";
 import type { JobTracker, RunningJob } from "@/hooks/use-running-jobs";
 import { fileName, localAssetSrc } from "@/lib/media-utils";
-import { inspectDubSetup, type DubSetupPlan } from "@/lib/dub-setup";
+import { dubEngineRuntime, inspectDubSetup, type DubSetupPlan } from "@/lib/dub-setup";
 import type { TranscriptCorrection } from "@/lib/dub-find-rules";
 import { isWhisperxDeviceFailure, recordWhisperxTime, whisperxChoices, whisperxTimingKey, type WhisperxChoice, type WhisperxGpu,
   type WhisperxTimings,
@@ -19,9 +19,10 @@ export function dubLanguageName(language: DubLanguage = "es") { return dubLangua
 export const MAX_DUB_SPEAKERS = 16;
 export const dubEngines = [
   { value: "omni_voice", label: "OmniVoice Q8" },
+  { value: "moss_cosy_voice", label: "MOSS / CosyVoice" },
   { value: "qwen", label: "Qwen3-TTS" },
 ];
-export type Engine = "qwen" | "omni_voice";
+export type Engine = "qwen" | keyof typeof dubEngineRuntime;
 export type DubCue = { id: string; start: number; end: number; speaker: string; source: string; translation: string; speech?: string; take?: number };
 export type DubName = { manual?: boolean; word: string; sourceWord: string; cueId: string; readings: string[]; customReadings?: string[]; selected: string | null };
 export function customPronunciations(name: DubName) {
@@ -778,8 +779,9 @@ export function useAudioTranslation(jobs: JobTracker, activeJobs: RunningJob[], 
     setNames(previous => previous.map(name => ({ ...name, selected: name.selected ?? name.readings[0] ?? name.word })));
   }
   async function checkEngine() {
+    const speechRuntime = engine === "qwen" ? undefined : dubEngineRuntime[engine];
     return await settingsReady("audio_generation_status", { model: "qwen_06" }, "Qwen3-TTS · 0.6B CustomVoice") &&
-      (engine === "qwen" || await settingsReady("audio_generation_status", { model: "omnivoice_q8" }, "OmniVoice Q8"));
+      (!speechRuntime || await settingsReady("audio_generation_status", { model: speechRuntime.model }, speechRuntime.label));
   }
   function pronunciationSample(name: DubName, cue: DubCue, reading: string) {
     const duration = Math.max(0.5, Math.min(20, cue.end - cue.start));

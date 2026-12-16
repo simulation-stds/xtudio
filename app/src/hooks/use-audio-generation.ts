@@ -39,6 +39,7 @@ export const generationModels = {
   phoneme_aligner: "Phoneme alignment",
   translation_qwen_4b: "Qwen 4B · Local translation",
   omnivoice_q8: "OmniVoice Q8",
+  dub_hybrid: "MOSS / CosyVoice",
 } as const;
 export const generationVariantTitles = {
   qwen_06: "Qwen3-TTS · 0.6B CustomVoice",
@@ -51,6 +52,7 @@ export const generationVariantTitles = {
   phoneme_aligner: "Phoneme alignment",
   translation_qwen_4b: "Qwen 4B · Local translation",
   omnivoice_q8: "OmniVoice Q8",
+  dub_hybrid: "MOSS / CosyVoice",
 } as const;
 export type GenerationModel = keyof typeof generationModels;
 export type VoiceMode = "preset" | "clone" | "design" | "voice_to_voice";
@@ -215,7 +217,7 @@ export function useAudioGeneration({
       ({ payload }) => {
         if (
           payload.stage ===
-          (busy === "stable_audio" ? "Stable Audio Open Small" : busy === "sensevoice" ? "SenseVoice" : busy === "phoneme_aligner" ? "Phoneme alignment" : (busy === "translation_qwen_4b" || busy === "omnivoice_q8") ? generationVariantTitles[busy] : "Qwen3-TTS")
+          (busy === "stable_audio" ? "Stable Audio Open Small" : busy === "sensevoice" ? "SenseVoice" : busy === "phoneme_aligner" ? "Phoneme alignment" : (busy === "translation_qwen_4b" || busy === "omnivoice_q8" || busy === "dub_hybrid") ? generationVariantTitles[busy] : "Qwen3-TTS")
         )
           setSetupStep(payload.message);
       },
@@ -256,7 +258,7 @@ export function useAudioGeneration({
         jobId: id,
       });
       setStatuses((old) => ({ ...old, [model]: status }));
-      if (!uninstall && model !== "stable_audio" && model !== "sensevoice" && model !== "phoneme_aligner" && model !== "translation_qwen_4b" && model !== "omnivoice_q8") {
+      if (!uninstall && model !== "stable_audio" && model !== "sensevoice" && model !== "phoneme_aligner" && model !== "translation_qwen_4b" && model !== "omnivoice_q8" && model !== "dub_hybrid") {
         setVoice((old) => ({
           ...old,
           model,
