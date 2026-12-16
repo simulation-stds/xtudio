@@ -620,6 +620,7 @@ pub async fn migrate(app: tauri::AppHandle, source: PathBuf) -> Result<(), Strin
                 device.into(),
                 "turbo".into(),
                 "en".into(),
+                None,
             )
             .await,
             &mut deferred,

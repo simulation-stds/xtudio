@@ -788,6 +788,10 @@ struct AppSettings {
     cudnn_bin_folder: String,
     #[serde(default)]
     preferred_model_device: String,
+    #[serde(default)]
+    processing_device_priority: Vec<String>,
+    #[serde(default = "default_true")]
+    automatic_dub_devices: bool,
     #[serde(default = "default_true")]
     play_notifications: bool,
     #[serde(default = "default_true")]
@@ -813,6 +817,8 @@ impl Default for AppSettings {
                 .map(|path| path.to_string_lossy().to_string())
                 .unwrap_or_default(),
             preferred_model_device: String::new(),
+            processing_device_priority: Vec::new(),
+            automatic_dub_devices: true,
             play_notifications: true,
             show_info_icons: true,
         }
@@ -1289,6 +1295,7 @@ fn probe_tool_blocking(tool: &str) -> Result<Value, String> {
             json!({ "devices": if find_tool("realesrgan-ncnn-vulkan").is_some() { detect_realesrgan_devices()? } else { Vec::<RealEsrganDevice>::new() } })
         }
         "cudaDevices" => json!({ "devices": detect_cuda_devices()? }),
+        "cpuDevice" => json!({ "name": processing_cpu_name() }),
         "realesrgan" => {
             json!({ "path": find_tool("realesrgan-ncnn-vulkan"), "models": list_realesrgan_models()? })
         }
@@ -9916,6 +9923,7 @@ pub fn run() {
             run_ffmpeg_job,
             run_audio_job,
             transcription::transcription_status,
+            transcription::whisperx_cuda_devices,
             transcription::set_transcription_token,
             transcription::clear_transcription_token,
             transcription::setup_speaker_detection,
@@ -9961,15 +9969,25 @@ pub fn run() {
             audio_generation::manage_audio_generation,
             audio_generation::run_audio_generation,
             audio_translation::translate_audio_lines,
+            audio_translation::retry_audio_translation,
+            audio_translation::translate_corrected_audio_lines,
+            audio_translation::find_dub_equivalent,
+            audio_translation::suggest_dub_find_rules,
             audio_translation::review_audio_pronunciations,
             audio_translation::prepare_dub_original,
             audio_translation::preview_audio_translation,
+            audio_translation::prepare_dub_pronunciations,
             deepseek_credentials::deepseek_key_status,
             deepseek_credentials::save_deepseek_key,
             deepseek_credentials::remove_deepseek_key,
             audio_translation::render_audio_translation,
             audio_translation::open_audio_translation_project,
             audio_translation::export_audio_translation,
+            audio_translation::history::list_dub_history,
+            audio_translation::history::save_dub_draft,
+            audio_translation::history::open_dub_draft,
+            audio_translation::history::set_dub_draft_status,
+            audio_translation::history::delete_archived_dub_draft,
             audio_generation::analyze_voice_delivery,
             audio_generation::open_audio_generation_project,
             audio_generation::save_audio_generation_project,
@@ -10040,4 +10058,39 @@ pub fn run() {
             #[cfg(target_os = "linux")]
             if matches!(event, tauri::RunEvent::Exit) { audio_generation_session::shutdown(); }
         });
+}
+
+fn processing_cpu_name() -> Option<String> {
+    #[cfg(target_os = "linux")]
+    {
+        let info = fs::read_to_string("/proc/cpuinfo").ok()?;
+        for key in ["model name", "Hardware", "Processor"] {
+            if let Some(name) = info.lines().filter_map(|line| line.split_once(':'))
+                .find_map(|(field, value)| (field.trim() == key && !value.trim().is_empty())
+                    .then(|| value.trim().to_owned()))
+            {
+                return Some(name);
+            }
+        }
+        None
+    }
+    #[cfg(target_os = "windows")]
+    {
+        let output = Command::new("powershell.exe")
+            .args(["-NoProfile", "-NonInteractive", "-Command",
+                "(Get-CimInstance Win32_Processor | Select-Object -First 1).Name"])
+            .output().ok()?;
+        let name = String::from_utf8_lossy(&output.stdout);
+        let name = name.trim();
+        (output.status.success() && !name.is_empty()).then(|| name.to_owned())
+    }
+    #[cfg(target_os = "macos")]
+    {
+        let output = Command::new("sysctl").args(["-n", "machdep.cpu.brand_string"]).output().ok()?;
+        let name = String::from_utf8_lossy(&output.stdout);
+        let name = name.trim();
+        (output.status.success() && !name.is_empty()).then(|| name.to_owned())
+    }
+    #[cfg(not(any(target_os = "linux", target_os = "windows", target_os = "macos")))]
+    None
 }

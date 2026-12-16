@@ -17,7 +17,7 @@ const languages = [{ value: "en", label: "English" }, { value: "es", label: "Spa
 
 export function TranscriptionTools({ tools: t, installationOnly = false }: { tools: Transcription; installationOnly?: boolean }) {
   const modelFields = <>
-    <FormRow label="Processing" help="Choose CPU or an available NVIDIA GPU for WhisperX."><SelectControl value={t.device} onChange={t.setDevice} disabled={t.busy} options={[{ value: "cpu", label: "CPU" }, { value: "cuda", label: "NVIDIA GPU" }]} /></FormRow>
+    <FormRow label={installationOnly ? "Setup device" : "Processing"} help="Choose CPU or an available NVIDIA GPU for WhisperX."><SelectControl value={t.device} onChange={t.setDevice} disabled={t.busy} options={[{ value: "cpu", label: "CPU" }, { value: "cuda", label: "NVIDIA GPU" }]} /></FormRow>
     <FormRow label="Model" help="Larger speech models can improve recognition and usually require more memory and processing time."><SelectControl value={t.model} onChange={t.setModel} disabled={t.busy} options={[{ value: "tiny", label: "Tiny — smallest" }, { value: "base", label: "Base" }, { value: "small", label: "Small — balanced" }, { value: "medium", label: "Medium" }, { value: "turbo", label: "Turbo" }, { value: "large-v3", label: "Large v3" }]} /></FormRow>
   </>;
   const feedback = <>
@@ -30,7 +30,7 @@ export function TranscriptionTools({ tools: t, installationOnly = false }: { too
     <div className="catalog-runtime-options">
       <div className="transcription-setup">
         {modelFields}
-        <p>Installed once for your user account. Downloads Python, WhisperX and the selected models; allow several GB of free space. Your media is processed locally.</p>
+        <p>Installs the runtime for the selected device and reuses cached model weights. Your media is processed locally.</p>
         <FormRow label="Initial alignment language" help="Sets the language whose alignment model is prepared during setup."><SelectControl value={t.setupLanguage} onChange={t.setSetupLanguage} disabled={t.busy} options={languages} /></FormRow>
         <p>Other models and alignment languages download on first use. Complete their downloads before working offline.</p>
         <SettingsPath label="Storage" showLabel path={t.status?.path} />
@@ -46,7 +46,9 @@ export function TranscriptionTools({ tools: t, installationOnly = false }: { too
       </>}
       {(t.status?.installed || !t.status) && <SecondaryButton disabled={t.busy || t.blocked || (!t.status && !t.error)} onClick={() => void t.refresh()}>{t.status ? "Check installation" : "Retry check"}</SecondaryButton>}
       {t.busy && <SecondaryButton onClick={() => void t.cancel()}>Cancel</SecondaryButton>}
-      <PrimaryButton disabled={t.busy || t.blocked || !t.status} onClick={() => void t.setup()}>{t.status?.installed ? "Repair / download model" : "Set up transcription"}</PrimaryButton>
+      {t.status?.installed && <SecondaryButton disabled={t.busy || t.blocked} onClick={() => void t.setup(true)}>Repair runtime</SecondaryButton>}
+      <PrimaryButton disabled={t.busy || t.blocked || !t.status || (t.device === "cuda" && !t.status.gpuAvailable)}
+        onClick={() => void t.setup()}>{t.status?.installed ? "Prepare selected model" : "Install for " + (t.device === "cuda" ? "NVIDIA" : "CPU")}</PrimaryButton>
     </div>
   </>;
   return <div className="panel transcription-tools">
@@ -68,11 +70,11 @@ function SpeakerDetectionSettings({ tools: t }: { tools: Transcription }) {
       <SecondaryButton type="button" onClick={() => void openUrl("https://huggingface.co/pyannote/speaker-diarization-community-1").catch(() => setError("Could not open the model conditions."))}>Model conditions</SecondaryButton>
       <SecondaryButton type="button" onClick={() => void openUrl("https://huggingface.co/settings/tokens").catch(() => setError("Could not open Hugging Face token settings."))}>Get a read token</SecondaryButton>
     </div>
-    <p role="status">{t.status?.tokenConfigured ? "Shared Hugging Face token configured" : "Add a Hugging Face read token in Settings → Preferences."} · {t.status?.speakerModelReady ? "Speaker model ready" : "Speaker model needs setup"}</p>
+    <p role="status">{t.status?.speakerModelCached ? "Cached speaker weights available" : t.status?.tokenConfigured ? "Shared Hugging Face token configured" : "Add a Hugging Face read token in Settings → Preferences."} · {t.status?.speakerModelReady ? "Speaker model ready" : "Speaker model needs setup"}</p>
     {error && <p role="alert" className="transcription-error">{error}</p>}
     <div className="catalog-package-actions">
       {t.status?.speakerModelReady && <SecondaryButton className="danger-action" type="button" disabled={t.busy || t.blocked} onClick={() => void t.removeSpeakers()}>Remove speaker model</SecondaryButton>}
-      <PrimaryButton type="button" disabled={t.busy || t.blocked || !t.status?.installed || !t.status.tokenConfigured} onClick={() => void t.setupSpeakers()}>{t.status?.speakerModelReady ? "Verify / repair speaker model" : "Set up speaker detection"}</PrimaryButton>
+      <PrimaryButton type="button" disabled={t.busy || t.blocked || !t.status?.installed || !(t.status.speakerModelCached || t.status.tokenConfigured)} onClick={() => void t.setupSpeakers()}>{t.status?.speakerModelReady ? "Verify / repair speaker model" : "Set up speaker detection"}</PrimaryButton>
     </div>
     {!t.status?.installed && <small>Set up the selected WhisperX processing runtime first.</small>}
     <small>Model: pyannote/speaker-diarization-community-1 · CC BY 4.0. Once set up, detection uses downloaded models without uploading your recording.</small>

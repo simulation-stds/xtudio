@@ -152,7 +152,7 @@ def speaker_error_message(error, mode, token=None):
         detail = "Checkpoint compatibility error" + (f" ({global_name.group(1)})" if global_name else "") + ". Repair the WhisperX runtime; do not disable PyTorch's weights-only protection."
     elif "out of memory" in reason.lower():
         detail = "Not enough memory to load the speaker model. Try CPU processing or free GPU memory."
-    elif kind == "LocalEntryNotFoundError":
+    elif kind in ("LocalEntryNotFoundError", "OfflineModeIsEnabled"):
         detail = "Required model files are missing from the local cache. Use Verify / repair speaker model in Settings with an internet connection."
     else:
         detail = f"{kind}: {reason[:1500]}"
@@ -163,12 +163,15 @@ def speaker_error_message(error, mode, token=None):
 def speaker_operation(args, whisperx):
     from whisperx.diarize import DiarizationPipeline, assign_word_speakers
     token = None
-    if args.mode == "prepare-speakers":
+    if args.mode == "prepare-speakers" and not args.cached_speakers:
         token = json.load(sys.stdin).get("token")
         if not token:
             raise RuntimeError("Save a Hugging Face read token in Settings first.")
     try:
-        progress("Loading speaker detection model" if args.mode == "diarize" else "Downloading and checking speaker detection model")
+        if args.mode == "diarize" or args.cached_speakers:
+            progress("Loading speaker detection model")
+        else:
+            progress("Downloading and checking speaker detection model")
         pipeline = load_speaker_pipeline(DiarizationPipeline, token=token, device=args.device,
                                         cache_dir=os.environ["VMX_SPEAKERS"])
         if args.mode == "prepare-speakers":
@@ -207,6 +210,19 @@ def speaker_operation(args, whisperx):
         raise RuntimeError(speaker_error_message(error, args.mode, token)) from None
 
 
+def cached_whisper_weights(model, cache_dir):
+    from faster_whisper.utils import download_model
+    from huggingface_hub.errors import LocalEntryNotFoundError
+
+    try:
+        snapshot = Path(download_model(model, cache_dir=cache_dir, local_files_only=True))
+    except LocalEntryNotFoundError:
+        return None
+    if all((snapshot / name).is_file() for name in ("config.json", "model.bin", "tokenizer.json")):
+        return str(snapshot)
+    return None
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("mode", choices=["verify", "prepare", "transcribe", "prepare-speakers", "diarize"])
@@ -218,6 +234,7 @@ def main():
     parser.add_argument("--source")
     parser.add_argument("--project")
     parser.add_argument("--speaker-count", type=int)
+    parser.add_argument("--cached-speakers", action="store_true")
     parser.add_argument("--start", type=float, default=0)
     parser.add_argument("--end", type=float, default=0)
     args = parser.parse_args()
@@ -259,8 +276,9 @@ def main():
                 raise RuntimeError("Offline import is missing NLTK punkt_tab data.")
             progress("Downloading text segmentation data")
             nltk.download("punkt_tab", download_dir=os.environ["NLTK_DATA"], raise_on_error=True, quiet=True)
-        progress("Loading transcription model (downloads missing model files)")
-        model = whisperx.load_model(args.model, args.device,
+        weights = cached_whisper_weights(args.model, os.environ["VMX_MODELS"])
+        progress("Using cached Whisper model weights" if weights else "Downloading missing Whisper model weights")
+        model = whisperx.load_model(weights or args.model, args.device,
             compute_type="int8" if args.device == "cpu" else "float16",
             language=None if args.language == "auto" else args.language,
             vad_method="silero", download_root=os.environ["VMX_MODELS"])

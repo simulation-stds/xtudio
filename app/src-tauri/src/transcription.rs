@@ -27,6 +27,7 @@ pub(crate) struct Status {
     path: String,
     gpu_available: bool,
     speaker_model_ready: bool,
+    speaker_model_cached: bool,
     token_configured: bool,
     token_persistent: bool,
     token_hint: Option<String>,
@@ -38,6 +39,7 @@ pub(crate) struct Options {
     source: String,
     model: String,
     device: String,
+    cuda_device: Option<String>,
     language: String,
     start: f64,
     end: f64,
@@ -134,6 +136,56 @@ fn gpu_available() -> bool {
         .map(|o| o.status.success())
         .unwrap_or(false)
 }
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct WhisperxCudaDevice {
+    pub(crate) id: String,
+    pub(crate) name: String,
+    pub(crate) free_memory_mib: u64,
+}
+
+#[tauri::command]
+pub(crate) async fn whisperx_cuda_devices() -> Result<Vec<WhisperxCudaDevice>, String> {
+    tauri::async_runtime::spawn_blocking(read_cuda_devices).await.map_err(|error| error.to_string())
+}
+
+pub(crate) fn read_cuda_devices() -> Vec<WhisperxCudaDevice> {
+    let Some(output) = crate::find_tool("nvidia-smi").and_then(|path| {
+        Command::new(path)
+            .args(["--query-gpu=uuid,name,memory.free", "--format=csv,noheader,nounits"])
+            .output()
+            .ok()
+    }).filter(|output| output.status.success()) else {
+        return Vec::new();
+    };
+    String::from_utf8_lossy(&output.stdout)
+        .lines()
+        .filter_map(|line| {
+            let (identity, free) = line.rsplit_once(',')?;
+            let (id, name) = identity.split_once(',')?;
+            let (id, name) = (id.trim(), name.trim());
+            if !id.starts_with("GPU-") || !crate::valid_cuda_device(id) || name.is_empty() {
+                return None;
+            }
+            Some(WhisperxCudaDevice {
+                id: id.into(),
+                name: name.into(),
+                free_memory_mib: free.trim().parse().ok()?,
+            })
+        })
+        .collect()
+}
+
+fn select_cuda_device(command: &mut Command, device: &str, cuda_device: Option<&str>) -> Result<(), String> {
+    if let Some(id) = cuda_device.filter(|id| !id.is_empty()) {
+        if device != "cuda" || !id.starts_with("GPU-") || !crate::valid_cuda_device(id) {
+            return Err("Choose a valid NVIDIA CUDA device.".into());
+        }
+        command.env("CUDA_VISIBLE_DEVICES", id);
+    }
+    Ok(())
+}
+
 #[tauri::command]
 pub(crate) async fn transcription_status(
     app: tauri::AppHandle,
@@ -151,6 +203,7 @@ pub(crate) async fn transcription_status(
         };
         Ok(Status {
             speaker_model_ready: installed && speaker_assets_ready(&root, &device),
+            speaker_model_cached: speaker_cache_available(&root),
             token_configured,
             token_persistent,
             token_hint,
@@ -485,6 +538,7 @@ pub(crate) async fn setup_transcription(
     device: String,
     model: String,
     language: String,
+    repair: Option<bool>,
 ) -> Result<(), String> {
     tauri::async_runtime::spawn_blocking(move || {
         let _guard = LOCK.try_lock().map_err(|_| "A transcription operation is already running.")?;
@@ -499,6 +553,13 @@ pub(crate) async fn setup_transcription(
         #[cfg(target_os = "linux")]
         if crate::linux_runtimes::offline_import() && managed.available() {
             return Ok(());
+        }
+        let current = active_environment(&root, &device)?;
+        if repair != Some(true) && current.join("ready").is_file() && environment_python(&current).is_file() {
+            report(&app, "Using the installed WhisperX runtime");
+            let mut prepare = worker_in(&root, &current, &device, "prepare")?;
+            prepare.arg("--model").arg(&model).arg("--language").arg(&language);
+            return run(&app, &mut prepare);
         }
         #[cfg(target_os = "linux")]
         let installation = managed.begin()?;
@@ -778,6 +839,7 @@ pub(crate) async fn run_transcription(
                 .arg(&audio),
         )?;
         let mut cmd = worker(&root, &options.device, "transcribe")?;
+        select_cuda_device(&mut cmd, &options.device, options.cuda_device.as_deref())?;
         cmd.env("TMPDIR", temp.path()).env("TMP", temp.path()).env("TEMP", temp.path());
         cmd.arg("--model")
             .arg(options.model)
@@ -845,6 +907,12 @@ fn speakers_ready(root: &Path, device: &str) -> bool {
     active_environment(root, device).is_ok_and(|path| path.join("ready").is_file())
         && speaker_assets_ready(root, device)
 }
+fn speaker_cache_available(root: &Path) -> bool {
+    root.join("speaker-models/models--pyannote--speaker-diarization-community-1/snapshots")
+        .read_dir()
+        .is_ok_and(|entries| entries.flatten().any(|entry| entry.path().join("config.yaml").is_file()))
+}
+
 fn speaker_assets_ready(root: &Path, device: &str) -> bool {
     #[cfg(target_os = "linux")]
     if crate::linux_runtimes::preference("whisperx-speakers").as_deref() == Some("hidden") {
@@ -885,19 +953,24 @@ pub(crate) async fn setup_speaker_detection(
         if !active_environment(&root, &device)?.join("ready").is_file() {
             return Err("Set up the selected WhisperX runtime first.".into());
         }
-        let (token, _) = crate::transcription_credentials::read()?;
-        let token = token.ok_or("Save a Hugging Face read token in Settings first.")?;
         let marker = speaker_marker(&root, &device);
-        let _ = fs::remove_file(&marker);
-        report(
-            &app,
-            "Downloading and verifying the speaker detection model",
-        );
-        run_private(
-            &app,
-            &mut worker(&root, &device, "prepare-speakers")?,
-            Some(&token),
-        )?;
+        let mut verified = false;
+        if speaker_cache_available(&root) {
+            report(&app, "Verifying cached speaker weights for the selected device");
+            let mut command = worker(&root, &device, "prepare-speakers")?;
+            command.arg("--cached-speakers").env("HF_HUB_OFFLINE", "1").env("TRANSFORMERS_OFFLINE", "1");
+            match run(&app, &mut command) {
+                Ok(()) => verified = true,
+                Err(error) if error.contains("Required model files are missing from the local cache") => {}
+                Err(error) => return Err(error),
+            }
+        }
+        if !verified {
+            let (token, _) = crate::transcription_credentials::read()?;
+            let token = token.ok_or("Save a Hugging Face read token in Settings to download the speaker model.")?;
+            report(&app, "Downloading and verifying the speaker detection model");
+            run_private(&app, &mut worker(&root, &device, "prepare-speakers")?, Some(&token))?;
+        }
         if crate::jobs::cancelled(&CANCEL) {
             return Err("Speaker setup cancelled.".into());
         }
@@ -957,6 +1030,7 @@ pub(crate) async fn detect_transcript_speakers(
     device: String,
     project: Value,
     speaker_count: Option<u32>,
+    cuda_device: Option<String>,
     job_id: Option<String>,
     save_project: Option<bool>,
 ) -> Result<Value, String> {
@@ -982,6 +1056,7 @@ pub(crate) async fn detect_transcript_speakers(
         run(&app, Command::new(ffmpeg).args(["-nostdin", "-v", "error", "-y", "-ss"]).arg(start.to_string()).arg("-i").arg(source)
             .arg("-t").arg((end - start).to_string()).args(["-vn", "-ac", "1", "-ar", "16000", "-c:a", "pcm_s16le"]).arg(&audio))?;
         let mut command = worker(&root, &device, "diarize")?;
+        select_cuda_device(&mut command, &device, cuda_device.as_deref())?;
         command.env("TMPDIR", temp.path()).env("TMP", temp.path()).env("TEMP", temp.path());
         command.arg("--input").arg(&audio).arg("--project").arg(&input).arg("--output").arg(&output).arg("--start").arg(start.to_string())
             .env("HF_HUB_OFFLINE", "1").env("TRANSFORMERS_OFFLINE", "1");

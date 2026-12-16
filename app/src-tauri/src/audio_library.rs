@@ -11,7 +11,7 @@ use std::{
 };
 use tauri::Manager;
 static INDEX_LOCK: Mutex<()> = Mutex::new(());
-fn data_root() -> Result<PathBuf, String> {
+pub(crate) fn data_root() -> Result<PathBuf, String> {
     #[cfg(target_os = "linux")]
     {
         crate::linux_runtimes::profile_data("audio-library", "v1")
@@ -21,7 +21,7 @@ fn data_root() -> Result<PathBuf, String> {
         Ok(crate::workspace_root().join("temp/audio-library"))
     }
 }
-fn timestamp() -> u64 {
+pub(crate) fn timestamp() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .unwrap_or_default()
@@ -142,11 +142,7 @@ pub(crate) fn remember_project(path: &str) -> Result<(), String> {
     let root = data_root()?;
     fs::create_dir_all(&root).map_err(|e| e.to_string())?;
     let index = root.join("generated.json");
-    let mut paths: Vec<String> = fs::read(&index)
-        .ok()
-        .filter(|v| v.len() < 2 * 1024 * 1024)
-        .and_then(|v| serde_json::from_slice(&v).ok())
-        .unwrap_or_default();
+    let mut paths = read_index(&index);
     paths.retain(|p| p != &path);
     paths.insert(0, path);
     paths.truncate(1000);
@@ -159,6 +155,15 @@ pub(crate) fn remember_project(path: &str) -> Result<(), String> {
     temp.persist(&index).map_err(|e| e.to_string())?;
     Ok(())
 }
+fn read_index(path: &Path) -> Vec<String> {
+    fs::read(path).ok().filter(|value| value.len() < 2 * 1024 * 1024)
+        .and_then(|value| serde_json::from_slice(&value).ok()).unwrap_or_default()
+}
+
+pub(crate) fn remembered_projects() -> Result<Vec<String>, String> {
+    Ok(read_index(&data_root()?.join("generated.json")))
+}
+
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct LibraryAudio {
@@ -180,12 +185,7 @@ pub(crate) async fn list_generated_audio(
         if !["voice", "sound-effects"].contains(&category.as_str()) {
             return Err("Unknown audio library category.".into());
         }
-        let index = data_root()?.join("generated.json");
-        let mut paths: Vec<String> = fs::read(index)
-            .ok()
-            .filter(|v| v.len() < 2 * 1024 * 1024)
-            .and_then(|v| serde_json::from_slice(&v).ok())
-            .unwrap_or_default();
+        let mut paths = remembered_projects()?;
         let directory = crate::output_dir_for(crate::OutputKind::Audio, &category)?;
         for entry in fs::read_dir(directory)
             .map_err(|e| e.to_string())?

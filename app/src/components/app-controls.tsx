@@ -104,15 +104,17 @@ export function SwitchRow({
   onCheckedChange,
   children,
   help,
+  disabled,
 }: {
   checked: boolean;
   onCheckedChange: (checked: boolean) => void;
   children: ReactNode;
   help?: string;
+  disabled?: boolean;
 }) {
   return (
     <label className="switch-row">
-      <Switch aria-label={typeof children === "string" ? children : undefined} checked={checked} onCheckedChange={onCheckedChange} />
+      <Switch aria-label={typeof children === "string" ? children : undefined} disabled={disabled} checked={checked} onCheckedChange={onCheckedChange} />
       {help ? <FieldLabel help={help}>{children}</FieldLabel> : <span>{children}</span>}
     </label>
   );

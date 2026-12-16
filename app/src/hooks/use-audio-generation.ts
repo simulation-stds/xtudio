@@ -7,6 +7,27 @@ import { useAudioLibrary, type SavedVoice } from "@/hooks/use-audio-library";
 import type { JobTracker, RunningJob } from "@/hooks/use-running-jobs";
 import { fileName } from "@/lib/media-utils";
 
+export async function previewPresetVoice(jobs: JobTracker, presetModel: "qwen_06" | "qwen_17", speaker: string, targetLanguage?: string) {
+  const id = jobs.begin({
+    category: "audio",
+    action: "voice_sample",
+    source: speaker,
+    label: "Previewing voice",
+    sourceLabel: speaker,
+  });
+  if (!id) throw new Error("This voice preview is already loading.");
+  try {
+    return await invoke<string>("preview_audio_voice", {
+      model: presetModel,
+      speaker,
+      targetLanguage,
+      jobId: id,
+    });
+  } finally {
+    jobs.finish(id);
+  }
+}
+
 export const generationModels = {
   qwen_06: "0.6B CustomVoice · Preset voices",
   qwen_clone_06: "0.6B Base · Voice cloning",
@@ -527,23 +548,7 @@ export function useAudioGeneration({
       const small = await invoke<Status>("audio_generation_status", { model: "qwen_06" });
       presetModel = small.installed ? "qwen_06" : "qwen_17";
     }
-    const id = jobs.begin({
-      category: "audio",
-      action: "voice_sample",
-      source: speaker,
-      label: "Previewing voice",
-      sourceLabel: speaker,
-    });
-    if (!id) throw new Error("This voice preview is already loading.");
-    try {
-      return await invoke<string>("preview_audio_voice", {
-        model: presetModel,
-        speaker,
-        jobId: id,
-      });
-    } finally {
-      jobs.finish(id);
-    }
+    return previewPresetVoice(jobs, presetModel, speaker);
   }
   return {
     previewVoice, chooseSource, processSource, sourceSelection, transcriptApproved, setTranscriptApproved, cancelSource, transcribingSource, whisperMissing, missingPrepModel, sourceStep, refreshPrep, usePresetVoice,

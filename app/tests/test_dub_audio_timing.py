@@ -2,6 +2,7 @@ import importlib.util
 from pathlib import Path
 import shutil
 import unittest
+from unittest.mock import Mock
 
 try:
     import numpy as np
@@ -14,6 +15,28 @@ spec = importlib.util.spec_from_file_location("dub_audio_runner", path)
 worker = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(worker)
 ffmpeg = shutil.which("ffmpeg")
+
+
+class VoiceDeviceTests(unittest.TestCase):
+    def test_device_fallback(self):
+        torch = Mock()
+        loader = Mock()
+        torch.cuda.is_available.return_value = True
+        worker.load_voice_model(loader, "model", torch)
+        self.assertEqual(loader.call_args.kwargs["device_map"], "cuda:0")
+        torch.cuda.init.side_effect = RuntimeError("No CUDA GPUs are available")
+        worker.load_voice_model(loader, "model", torch)
+        self.assertEqual(loader.call_args.kwargs["device_map"], "cpu")
+        self.assertEqual(loader.call_args.kwargs["dtype"], torch.float32)
+        torch.cuda.is_available.return_value = False
+        worker.load_voice_model(loader, "model", torch)
+        self.assertEqual(loader.call_args.kwargs["device_map"], "cpu")
+
+    def test_model_errors_are_not_retried(self):
+        loader = Mock(side_effect=RuntimeError("Invalid checkpoint"))
+        with self.assertRaisesRegex(RuntimeError, "Invalid checkpoint"):
+            worker.load_voice_model(loader, "model", Mock())
+        loader.assert_called_once()
 
 
 @unittest.skipUnless(np is not None and ffmpeg, "requires NumPy, SciPy and FFmpeg")

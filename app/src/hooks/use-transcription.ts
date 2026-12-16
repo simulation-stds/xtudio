@@ -15,9 +15,9 @@ import { exportAss, exportSubtitles, validProject, type SubtitleCue, type Subtit
 import { regroupSubtitles, canUndoGrouping, undoSubtitleGrouping, type GroupingUndo } from "@/lib/subtitle-grouping";
 
 type Status = { installed: boolean; path: string; gpuAvailable: boolean;
-  speakerModelReady: boolean; tokenConfigured: boolean; tokenPersistent: boolean; tokenHint?: string | null; credentialError?: string;
+  speakerModelReady: boolean; speakerModelCached: boolean; tokenConfigured: boolean; tokenPersistent: boolean; tokenHint?: string | null; credentialError?: string;
 };
-type Context = { media: "video" | "audio"; outputName: string; frame?: { width: number; height: number }; enabled: boolean; source: string; duration: number; start: number; end: number; currentTime: number; seek: (time: number) => void; blocked: boolean };
+type Context = { preferredDevice: string; media: "video" | "audio"; outputName: string; frame?: { width: number; height: number }; enabled: boolean; source: string; duration: number; start: number; end: number; currentTime: number; seek: (time: number) => void; blocked: boolean };
 export type Transcription = ReturnType<typeof useTranscription>;
 
 export function useTranscription(context: Context, appendLog: AppendLog, jobs: JobTracker) {
@@ -26,7 +26,8 @@ export function useTranscription(context: Context, appendLog: AppendLog, jobs: J
   const jobRef = useRef<string | null>(null);
   const cancelActive = useRef<() => Promise<void>>(async () => {});
   cancelActive.current = async () => { if (captionExport.isRunning()) await captionExport.cancel(); else if (jobRef.current) await jobs.cancel(jobRef.current); else await invoke("cancel_transcription"); };
-  const [device, setDevice] = useState("cpu");
+  const [selectedDevice, setDevice] = useState<string>();
+  const device = selectedDevice ?? context.preferredDevice;
   const [model, setModel] = useState("small");
   const [language, setLanguage] = useState("auto");
   const [setupLanguage, setSetupLanguage] = useState("en");
@@ -158,10 +159,10 @@ export function useTranscription(context: Context, appendLog: AppendLog, jobs: J
     catch (e) { setError(String(e)); appendLog(`${keepEditor ? "Video export" : "WhisperX"}: ${String(e)}`); }
     finally { busyRef.current = false; setBusy(false); await refresh(); }
   }
-  async function setup() {
+  async function setup(repair = false) {
     await operation(async () => {
       setStep("Preparing transcription setup");
-      await invoke("setup_transcription", { device, model, language: setupLanguage });
+      await invoke("setup_transcription", { device, model, language: setupLanguage, repair });
       setStep("Transcription ready");
     });
   }

@@ -11,7 +11,8 @@ import { useVideoJobs } from "@/hooks/use-video-jobs";
 import { useVideoMedia } from "@/hooks/use-video-media";
 import { useVideoPlayback } from "@/hooks/use-video-playback";
 import { useVideoTimeline } from "@/hooks/use-video-timeline";
-import { cudaPreference, defaultModelDevice, resolveModelDevice, vulkanPreference } from "@/lib/model-devices";
+import { backendDevice, cudaPreference, defaultModelDevice, processingDeviceOrder, processingDevices,
+  resolveModelDevice, vulkanPreference } from "@/lib/model-devices";
 
 type UseVideoWorkspaceControllerArgs = {
   appendLog: (message: string) => void;
@@ -56,10 +57,10 @@ export function useVideoWorkspaceController({
   });
 
   useEffect(() => {
-    const selection = defaultModelDevice(appSettings.preferredModelDevice);
+    const selection = appSettings.processingDevicePriority.length ? "favorite" : defaultModelDevice(appSettings.preferredModelDevice);
     videoForm.setSelectedDevice(selection);
     videoForm.setSelectedCudaDevice(selection);
-  }, [appSettings.preferredModelDevice, videoForm.setSelectedDevice, videoForm.setSelectedCudaDevice]);
+  }, [appSettings.preferredModelDevice, appSettings.processingDevicePriority, videoForm.setSelectedDevice, videoForm.setSelectedCudaDevice]);
 
   const videoMetrics = getVideoSelectionMetrics(
     videoMedia.metadata,
@@ -99,8 +100,14 @@ export function useVideoWorkspaceController({
     setPreviewEnd: videoMedia.setPreviewEnd,
     appendLog,
   });
-  const vulkanDevice = vulkanPreference(appSettings.preferredModelDevice, toolState.devices, toolState.cudaDevices);
-  const cudaDevice = cudaPreference(appSettings.preferredModelDevice, toolState.devices, toolState.cudaDevices);
+  const devices = processingDevices(toolState.devices, toolState.cudaDevices, toolState.cpuName);
+  const order = processingDeviceOrder(appSettings, devices);
+  const ranked = appSettings.processingDevicePriority.length > 0;
+  const vulkanDevice = ranked
+    ? backendDevice(order, devices, "vulkan", videoForm.action === "rife_interpolate")
+    : vulkanPreference(appSettings.preferredModelDevice, toolState.devices, toolState.cudaDevices);
+  const cudaDevice = ranked ? backendDevice(order, devices, "cuda")
+    : cudaPreference(appSettings.preferredModelDevice, toolState.devices, toolState.cudaDevices);
   const videoJobs = useVideoJobs({
     metadata: videoMedia.metadata,
     inputPath: videoMedia.inputPath,
@@ -138,9 +145,7 @@ export function useVideoWorkspaceController({
     rifeMultiplier: videoForm.rifeMultiplier,
     models,
     rifeModels,
-    devices: toolState.devices,
-    cudaDevices: toolState.cudaDevices,
-    preferredModelDevice: appSettings.preferredModelDevice,
+    preferredCudaDevice: cudaDevice,
     faceFusionStatus: toolState.faceFusionStatus,
     faceFusionProvider: videoForm.faceFusionProvider,
     setFaceFusionProvider: videoForm.setFaceFusionProvider,
@@ -158,6 +163,7 @@ export function useVideoWorkspaceController({
     videoPlayback,
     videoJobs,
     modelCompare,
+    preferredVulkanDevice: vulkanDevice,
     derivedState,
   };
 }

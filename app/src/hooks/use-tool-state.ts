@@ -178,7 +178,7 @@ export type Wan21Status = {
   message: string;
 };
 
-export type ToolKey = keyof ToolStatus | "devices" | "cudaDevices";
+export type ToolKey = keyof ToolStatus | "devices" | "cudaDevices" | "cpuDevice";
 export type CheckState = "checking" | "checked" | "failed";
 
 type UseToolStateArgs = {
@@ -199,6 +199,7 @@ export function useToolState({ appendLog }: UseToolStateArgs) {
   const [toolStorage, setToolStorage] = useState<ToolStorage[]>([]);
   const [devices, setDevices] = useState<RealEsrganDevice[]>([]);
   const [cudaDevices, setCudaDevices] = useState<RealEsrganDevice[]>([]);
+  const [cpuName, setCpuName] = useState("");
 
   const cache = useRef(new ToolCheckCache());
   const logRef = useRef(appendLog);
@@ -213,9 +214,10 @@ export function useToolState({ appendLog }: UseToolStateArgs) {
         const logContext = { operationId, source: tool };
         logRef.current("Checking installation", { ...logContext, kind: "check" });
         try {
-          const result = await invoke<{ path: string | null; models?: unknown; status?: unknown; devices?: RealEsrganDevice[] }>("probe_tool", { tool });
+          const result = await invoke<{ path: string | null; models?: unknown; status?: unknown; devices?: RealEsrganDevice[]; name?: string | null }>("probe_tool", { tool });
           if (tool === "devices") setDevices(result.devices || []);
           else if (tool === "cudaDevices") setCudaDevices(result.devices || []);
+          else if (tool === "cpuDevice") setCpuName(result.name ?? "");
           else setTools(previous => ({ ...previous, [tool]: result.path ?? null } as ToolStatus));
           if (tool === "realesrgan") setModels(result.models as RealEsrganModel[]);
           if (tool === "rife") setRifeModels(result.models as RifeModel[]);
@@ -275,6 +277,7 @@ export function useToolState({ appendLog }: UseToolStateArgs) {
     toolStorage,
     devices,
     cudaDevices,
+    cpuName,
     refreshToolState,
     ensureTool,
     ensureStorage,
