@@ -3,6 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { Button } from "@/components/ui/button";
 import { FieldLabel, SecondaryButton, SwitchRow } from "@/components/app-controls";
 import { SidebarAlert } from "@/components/sidebar-alert";
+import { ModelStorageSettings } from "@/components/settings/model-storage-settings";
 import { PreviewCacheSettings } from "@/components/settings/preview-cache-settings";
 import type { CheckState } from "@/hooks/use-tool-state";
 import { ChevronDown, ChevronUp, Cpu, Gpu } from "lucide-react";
@@ -68,7 +69,7 @@ export function GeneralSettings({ defaultDownloadFolder, tempFolder, savedTempFo
     return (
       <section className="settings-general-page">
         <h2>Folders</h2>
-        <p>Choose where Xtudio stores exports, temporary files, and timeline thumbnails.</p>
+        <p>Choose where Xtudio stores exports, temporary files, timeline thumbnails, and models.</p>
         {defaultsUnavailable && (
           <SidebarAlert severity="setup" title="Default folders are unavailable"
             actions={<SecondaryButton type="button" onClick={() => setDefaultsAttempt(attempt => attempt + 1)}>Retry</SecondaryButton>}>
@@ -132,6 +133,7 @@ export function GeneralSettings({ defaultDownloadFolder, tempFolder, savedTempFo
           isSaving={isSaving}
           onBrowse={onChoosePreviewCacheFolder}
         />
+        <ModelStorageSettings />
       </section>
     );
   }

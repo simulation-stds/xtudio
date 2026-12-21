@@ -64,6 +64,18 @@ FFmpeg and FFprobe come from the system PATH. Bandit, DeepFilterNet, FLUX.2, Wan
 
 The default root is `$XDG_DATA_HOME/com.w2ds.videomaxxxing/runtime-store`, with `~/.local/share` as the fallback data directory. To use another drive, create a private directory outside the checkout and put its absolute path on one line in `$XDG_CONFIG_HOME/com.w2ds.videomaxxxing/runtime-root`. The configuration directory defaults to `~/.config`. An unavailable override produces a tool setup error. The resolver keeps the package cache and Python environments on that filesystem so uv can hard-link identical package files. Linux uses native optional commands on PATH or in the store's `bin/` directory. The legacy checkout-local Conda manifest applies to the other platform's installer.
 
+### Move the managed runtime store
+
+Settings → Folders → Models and runtimes shows the physical location, disk usage, and a read-only list of older or incomplete unreferenced generations. Choose a destination parent; Xtudio creates a new `Xtudio-runtimes` folder. A move copies the complete managed store, preserves symbolic and hard links, verifies file contents before switching, and retains a private backup beside the previous physical location. The existing logical path becomes a symbolic link so installed Python environments and native workers can continue to use their original absolute paths. Keep that link. The destination must support Linux permissions, symbolic and hard links, and have sufficient free space. Wait for active jobs to finish and close other instances using the same store. Review retained backups separately before deleting them.
+
+For a relocation test, use an independent copy of the runtime store. A staging workspace normally shares verified production runtimes, so relocation is disabled in that mode unless `XTUDIO_STAGING_RUNTIME_ROOT` explicitly names an isolated absolute directory. Launch with:
+
+```sh
+XTUDIO_STAGING_RUNTIME_ROOT=/absolute/path/to/isolated-store node scripts/run-workspace.mjs staging
+```
+
+The desktop binary also accepts `--runtime-storage-info` and `--runtime-storage-move=/absolute/new/directory`. The latter requires an absent destination and no running desktop lease. The move itself has no model or package download step. Older checkout-local model weights and private application data outside the managed store remain subject to the existing import and recovery workflow below. Cleanup review lists candidates, preserves active and pending publications, and estimates disk savings using hard-link counts.
+
 To import local installs, launch the Linux desktop build with `--migrate-linux-runtimes=/absolute/path/to/original/checkout` from a non-staging workspace. The command imports local caches and the verified Wan encoder when present. It attempts to rebuild the installed Python environments offline and publishes tools only after their checks pass. Missing packages appear in the terminal. Use the normal tool setup with network access when you choose to fetch those packages. The original installs and app data remain available for fallback and rollback. Repeating a failed migration reuses the unpublished generation.
 
 Keep the shared store, its machine-local configuration, credentials, and media outside Git. Before retiring a generation, inspect active references from primary and staging profiles, running jobs, and rollback needs. Review any deletion separately. Both original Wan encoder files remain cleanup candidates and may still be used by the legacy Wan installations. Keep the verified encoder in the store for future Linux setup.

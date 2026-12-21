@@ -4,9 +4,15 @@ use std::{
     process::{Child, Command},
     sync::{
         atomic::{AtomicBool, Ordering},
-        Arc, LazyLock, Mutex,
+        Arc, LazyLock, Mutex, RwLock, RwLockWriteGuard,
     },
 };
+
+static STORAGE_ACTIVITY: RwLock<()> = RwLock::new(());
+
+pub(crate) fn storage_maintenance() -> Result<RwLockWriteGuard<'static, ()>, String> {
+    STORAGE_ACTIVITY.try_write().map_err(|_| "Wait for active jobs to finish before moving models.".into())
+}
 
 static ACTIVE: LazyLock<Mutex<HashMap<String, Arc<AtomicBool>>>> =
     LazyLock::new(|| Mutex::new(HashMap::new()));
@@ -73,7 +79,11 @@ pub(crate) async fn spawn<T: Send + 'static>(
     work: impl FnOnce() -> Result<T, String> + Send + 'static,
 ) -> Result<T, String> {
     let job = Job::register(id)?;
-    tauri::async_runtime::spawn_blocking(move || scoped(job, work))
+    tauri::async_runtime::spawn_blocking(move || {
+        let _storage = STORAGE_ACTIVITY.try_read()
+            .map_err(|_| "Models and runtimes are being moved.".to_owned())?;
+        scoped(job, work)
+    })
         .await
         .map_err(|error| error.to_string())?
 }

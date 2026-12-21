@@ -18,6 +18,30 @@ fn user_dir(variable: &str, fallback: &str) -> Result<PathBuf, String> {
 }
 
 pub fn store() -> Result<PathBuf, String> {
+    // Explicit, isolated staging store for storage maintenance tests.
+    if staging() {
+        if let Some(path) = std::env::var_os("XTUDIO_STAGING_RUNTIME_ROOT").map(PathBuf::from) {
+            if !path.is_absolute() || !path.is_dir() {
+                return Err("The isolated staging runtime store is unavailable.".into());
+            }
+            let production = production_store()?;
+            check_isolated_storage(&path, &production)?;
+            return Ok(path);
+        }
+    }
+    production_store()
+}
+
+pub(crate) fn check_isolated_storage(path: &Path, production: &Path) -> Result<(), String> {
+    let candidate = path.canonicalize().unwrap_or_else(|_| path.to_path_buf());
+    let production = production.canonicalize().unwrap_or_else(|_| production.to_path_buf());
+    if candidate.starts_with(&production) || production.starts_with(&candidate) {
+        return Err("The staging store must be separate from the production runtime store.".into());
+    }
+    Ok(())
+}
+
+pub(crate) fn production_store() -> Result<PathBuf, String> {
     let config = user_dir("XDG_CONFIG_HOME", ".config")?
         .join(APP_ID)
         .join("runtime-root");
