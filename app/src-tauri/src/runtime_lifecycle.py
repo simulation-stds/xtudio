@@ -10,7 +10,6 @@ import os
 from pathlib import Path
 import re
 import shutil
-import subprocess
 import time
 
 GRACE_SECONDS = 7 * 24 * 60 * 60
@@ -209,7 +208,7 @@ def perform(root, anchor, now, grace):
     # Old partial transfers are safe to discard after the retry window.
     temporary = []
     cache = root / "uv/cache"
-    for path in cache.glob(".tmp*"):
+    for path in [*cache.glob(".tmp*"), *cache.glob("builds-v0/.tmp*"), *cache.glob("sdists-v*/.tmp*")]:
         if path.is_dir() and not path.is_symlink() and stale(path, now, grace):
             if all(stale(p, now, grace) for p in path.rglob("*") if p.is_file() and not p.is_symlink()):
                 temporary.append(path)
@@ -271,34 +270,76 @@ def perform(root, anchor, now, grace):
     return {"removed": removed, "blocked": blocked, "deferred": False}
 
 
-def prune_packages(root, uv, now):
-    """Use uv's own reachability checks for its versioned package cache."""
+def prune_packages(root, now, grace):
+    """Reclaim old package archives only when no cache or runtime uses them.
+
+    uv cache metadata can reference archives without a corresponding symlink.
+    Preserve those entries across cache versions and imported installations.
+    """
     cache = root / "uv/cache"
+    archive = cache / "archive-v0"
     stamp = root / "last-package-prune"
-    if uv is None or not cache.is_dir() or not contained(root, cache):
-        return None
+    if not archive.is_dir() or not contained(root, archive):
+        return [], None
     if stamp.exists() and not stale(stamp, now, 24 * 60 * 60):
-        return None
-    # An imported or relocated cache can contain absolute references to a
-    # different store. uv would classify the local archive as unreachable.
-    # Defer pruning until these links are resolved inside this store.
-    for directory, dirs, files in os.walk(cache):
-        for name in dirs + files:
-            path = Path(directory) / name
-            if path.is_symlink() and not contained(root, path):
-                return "Package pruning deferred: cache links to a different store."
-    if references(root, {cache}, root):
-        return "Package pruning deferred: a worker or installation references the cache."
-    executable = uv.resolve(strict=True)
-    if not contained(root, executable):
-        raise ValueError("The package cache tool must be inside the isolated store.")
-    result = subprocess.run([str(executable), "--offline", "--no-config", "cache", "prune", "--cache-dir", str(cache)],
-                            capture_output=True, text=True, check=True)
-    stamp.touch()
-    return (result.stdout + result.stderr).strip()
+        return [], None
+    candidates = {}
+    for path in archive.iterdir():
+        if not path.is_dir() or path.is_symlink() or not re.fullmatch(r"[A-Za-z0-9_-]{16,32}", path.name):
+            continue
+        if not stale(path, now, grace):
+            continue
+        # Any hardlink into an environment keeps the whole wheel available
+        # for repair. Recent writes also indicate a live or resumable cache.
+        if any(p.is_symlink() or (p.is_file() and (p.stat().st_nlink > 1 or not stale(p, now, grace)))
+               for p in path.rglob("*")):
+            continue
+        candidates[path.name.encode()] = path
+    if not candidates:
+        stamp.touch()
+        return [], None
+
+    # uv versions use a mixture of symlinks and binary HTTP/package metadata
+    # containing the archive ID. Scan all metadata versions, regardless of
+    # which uv version created them. Keep even a doubtful reference.
+    metadata = sorted((p for p in cache.iterdir() if p != archive), key=lambda p: p.name.startswith("simple-"))
+    for base in metadata:
+        entries = [base] if base.is_file() or base.is_symlink() else base.rglob("*")
+        for path in entries:
+            if path.is_symlink():
+                resolved = path.resolve(strict=False)
+                if not contained(root, path):
+                    return [], "Package cleanup deferred: cache links to a different store."
+                if resolved.is_relative_to(archive):
+                    relative = resolved.relative_to(archive)
+                    if relative.parts:
+                        candidates.pop(relative.parts[0].encode(), None)
+                continue
+            if not path.is_file() or not candidates:
+                continue
+            with path.open("rb") as handle:
+                tail = b""
+                while candidates:
+                    chunk = handle.read(1024 * 1024)
+                    if not chunk:
+                        break
+                    payload = tail + chunk
+                    for identifier in list(candidates):
+                        if identifier in payload:
+                            candidates.pop(identifier)
+                    tail = payload[-31:]
+    paths = set(candidates.values())
+    blocked = references(root, paths, root)
+    removed = []
+    for path in paths - blocked:
+        remove(root, path)
+        removed.append(str(path.relative_to(root)))
+    if not blocked:
+        stamp.touch()
+    return removed, f"Reclaimed {len(removed)} unreferenced package archives."
 
 
-def maintain(anchor, now=None, grace=GRACE_SECONDS, uv=None):
+def maintain(anchor, now=None, grace=GRACE_SECONDS):
     root = anchor.resolve(strict=True)
     if not root.is_dir() or not any((root / p).is_dir() for p in ("tools", "profiles", "assets", "uv")):
         raise ValueError("Not a managed runtime store")
@@ -310,7 +351,8 @@ def maintain(anchor, now=None, grace=GRACE_SECONDS, uv=None):
             return {"removed": [], "blocked": [], "deferred": True}
         now = time.time() if now is None else now
         result = perform(root, anchor, now, grace)
-        package_result = prune_packages(root, uv, now)
+        package_paths, package_result = prune_packages(root, now, grace)
+        result["removed"].extend(package_paths)
         if package_result:
             result["packageCache"] = package_result
         (root / "last-maintenance").touch()
@@ -324,7 +366,6 @@ def maintain(anchor, now=None, grace=GRACE_SECONDS, uv=None):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--root", required=True, type=Path)
-    parser.add_argument("--uv", type=Path)
     args = parser.parse_args()
     staging = os.environ.get("VIDEOMAXXING_STAGING_PROFILE")
     isolated = os.environ.get("XTUDIO_STAGING_RUNTIME_ROOT")
@@ -335,4 +376,4 @@ if __name__ == "__main__":
     primary = Path(production).resolve()
     if root != Path(isolated).resolve(strict=True) or root.is_relative_to(primary) or primary.is_relative_to(root):
         parser.error("The staging store must be separate from the production store.")
-    print(json.dumps(maintain(args.root, uv=args.uv)))
+    print(json.dumps(maintain(args.root)))

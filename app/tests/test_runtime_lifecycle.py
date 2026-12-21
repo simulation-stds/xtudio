@@ -176,21 +176,47 @@ class RuntimeLifecycleTest(unittest.TestCase):
         self.assertFalse(active.exists())
         self.assertFalse((self.root / "maintenance-request").exists())
 
-    def test_package_prune_defers_when_imported_cache_links_escape(self):
+    def package_archive(self, identifier):
+        path = self.root / "uv/cache/archive-v0" / identifier
+        path.mkdir(parents=True)
+        (path / "package.py").write_bytes(b"package")
+        self.age(path / "package.py")
+        self.age(path)
+        return path
+
+    def test_orphan_package_prune_preserves_all_metadata_and_runtime_references(self):
+        referenced = self.package_archive("http-reference-00001")
+        linked = self.package_archive("link-reference-00001")
+        installed = self.package_archive("hardlink-reference-01")
+        orphan = self.package_archive("orphaned-archive-001")
+        recent = self.package_archive("recent-archive-00001")
+        (recent / "package.py").touch()
         cache = self.root / "uv/cache"
-        cache.mkdir(parents=True)
-        executable = self.root / "uv/tool"
-        executable.write_text("#!/bin/sh\nexit 0\n")
-        executable.chmod(0o700)
+        metadata = cache / "wheels-v7/pypi"
+        metadata.mkdir(parents=True)
+        (metadata / "download.http").write_bytes(b"\x00\x10" + referenced.name.encode() + b"\x01")
+        (metadata / "package").symlink_to(linked)
+        os.link(installed / "package.py", self.root / "assets/installed.py")
+        result = self.collect()
+        self.assertIn(str(orphan.relative_to(self.root)), result["removed"])
+        self.assertFalse(orphan.exists())
+        for protected in [referenced, linked, installed, recent]:
+            self.assertTrue(protected.exists())
+
+    def test_package_prune_defers_when_imported_cache_links_escape(self):
+        orphan = self.package_archive("orphaned-archive-001")
+        cache = self.root / "uv/cache"
         external = self.root.parent / "other-store"
         external.mkdir()
         link = cache / "old-link"
         link.symlink_to(external)
-        result = lifecycle.maintain(self.root, self.now, uv=executable)
+        result = self.collect()
         self.assertIn("deferred", result["packageCache"])
+        self.assertTrue(orphan.exists())
         self.assertFalse((self.root / "last-package-prune").exists())
         link.unlink()
-        lifecycle.maintain(self.root, self.now, uv=executable)
+        self.collect()
+        self.assertFalse(orphan.exists())
         self.assertTrue((self.root / "last-package-prune").exists())
         self.assertTrue(external.exists())
 

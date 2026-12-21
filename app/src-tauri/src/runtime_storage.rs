@@ -137,10 +137,6 @@ fn lifecycle_worker(root: &Path) -> Result<Command, String> {
             "XTUDIO_PRODUCTION_RUNTIME_ROOT",
             crate::linux_runtimes::production_store()?,
         );
-    let uv = root.join("uv/0.9.10/uv-x86_64-unknown-linux-gnu/uv");
-    if crate::linux_runtimes::validate_uv(&uv).is_ok() {
-        command.arg("--uv").arg(uv);
-    }
     Ok(command)
 }
 
