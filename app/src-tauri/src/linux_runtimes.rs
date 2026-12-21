@@ -116,6 +116,7 @@ pub fn preference(name: &str) -> Option<String> {
 }
 
 pub fn write_preference(name: &str, value: &str) -> Result<(), String> {
+    let _activity = crate::jobs::storage_activity()?;
     atomic(&preference_path(name)?, value.as_bytes())
 }
 
@@ -254,6 +255,7 @@ impl Runtime {
     }
 
     pub fn detach(&self) -> Result<(), String> {
+        let _activity = crate::jobs::storage_activity()?;
         let location = self.destination();
         fs::create_dir_all(location).map_err(|e| e.to_string())?;
         let _lock = file_lock(&location.join("install.lock"))?;
@@ -261,6 +263,7 @@ impl Runtime {
     }
 
     pub fn begin(&self) -> Result<Installation, String> {
+        let activity = crate::jobs::storage_activity()?;
         let location = self.destination();
         let generations = location.join("generations");
         fs::create_dir_all(&generations).map_err(|e| format!("{}: {e}", generations.display()))?;
@@ -285,6 +288,7 @@ impl Runtime {
             detached: self.profile.join("detached"),
             directory,
             _lock: lock,
+            _activity: activity,
         })
     }
 }
@@ -312,6 +316,7 @@ pub struct Installation {
     detached: PathBuf,
     directory: PathBuf,
     _lock: File,
+    _activity: std::sync::RwLockReadGuard<'static, ()>,
 }
 
 impl Installation {
@@ -495,6 +500,7 @@ pub fn validate_uv(path: &Path) -> Result<(), String> {
 }
 
 fn import_assets(source: &Path) -> Result<(), String> {
+    let _activity = crate::jobs::storage_activity()?;
     if !source.is_absolute() || !source.join("tools").is_dir() {
         return Err("Provide an absolute path to the original Xtudio checkout.".into());
     }
