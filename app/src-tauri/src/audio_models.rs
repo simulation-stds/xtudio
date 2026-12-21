@@ -148,7 +148,7 @@ fn active_bandit_device(root: &Path) -> BanditDevice {
 fn managed(model: AudioModel, device: BanditDevice) -> Result<crate::linux_runtimes::Runtime, String> {
     use crate::linux_runtimes::Runtime;
     match model {
-        AudioModel::Bandit => Runtime::new("bandit", &format!(
+        AudioModel::Bandit => Runtime::for_slot("bandit", device.argument(), &format!(
             "v1:{}:python3.12:{:?}:{BANDIT_PACKAGE}:{BANDIT_HASH}:numpy2.2.6:soundfile0.13.1",
             device.argument(), device.torch_install_args()?
         )),
