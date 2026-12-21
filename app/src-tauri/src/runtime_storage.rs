@@ -126,8 +126,11 @@ pub(crate) async fn move_in_app(
 }
 
 fn lifecycle_worker(root: &Path) -> Result<Command, String> {
-    if !crate::linux_runtimes::automatic_storage_enabled() {
-        return Err("Automatic storage maintenance is available only in the isolated staging store during validation.".into());
+    if !crate::linux_runtimes::automatic_storage_maintenance_enabled() {
+        return Err(
+            "Storage maintenance requires production or an explicitly isolated staging store."
+                .into(),
+        );
     }
     let mut command = Command::new("python3");
     command
@@ -155,7 +158,7 @@ fn maintain_idle(app: &tauri::AppHandle, root: &Path) -> Result<(), String> {
     let _maintenance = crate::jobs::storage_maintenance()?;
     let state = app.state::<DesktopLease>();
     let mut lease = state.0.lock().map_err(|e| e.to_string())?;
-    // The isolated worker needs the exclusive cross-process lease. Other
+    // The maintenance worker needs the exclusive cross-process lease. Other
     // desktops keep their shared leases and cause cleanup to be deferred.
     drop(lease.take());
     let output = command.output();
@@ -186,7 +189,7 @@ fn maintain_idle(app: &tauri::AppHandle, root: &Path) -> Result<(), String> {
 }
 
 pub(crate) fn start_maintenance(app: tauri::AppHandle) {
-    if !crate::linux_runtimes::automatic_storage_enabled() {
+    if !crate::linux_runtimes::automatic_storage_maintenance_enabled() {
         return;
     }
     std::thread::spawn(move || loop {

@@ -95,10 +95,17 @@ pub fn staging() -> bool {
     std::env::var_os("VIDEOMAXXING_STAGING_PROFILE").is_some()
 }
 
-/// Enable automatic lifecycle mutations only in the explicitly isolated
-/// staging store until the production rollout is approved.
+/// All valid managed stores track publication ownership, including ordinary
+/// staging profiles which consume verified installations from production.
 pub(crate) fn automatic_storage_enabled() -> bool {
-    staging() && std::env::var_os("XTUDIO_STAGING_RUNTIME_ROOT").is_some() && store().is_ok()
+    store().is_ok()
+}
+
+/// The shared production store is maintained by production desktops only.
+/// Staging may maintain a separate store when one is explicitly configured.
+pub(crate) fn automatic_storage_maintenance_enabled() -> bool {
+    automatic_storage_enabled()
+        && (!staging() || std::env::var_os("XTUDIO_STAGING_RUNTIME_ROOT").is_some())
 }
 
 fn profile_id() -> String {
@@ -294,12 +301,18 @@ impl Runtime {
             return self.profile.join("uninstalled");
         }
         if let Some(path) = self.staging.then(|| generation(&self.profile)).flatten() {
-            if !self.lifecycle || record_attachment(&self.profile, "staging").is_ok() {
+            if !self.lifecycle
+                || !self.profile.join("lifecycle.json").is_file()
+                || record_attachment(&self.profile, "staging").is_ok()
+            {
                 return path;
             }
         }
         if let Some(path) = generation(&self.primary) {
-            if !self.lifecycle || record_attachment(&self.profile, "primary").is_ok() {
+            if !self.lifecycle
+                || !self.primary.join("lifecycle.json").is_file()
+                || record_attachment(&self.profile, "primary").is_ok()
+            {
                 return path;
             }
         }
@@ -1064,5 +1077,40 @@ mod tests {
         assert!(!runtime.profile.join("released").exists());
         drop(pending);
         assert_eq!(runtime.begin().unwrap().path(), candidate);
+    }
+    #[test]
+    fn legacy_publications_are_reused_without_claiming_ownership() {
+        let disk = tempfile::tempdir().unwrap();
+        let root = disk.path();
+        let old = Runtime::at_slot(root, "primary", false, "voice", "voice", "recipe", false);
+        let active = old.begin().unwrap().publish().unwrap();
+        let current = Runtime::at(root, "primary", false, "voice", "recipe");
+        let stage = Runtime::at(root, "stage", true, "voice", "recipe");
+        assert_eq!(current.selected(root), active);
+        assert_eq!(stage.selected(root), active);
+        assert!(!current.primary.join("lifecycle.json").exists());
+        assert!(!current.profile.join("attached").exists());
+        current.begin().unwrap().publish().unwrap();
+        let policy: serde_json::Value =
+            serde_json::from_slice(&fs::read(current.primary.join("lifecycle.json")).unwrap())
+                .unwrap();
+        assert_eq!(policy["owned"], false);
+        assert!(active.exists());
+    }
+
+    #[test]
+    fn shared_staging_profile_attaches_to_new_primary_publication() {
+        let disk = tempfile::tempdir().unwrap();
+        let root = disk.path();
+        let primary = Runtime::at(root, "primary", false, "voice", "recipe");
+        let stage = Runtime::at(root, "stage", true, "voice", "recipe");
+        let active = primary.begin().unwrap().publish().unwrap();
+        assert_eq!(stage.selected(root), active);
+        primary.detach().unwrap();
+        assert_eq!(
+            fs::read_to_string(stage.profile.join("attached")).unwrap(),
+            "primary"
+        );
+        assert!(active.exists());
     }
 }

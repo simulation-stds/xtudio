@@ -370,10 +370,13 @@ if __name__ == "__main__":
     staging = os.environ.get("VIDEOMAXXING_STAGING_PROFILE")
     isolated = os.environ.get("XTUDIO_STAGING_RUNTIME_ROOT")
     production = os.environ.get("XTUDIO_PRODUCTION_RUNTIME_ROOT")
-    if not staging or not isolated or not production:
-        parser.error("Maintenance is restricted to the isolated staging validation store.")
+    if not production:
+        parser.error("The configured production store is required.")
     root = args.root.resolve(strict=True)
     primary = Path(production).resolve()
-    if root != Path(isolated).resolve(strict=True) or root.is_relative_to(primary) or primary.is_relative_to(root):
-        parser.error("The staging store must be separate from the production store.")
+    if staging:
+        if not isolated or root != Path(isolated).resolve(strict=True) or root.is_relative_to(primary) or primary.is_relative_to(root):
+            parser.error("The staging store must be separate from the production store.")
+    elif isolated or root != primary:
+        parser.error("Production maintenance must use the configured production store.")
     print(json.dumps(maintain(args.root)))

@@ -236,6 +236,34 @@ class RuntimeLifecycleTest(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr.decode())
         self.assertTrue((self.root / "last-maintenance").exists())
 
+    def test_production_maintenance_preserves_preexisting_publications(self):
+        legacy, active = self.install("audio-qwen_06")
+        (legacy / "lifecycle.json").unlink()
+        pending = legacy / "generations/install-legacy-pending"
+        pending.mkdir()
+        (legacy / "pending").write_text(pending.name)
+        self.age(pending)
+        new, retired = self.install("audio-qwen_clone_06", "new")
+        self.release(new)
+        environment = os.environ.copy()
+        for key in ["VIDEOMAXXING_STAGING_PROFILE", "XTUDIO_STAGING_RUNTIME_ROOT"]:
+            environment.pop(key, None)
+        environment["XTUDIO_PRODUCTION_RUNTIME_ROOT"] = str(self.root)
+        command = [sys.executable, SPEC.origin, "--root", str(self.root)]
+        result = subprocess.run(command, env=environment, capture_output=True)
+        self.assertEqual(result.returncode, 0, result.stderr.decode())
+        self.assertTrue(active.exists())
+        self.assertTrue(pending.exists())
+        self.assertFalse(retired.exists())
+        self.assertEqual((legacy / "active").read_text(), active.name)
+        environment["VIDEOMAXXING_STAGING_PROFILE"] = "shared-stage"
+        result = subprocess.run(command, env=environment, capture_output=True)
+        self.assertNotEqual(result.returncode, 0)
+        environment.pop("VIDEOMAXXING_STAGING_PROFILE")
+        environment["XTUDIO_PRODUCTION_RUNTIME_ROOT"] = str(self.root.parent / "different")
+        result = subprocess.run(command, env=environment, capture_output=True)
+        self.assertNotEqual(result.returncode, 0)
+
 
 if __name__ == "__main__":
     unittest.main()
