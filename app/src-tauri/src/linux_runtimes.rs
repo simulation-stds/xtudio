@@ -18,6 +18,30 @@ fn user_dir(variable: &str, fallback: &str) -> Result<PathBuf, String> {
 }
 
 pub fn store() -> Result<PathBuf, String> {
+    // Explicit, isolated staging store for storage maintenance tests.
+    if staging() {
+        if let Some(path) = std::env::var_os("XTUDIO_STAGING_RUNTIME_ROOT").map(PathBuf::from) {
+            if !path.is_absolute() || !path.is_dir() {
+                return Err("The isolated staging runtime store is unavailable.".into());
+            }
+            let production = production_store()?;
+            check_isolated_storage(&path, &production)?;
+            return Ok(path);
+        }
+    }
+    production_store()
+}
+
+pub(crate) fn check_isolated_storage(path: &Path, production: &Path) -> Result<(), String> {
+    let candidate = path.canonicalize().unwrap_or_else(|_| path.to_path_buf());
+    let production = production.canonicalize().unwrap_or_else(|_| production.to_path_buf());
+    if candidate.starts_with(&production) || production.starts_with(&candidate) {
+        return Err("The staging store must be separate from the production runtime store.".into());
+    }
+    Ok(())
+}
+
+pub(crate) fn production_store() -> Result<PathBuf, String> {
     let config = user_dir("XDG_CONFIG_HOME", ".config")?
         .join(APP_ID)
         .join("runtime-root");
@@ -92,6 +116,7 @@ pub fn preference(name: &str) -> Option<String> {
 }
 
 pub fn write_preference(name: &str, value: &str) -> Result<(), String> {
+    let _activity = crate::jobs::storage_activity()?;
     atomic(&preference_path(name)?, value.as_bytes())
 }
 
@@ -230,6 +255,7 @@ impl Runtime {
     }
 
     pub fn detach(&self) -> Result<(), String> {
+        let _activity = crate::jobs::storage_activity()?;
         let location = self.destination();
         fs::create_dir_all(location).map_err(|e| e.to_string())?;
         let _lock = file_lock(&location.join("install.lock"))?;
@@ -237,6 +263,7 @@ impl Runtime {
     }
 
     pub fn begin(&self) -> Result<Installation, String> {
+        let activity = crate::jobs::storage_activity()?;
         let location = self.destination();
         let generations = location.join("generations");
         fs::create_dir_all(&generations).map_err(|e| format!("{}: {e}", generations.display()))?;
@@ -261,6 +288,7 @@ impl Runtime {
             detached: self.profile.join("detached"),
             directory,
             _lock: lock,
+            _activity: activity,
         })
     }
 }
@@ -288,6 +316,7 @@ pub struct Installation {
     detached: PathBuf,
     directory: PathBuf,
     _lock: File,
+    _activity: std::sync::RwLockReadGuard<'static, ()>,
 }
 
 impl Installation {
@@ -471,6 +500,7 @@ pub fn validate_uv(path: &Path) -> Result<(), String> {
 }
 
 fn import_assets(source: &Path) -> Result<(), String> {
+    let _activity = crate::jobs::storage_activity()?;
     if !source.is_absolute() || !source.join("tools").is_dir() {
         return Err("Provide an absolute path to the original Xtudio checkout.".into());
     }

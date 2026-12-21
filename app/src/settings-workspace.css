@@ -489,3 +489,17 @@
   color: var(--destructive);
   background: color-mix(in srgb, var(--destructive) 22%, var(--app-panel));
 }
+
+.settings-model-storage-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--app-space-2);
+}
+.settings-folder-confirm > .settings-model-storage-candidate {
+  justify-content: space-between;
+  align-items: flex-start;
+  overflow-wrap: anywhere;
+}
+.settings-model-storage-candidate code { min-width: 0; }
+.settings-model-storage-candidate span { flex-shrink: 0; }

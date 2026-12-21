@@ -67,6 +67,22 @@ pub(crate) fn command(root: &Path, script: &str) -> Result<Command, String> {
     worker(root, script)
 }
 
+fn import_legacy_cache(previous: &Path, destination: &Path) -> Result<(), String> {
+    if !previous.is_dir() || destination.exists() {
+        return Ok(());
+    }
+    let parent = destination.parent().ok_or("Invalid FLUX.2 cache path.")?;
+    fs::create_dir_all(parent).map_err(|error| error.to_string())?;
+    let staging = tempfile::tempdir_in(parent).map_err(|error| error.to_string())?;
+    let copied = staging.path().join("hub");
+    let copy = Command::new("cp").args(["-a", "--reflink=auto", "--"])
+        .arg(previous).arg(&copied).status().map_err(|error| error.to_string())?;
+    if !copy.success() {
+        return Err("Could not import the existing FLUX.2 model cache.".into());
+    }
+    fs::rename(copied, destination).map_err(|error| error.to_string())
+}
+
 pub(crate) fn install(app: &tauri::AppHandle) -> Result<JobResult, String> {
     let installation = runtime()?.begin()?;
     let root = installation.path();
@@ -79,6 +95,11 @@ pub(crate) fn install(app: &tauri::AppHandle) -> Result<JobResult, String> {
         fs::write(root.join(name), contents.trim_start()).map_err(|error| error.to_string())?;
     }
     let mut log = String::new();
+    // Import the existing model snapshot before setup checks, preserving the
+    // old checkout's cache. The normal worker verifies the selected pipeline.
+    let previous = linux_runtimes::legacy_checkout().join("tools/flux2/cache/hub");
+    let destination = cache()?.join("hub");
+    import_legacy_cache(&previous, &destination)?;
     linux_runtimes::install_cuda_python(app, root, "FLUX.2", &mut log)?;
     run_stage_with_heartbeat(
         app,
@@ -93,4 +114,24 @@ pub(crate) fn install(app: &tauri::AppHandle) -> Result<JobResult, String> {
     linux_runtimes::require_probe(&log, &["ready", "pipelineReady"])?;
     let output_path = installation.publish()?.display().to_string();
     Ok(JobResult { output_path, log })
+}
+
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn imports_existing_hf_cache_with_snapshot_links() {
+        let temp = tempfile::tempdir().unwrap();
+        let source = temp.path().join("legacy/hub");
+        let target = temp.path().join("managed/hub");
+        fs::create_dir_all(source.join("blobs")).unwrap();
+        fs::create_dir_all(source.join("snapshots/revision")).unwrap();
+        fs::write(source.join("blobs/model"), b"fixture weights").unwrap();
+        std::os::unix::fs::symlink("../../blobs/model", source.join("snapshots/revision/model")).unwrap();
+        import_legacy_cache(&source, &target).unwrap();
+        assert_eq!(fs::read(target.join("snapshots/revision/model")).unwrap(), b"fixture weights");
+        assert_eq!(fs::read_link(target.join("snapshots/revision/model")).unwrap(), PathBuf::from("../../blobs/model"));
+        assert!(source.join("blobs/model").is_file());
+    }
 }

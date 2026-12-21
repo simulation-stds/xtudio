@@ -25,6 +25,8 @@ mod transcription;
 mod transcription_credentials;
 #[cfg(target_os = "linux")]
 mod linux_runtimes;
+#[cfg(target_os = "linux")]
+mod runtime_storage;
 mod shared_runtime;
 mod vosr;
 #[cfg(target_os = "linux")]
@@ -2059,6 +2061,25 @@ struct DefaultFolders {
     output_path: String,
     temp_folder: String,
     preview_cache_folder: String,
+}
+
+#[tauri::command]
+async fn move_runtime_storage(app: tauri::AppHandle, destination: PathBuf) -> Result<serde_json::Value, String> {
+    #[cfg(target_os = "linux")]
+    return runtime_storage::move_in_app(app, destination).await;
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = (app, destination);
+        Err("Managed runtime storage is currently available on Linux.".into())
+    }
+}
+
+#[tauri::command]
+async fn get_runtime_storage_info() -> Result<serde_json::Value, String> {
+    #[cfg(target_os = "linux")]
+    return runtime_storage::runtime_storage_info().await;
+    #[cfg(not(target_os = "linux"))]
+    Err("Managed runtime storage is currently available on Linux.".into())
 }
 
 #[tauri::command]
@@ -9836,6 +9857,25 @@ fn parse_fps(value: &str) -> f64 {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    #[cfg(target_os = "linux")]
+    if let Some(result) = runtime_storage::cli() {
+        if let Err(error) = result {
+            eprintln!("{error}");
+            std::process::exit(1);
+        }
+        return;
+    }
+    #[cfg(target_os = "linux")]
+    let runtime_storage_lease = match linux_runtimes::store() {
+        Ok(root) => match runtime_storage::desktop_lease(&root) {
+            Ok(lease) => Some(lease),
+            Err(error) => {
+                eprintln!("{error}");
+                return;
+            }
+        },
+        Err(_) => None,
+    };
     // Set this before GTK, WebKit and Python workers initialize their temp paths.
     // Use the configured parent, leaving the clearable owned scratch folder
     // separate from desktop-process temporary files.
@@ -9852,6 +9892,11 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .manage(audio_models::VideoAudioPreview::default())
         .manage(audio_translation::DubPreviewFiles::default());
+
+    #[cfg(target_os = "linux")]
+    {
+        builder = builder.manage(runtime_storage::DesktopLease(std::sync::Mutex::new(runtime_storage_lease)));
+    }
 
     #[cfg(all(debug_assertions, target_os = "linux"))]
     {
@@ -9908,6 +9953,8 @@ pub fn run() {
             delete_tool_model,
             default_output_dir,
             get_default_folders,
+            get_runtime_storage_info,
+            move_runtime_storage,
             check_runtime_libraries,
             get_app_settings,
             save_app_settings,

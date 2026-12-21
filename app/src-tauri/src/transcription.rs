@@ -474,6 +474,11 @@ fn configure(command: &mut Command, root: &Path) -> Result<(), String> {
                 .env("TORCH_HOME", shared.join("torch"))
                 .env("NLTK_DATA", shared.join("nltk"));
         }
+        // Gated model weights belong to the isolated runtime profile. Keep
+        // existing credentials, project files and setup markers in app data.
+        let speakers = managed_speaker_cache()?;
+        import_speaker_cache(&root.join("speaker-models"), &speakers)?;
+        command.env("VMX_SPEAKERS", speakers);
         command.env("PYTHONDONTWRITEBYTECODE", "1");
     }
     if let Some(ffmpeg) = crate::find_tool("ffmpeg") {
@@ -749,6 +754,7 @@ pub(crate) async fn remove_transcription(
     models: bool,
 ) -> Result<(), String> {
     tauri::async_runtime::spawn_blocking(move || {
+        let _activity = crate::jobs::storage_activity()?;
         let _guard = LOCK
             .try_lock()
             .map_err(|_| "Wait for the transcription operation to finish.")?;
@@ -907,10 +913,36 @@ fn speakers_ready(root: &Path, device: &str) -> bool {
     active_environment(root, device).is_ok_and(|path| path.join("ready").is_file())
         && speaker_assets_ready(root, device)
 }
-fn speaker_cache_available(root: &Path) -> bool {
-    root.join("speaker-models/models--pyannote--speaker-diarization-community-1/snapshots")
+#[cfg(target_os = "linux")]
+fn managed_speaker_cache() -> Result<PathBuf, String> {
+    Ok(crate::linux_runtimes::profile_data("whisperx-private", SPEAKER_MODEL)?.join("speaker-models"))
+}
+
+#[cfg(target_os = "linux")]
+fn import_speaker_cache(legacy: &Path, target: &Path) -> Result<(), String> {
+    private_directory(target)?;
+    let marker = target.join(".legacy-imported");
+    if !marker.is_file() && cached_speaker_weights(legacy) {
+        // Copy without removing the app-data originals. HF snapshot file
+        // symlinks are resolved by seed so the imported cache is independent.
+        crate::linux_runtimes::seed(legacy, target, &["."])?;
+        crate::linux_runtimes::atomic(&marker, b"")?;
+    }
+    Ok(())
+}
+
+fn cached_speaker_weights(cache: &Path) -> bool {
+    cache.join("models--pyannote--speaker-diarization-community-1/snapshots")
         .read_dir()
         .is_ok_and(|entries| entries.flatten().any(|entry| entry.path().join("config.yaml").is_file()))
+}
+
+fn speaker_cache_available(root: &Path) -> bool {
+    #[cfg(target_os = "linux")]
+    if managed_speaker_cache().is_ok_and(|path| cached_speaker_weights(&path)) {
+        return true;
+    }
+    cached_speaker_weights(&root.join("speaker-models"))
 }
 
 fn speaker_assets_ready(root: &Path, device: &str) -> bool {
@@ -918,7 +950,11 @@ fn speaker_assets_ready(root: &Path, device: &str) -> bool {
     if crate::linux_runtimes::preference("whisperx-speakers").as_deref() == Some("hidden") {
         return false;
     }
-    root.join("speaker-models").is_dir()
+    speaker_marker_matches(root, device, speaker_cache_available(root))
+}
+
+fn speaker_marker_matches(root: &Path, device: &str, cached: bool) -> bool {
+    cached
         && fs::read_to_string(speaker_marker(root, device))
             .map(|text| text == SPEAKER_MODEL)
             .unwrap_or(false)
@@ -944,6 +980,7 @@ pub(crate) async fn setup_speaker_detection(
     device: String,
 ) -> Result<(), String> {
     tauri::async_runtime::spawn_blocking(move || {
+        let _activity = crate::jobs::storage_activity()?;
         let _guard = LOCK
             .try_lock()
             .map_err(|_| "A transcription operation is already running.")?;
@@ -986,6 +1023,7 @@ pub(crate) async fn setup_speaker_detection(
 #[tauri::command]
 pub(crate) async fn remove_speaker_detection(app: tauri::AppHandle) -> Result<(), String> {
     tauri::async_runtime::spawn_blocking(move || {
+        let _activity = crate::jobs::storage_activity()?;
         let _guard = LOCK
             .try_lock()
             .map_err(|_| "Wait for the transcription operation to finish.")?;
@@ -1127,15 +1165,35 @@ mod speaker_tests {
         );
         assert_eq!(redact_secret("Ready", None), "Ready");
     }
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn speaker_cache_import_reuses_local_weights_and_preserves_originals() {
+        let tmp = tempfile::tempdir().unwrap();
+        let legacy = tmp.path().join("legacy");
+        let target = tmp.path().join("managed");
+        let snapshot = legacy.join("models--pyannote--speaker-diarization-community-1/snapshots/local");
+        private_directory(&snapshot).unwrap();
+        fs::write(snapshot.join("config.yaml"), "fixture").unwrap();
+        fs::write(legacy.join("weights.bin"), b"verified fixture").unwrap();
+        std::os::unix::fs::symlink(legacy.join("weights.bin"), snapshot.join("model.bin")).unwrap();
+        import_speaker_cache(&legacy, &target).unwrap();
+        assert!(cached_speaker_weights(&target));
+        assert_eq!(fs::read(target.join("models--pyannote--speaker-diarization-community-1/snapshots/local/model.bin")).unwrap(), b"verified fixture");
+        assert!(legacy.join("weights.bin").is_file());
+    }
+
     #[test]
     fn removed_model_directory_invalidates_setup_marker() {
         let tmp = tempfile::tempdir().unwrap();
         private_directory(&environment(tmp.path(), "cpu")).unwrap();
         fs::write(environment(tmp.path(), "cpu").join("ready"), VERSION).unwrap();
         fs::write(speaker_marker(tmp.path(), "cpu"), SPEAKER_MODEL).unwrap();
-        assert!(!speakers_ready(tmp.path(), "cpu"));
-        private_directory(&tmp.path().join("speaker-models")).unwrap();
-        assert!(speakers_ready(tmp.path(), "cpu"));
-        assert!(!speakers_ready(tmp.path(), "cuda"));
+        let cache = tmp.path().join("speaker-models");
+        assert!(!speaker_marker_matches(tmp.path(), "cpu", cached_speaker_weights(&cache)));
+        let snapshot = cache.join("models--pyannote--speaker-diarization-community-1/snapshots/local");
+        private_directory(&snapshot).unwrap();
+        fs::write(snapshot.join("config.yaml"), "fixture").unwrap();
+        assert!(speaker_marker_matches(tmp.path(), "cpu", cached_speaker_weights(&cache)));
+        assert!(!speaker_marker_matches(tmp.path(), "cuda", cached_speaker_weights(&cache)));
     }
 }
