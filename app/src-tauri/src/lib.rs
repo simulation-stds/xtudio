@@ -1277,6 +1277,8 @@ struct SaveImageCompressPreviewOptions {
 #[tauri::command]
 async fn probe_tool(app: tauri::AppHandle, tool: String) -> Result<Value, String> {
     tauri::async_runtime::spawn_blocking(move || {
+        #[cfg(target_os = "linux")]
+        let _storage = if linux_runtimes::automatic_storage_enabled() { Some(jobs::storage_activity()?) } else { None };
         if tool == "vosr" {
             let status = vosr::status(&app)?;
             return Ok(serde_json::json!({ "path": status.runtime_ready.then(|| status.path.clone()), "status": status }));
@@ -1336,13 +1338,23 @@ fn probe_tool_blocking(tool: &str) -> Result<Value, String> {
 
 #[tauri::command]
 async fn probe_tool_storage(tool: String) -> Result<Vec<ToolStorage>, String> {
-    tauri::async_runtime::spawn_blocking(move || tool_storage(Some(&tool)))
-        .await
-        .map_err(|err| format!("Storage probe failed: {err}"))
+    tauri::async_runtime::spawn_blocking(move || {
+        #[cfg(target_os = "linux")]
+        let _storage = if linux_runtimes::automatic_storage_enabled() {
+            Some(jobs::storage_activity()?)
+        } else {
+            None
+        };
+        Ok(tool_storage(Some(&tool)))
+    })
+    .await
+    .map_err(|err| format!("Storage probe failed: {err}"))?
 }
 
 #[tauri::command]
 fn detect_tools() -> ToolStatus {
+    #[cfg(target_os = "linux")]
+    let _storage = if linux_runtimes::automatic_storage_enabled() { jobs::storage_activity().ok() } else { None };
     ToolStatus {
         ffmpeg: find_tool("ffmpeg"),
         ffprobe: find_tool("ffprobe"),
@@ -3208,26 +3220,36 @@ fn delete_supir_checkpoint(checkpoint_name: String) -> Result<JobResult, String>
 
 #[tauri::command]
 fn detect_facefusion() -> FaceFusionStatus {
+    #[cfg(target_os = "linux")]
+    let _storage = if linux_runtimes::automatic_storage_enabled() { jobs::storage_activity().ok() } else { None };
     facefusion_status()
 }
 
 #[tauri::command]
 fn detect_supir() -> SupirStatus {
+    #[cfg(target_os = "linux")]
+    let _storage = if linux_runtimes::automatic_storage_enabled() { jobs::storage_activity().ok() } else { None };
     supir_status()
 }
 
 #[tauri::command]
 fn detect_flux2() -> Flux2Status {
+    #[cfg(target_os = "linux")]
+    let _storage = if linux_runtimes::automatic_storage_enabled() { jobs::storage_activity().ok() } else { None };
     flux2_status()
 }
 
 #[tauri::command]
 fn detect_wan21() -> Wan21Status {
+    #[cfg(target_os = "linux")]
+    let _storage = if linux_runtimes::automatic_storage_enabled() { jobs::storage_activity().ok() } else { None };
     wan21_status()
 }
 
 #[tauri::command]
 fn detect_wan22() -> Wan22Status {
+    #[cfg(target_os = "linux")]
+    let _storage = if linux_runtimes::automatic_storage_enabled() { jobs::storage_activity().ok() } else { None };
     wan22_status()
 }
 
@@ -9913,6 +9935,10 @@ pub fn run() {
     builder
         .setup(|app| {
             realesrgan::init(app.handle()).map_err(std::io::Error::other)?;
+            #[cfg(target_os = "linux")]
+            if linux_runtimes::migration_source().is_none() {
+                runtime_storage::start_maintenance(app.handle().clone());
+            }
             #[cfg(target_os = "linux")]
             if let Some(source) = linux_runtimes::migration_source() {
                 let handle = app.handle().clone();

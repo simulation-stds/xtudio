@@ -71,7 +71,7 @@ fn runtime(tool: &str, p: &str) -> Result<Runtime, String> {
         "rife" => "rife-20221029-linux-v1".into(),
         _ => return Err("Unknown video runtime".into()),
     };
-    Runtime::new(tool, &recipe)
+    Runtime::for_slot(tool, if tool == "facefusion" { p } else { tool }, &recipe)
 }
 fn selected_provider() -> String {
     linux_runtimes::preference("facefusion-provider")
@@ -419,6 +419,7 @@ pub(crate) fn install_rife(
 pub(crate) async fn linux_video_runtime(tool: String, action: String) -> Result<Status, String> {
     tauri::async_runtime::spawn_blocking(move || {
         if action == "status" {
+            let _storage = if linux_runtimes::automatic_storage_enabled() { Some(crate::jobs::storage_activity()?) } else { None };
             return status(&tool);
         }
         let _operation = operation(&tool)?;

@@ -91,8 +91,8 @@ fn requirements(device: &str) -> Result<&'static str, String> {
 
 #[cfg(target_os = "linux")]
 fn managed(device: &str) -> Result<crate::linux_runtimes::Runtime, String> {
-    crate::linux_runtimes::Runtime::new(
-        "whisperx", &format!("{VERSION}:python3.12:{device}:{}", requirements(device)?)
+    crate::linux_runtimes::Runtime::for_slot(
+        "whisperx", device, &format!("{VERSION}:python3.12:{device}:{}", requirements(device)?)
     )
 }
 

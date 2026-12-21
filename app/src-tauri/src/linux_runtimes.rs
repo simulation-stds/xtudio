@@ -34,7 +34,9 @@ pub fn store() -> Result<PathBuf, String> {
 
 pub(crate) fn check_isolated_storage(path: &Path, production: &Path) -> Result<(), String> {
     let candidate = path.canonicalize().unwrap_or_else(|_| path.to_path_buf());
-    let production = production.canonicalize().unwrap_or_else(|_| production.to_path_buf());
+    let production = production
+        .canonicalize()
+        .unwrap_or_else(|_| production.to_path_buf());
     if candidate.starts_with(&production) || production.starts_with(&candidate) {
         return Err("The staging store must be separate from the production runtime store.".into());
     }
@@ -91,6 +93,19 @@ pub fn legacy_checkout() -> PathBuf {
 
 pub fn staging() -> bool {
     std::env::var_os("VIDEOMAXXING_STAGING_PROFILE").is_some()
+}
+
+/// All valid managed stores track publication ownership, including ordinary
+/// staging profiles which consume verified installations from production.
+pub(crate) fn automatic_storage_enabled() -> bool {
+    store().is_ok()
+}
+
+/// The shared production store is maintained by production desktops only.
+/// Staging may maintain a separate store when one is explicitly configured.
+pub(crate) fn automatic_storage_maintenance_enabled() -> bool {
+    automatic_storage_enabled()
+        && (!staging() || std::env::var_os("XTUDIO_STAGING_RUNTIME_ROOT").is_some())
 }
 
 fn profile_id() -> String {
@@ -167,22 +182,37 @@ pub(crate) fn install_cuda_python(
             .env("UV_CONCURRENT_BUILDS", "1")
             .env("UV_HTTP_TIMEOUT", "120");
         crate::run_stage_with_heartbeat(
-            app, &format!("{tool} {phase}"), command, None, None, log,
-            Some(std::time::Duration::from_secs(15)), None,
+            app,
+            &format!("{tool} {phase}"),
+            command,
+            None,
+            None,
+            log,
+            Some(std::time::Duration::from_secs(15)),
+            None,
         )
     };
     if !python.is_file() {
         let mut create = Command::new(&uv);
-        create.args(["venv", "--managed-python", "--python", CUDA_PYTHON]).arg(root.join("env"));
+        create
+            .args(["venv", "--managed-python", "--python", CUDA_PYTHON])
+            .arg(root.join("env"));
         run("Python environment", &mut create, log)?;
     }
     let mut torch = Command::new(&uv);
-    torch.args(["pip", "install", "--python"]).arg(&python)
-        .args(["--index-url", CUDA_TORCH_INDEX]).args(CUDA_TORCH);
+    torch
+        .args(["pip", "install", "--python"])
+        .arg(&python)
+        .args(["--index-url", CUDA_TORCH_INDEX])
+        .args(CUDA_TORCH);
     run("CUDA packages", &mut torch, log)?;
     let mut libraries = Command::new(&uv);
-    libraries.args(["pip", "install", "--python"]).arg(&python)
-        .arg("--only-binary=:all:").arg("-r").arg(root.join("requirements.txt"));
+    libraries
+        .args(["pip", "install", "--python"])
+        .arg(&python)
+        .arg("--only-binary=:all:")
+        .arg("-r")
+        .arg(root.join("requirements.txt"));
     run("inference libraries", &mut libraries, log)
 }
 
@@ -200,6 +230,9 @@ pub fn file_lock(path: &Path) -> Result<File, String> {
 }
 
 pub struct Runtime {
+    lifecycle: bool,
+    root: PathBuf,
+    slot: String,
     primary: PathBuf,
     profile: PathBuf,
     staging: bool,
@@ -207,15 +240,43 @@ pub struct Runtime {
 
 impl Runtime {
     pub fn new(tool: &str, recipe: &str) -> Result<Self, String> {
-        Ok(Self::at(&store()?, &profile_id(), staging(), tool, recipe))
+        Self::for_slot(tool, tool, recipe)
     }
 
+    pub fn for_slot(tool: &str, slot: &str, recipe: &str) -> Result<Self, String> {
+        Ok(Self::at_slot(
+            &store()?,
+            &profile_id(),
+            staging(),
+            tool,
+            slot,
+            recipe,
+            automatic_storage_enabled(),
+        ))
+    }
+
+    #[cfg(test)]
     fn at(root: &Path, profile: &str, staging: bool, tool: &str, recipe: &str) -> Self {
+        Self::at_slot(root, profile, staging, tool, tool, recipe, true)
+    }
+
+    fn at_slot(
+        root: &Path,
+        profile: &str,
+        staging: bool,
+        tool: &str,
+        slot: &str,
+        recipe: &str,
+        lifecycle: bool,
+    ) -> Self {
         let platform = format!("linux-{}", std::env::consts::ARCH);
         let relative = PathBuf::from(platform)
             .join(tool)
             .join(digest(recipe.as_bytes()));
         Self {
+            lifecycle,
+            root: root.to_owned(),
+            slot: slot.to_owned(),
             primary: root.join("tools").join(&relative),
             profile: root
                 .join("profiles")
@@ -231,19 +292,35 @@ impl Runtime {
     }
 
     pub fn selected(&self, legacy: &Path) -> PathBuf {
+        let _storage = if self.lifecycle {
+            crate::jobs::storage_activity().ok()
+        } else {
+            None
+        };
         if self.profile.join("detached").exists() {
             return self.profile.join("uninstalled");
         }
-        let candidate = self.staging.then(|| generation(&self.profile)).flatten();
-        candidate
-            .or_else(|| generation(&self.primary))
-            .unwrap_or_else(|| {
-                if self.staging {
-                    self.profile.join("uninstalled")
-                } else {
-                    legacy.to_owned()
-                }
-            })
+        if let Some(path) = self.staging.then(|| generation(&self.profile)).flatten() {
+            if !self.lifecycle
+                || !self.profile.join("lifecycle.json").is_file()
+                || record_attachment(&self.profile, "staging").is_ok()
+            {
+                return path;
+            }
+        }
+        if let Some(path) = generation(&self.primary) {
+            if !self.lifecycle
+                || !self.primary.join("lifecycle.json").is_file()
+                || record_attachment(&self.profile, "primary").is_ok()
+            {
+                return path;
+            }
+        }
+        if self.staging {
+            self.profile.join("uninstalled")
+        } else {
+            legacy.to_owned()
+        }
     }
 
     fn destination(&self) -> &Path {
@@ -259,7 +336,25 @@ impl Runtime {
         let location = self.destination();
         fs::create_dir_all(location).map_err(|e| e.to_string())?;
         let _lock = file_lock(&location.join("install.lock"))?;
-        atomic(&self.profile.join("detached"), b"")
+        if !self.lifecycle {
+            return atomic(&self.profile.join("detached"), b"");
+        }
+        let attachment = fs::read_to_string(self.profile.join("attached")).ok();
+        atomic(&self.profile.join("detached"), b"")?;
+        remove_marker(&self.profile.join("attached"))?;
+        // Pre-lifecycle primary installations have implicit users in older
+        // checkouts. Preserve those until their ownership is explicitly known.
+        if location.join("lifecycle.json").is_file() {
+            atomic(&location.join("released"), b"")?;
+        }
+        if self.staging
+            && attachment.as_deref() == Some("primary")
+            && self.primary.join("lifecycle.json").is_file()
+        {
+            atomic(&self.primary.join("released"), b"")?;
+        }
+        request_maintenance(&self.root);
+        Ok(())
     }
 
     pub fn begin(&self) -> Result<Installation, String> {
@@ -268,6 +363,20 @@ impl Runtime {
         let generations = location.join("generations");
         fs::create_dir_all(&generations).map_err(|e| format!("{}: {e}", generations.display()))?;
         let lock = file_lock(&location.join("install.lock"))?;
+        if self.lifecycle && !location.join("lifecycle.json").is_file() {
+            let new_install = !location.join("active").exists()
+                && !location.join("pending").exists()
+                && fs::read_dir(&generations)
+                    .map_err(|e| e.to_string())?
+                    .next()
+                    .is_none();
+            let policy =
+                serde_json::json!({"slot": self.slot, "owned": self.staging || new_install});
+            atomic(
+                &location.join("lifecycle.json"),
+                &serde_json::to_vec(&policy).map_err(|e| e.to_string())?,
+            )?;
+        }
         let directory = match referenced_generation(location, "pending") {
             Some(path) if generation(location).as_ref() != Some(&path) => path,
             _ => {
@@ -283,9 +392,19 @@ impl Runtime {
                 directory
             }
         };
+        if self.lifecycle {
+            remove_marker(&location.join("released"))?;
+            atomic(&location.join("last-attempt"), b"")?;
+            request_maintenance(&self.root);
+        }
         Ok(Installation {
+            lifecycle: self.lifecycle,
+            root: self.root.clone(),
             location: location.to_owned(),
-            detached: self.profile.join("detached"),
+            profile: self.profile.clone(),
+            primary: self.primary.clone(),
+            staging: self.staging,
+            slot: self.slot.clone(),
             directory,
             _lock: lock,
             _activity: activity,
@@ -312,8 +431,13 @@ fn referenced_generation(location: &Path, pointer: &str) -> Option<PathBuf> {
 }
 
 pub struct Installation {
+    lifecycle: bool,
+    root: PathBuf,
     location: PathBuf,
-    detached: PathBuf,
+    profile: PathBuf,
+    primary: PathBuf,
+    staging: bool,
+    slot: String,
     directory: PathBuf,
     _lock: File,
     _activity: std::sync::RwLockReadGuard<'static, ()>,
@@ -325,19 +449,102 @@ impl Installation {
     }
 
     pub fn publish(self) -> Result<PathBuf, String> {
-        for dir in ["models", "checkpoints"] {
-            seal_weights(&self.path().join(dir))?;
+        let dirs: &[&str] = if self.lifecycle {
+            &[
+                "models",
+                "checkpoints",
+                "weights",
+                "t5",
+                "repo/.assets/models",
+            ]
+        } else {
+            &["models", "checkpoints"]
+        };
+        for dir in dirs {
+            seal_weights(&self.root, &self.path().join(dir), self.lifecycle)?;
         }
         atomic(&self.path().join(".verified"), b"")?;
+        if self.lifecycle {
+            record_attachment(
+                &self.profile,
+                if self.staging { "staging" } else { "primary" },
+            )?;
+        }
         let name = self.path().file_name().unwrap().to_owned();
-        let path = self.directory;
+        let path = self.directory.clone();
         atomic(&self.location.join("active"), name.as_encoded_bytes())?;
-        match fs::remove_file(self.detached) {
-            Ok(()) => {}
-            Err(error) if error.kind() == io::ErrorKind::NotFound => {}
-            Err(error) => return Err(error.to_string()),
+        remove_marker(&self.profile.join("detached"))?;
+        if self.lifecycle {
+            remove_marker(&self.location.join("released"))?;
+            remove_marker(&self.location.join("pending"))?;
+            release_superseded(&self);
+            request_maintenance(&self.root);
         }
         Ok(path)
+    }
+}
+
+fn remove_marker(path: &Path) -> Result<(), String> {
+    match fs::remove_file(path) {
+        Ok(()) => Ok(()),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
+        Err(error) => Err(error.to_string()),
+    }
+}
+
+fn record_attachment(profile: &Path, owner: &str) -> Result<(), String> {
+    let marker = profile.join("attached");
+    if !fs::read_to_string(&marker).is_ok_and(|value| value == owner) {
+        atomic(&marker, owner.as_bytes())?;
+    }
+    Ok(())
+}
+
+fn release_superseded(install: &Installation) {
+    let Some(parent) = install.profile.parent() else {
+        return;
+    };
+    let Some(primary_parent) = install.primary.parent() else {
+        return;
+    };
+    let Ok(entries) = fs::read_dir(parent) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let previous = entry.path();
+        if previous == install.profile {
+            continue;
+        }
+        let Ok(owner) = fs::read_to_string(previous.join("attached")) else {
+            continue;
+        };
+        let location = if owner == "staging" {
+            previous.clone()
+        } else if owner == "primary" {
+            primary_parent.join(entry.file_name())
+        } else {
+            continue;
+        };
+        let Ok(value) = fs::read_to_string(location.join("lifecycle.json")) else {
+            continue;
+        };
+        let Ok(policy) = serde_json::from_str::<serde_json::Value>(&value) else {
+            continue;
+        };
+        if policy["slot"].as_str() != Some(&install.slot) {
+            continue;
+        }
+        // The same physical slot has a verified replacement. Each other
+        // profile retains its own attachment to the old recipe.
+        if remove_marker(&previous.join("attached")).is_ok() {
+            let _ = atomic(&location.join("released"), b"");
+        }
+    }
+}
+
+pub(crate) fn request_maintenance(root: &Path) {
+    if let Err(error) = atomic(&root.join("maintenance-request"), b"") {
+        eprintln!("Runtime storage cleanup will retry later: {error}");
     }
 }
 
@@ -424,8 +631,8 @@ fn file_digest(path: &Path) -> Result<String, String> {
     }
 }
 
-fn store_blob(source: &Path, hash: &str) -> Result<PathBuf, String> {
-    let dir = store()?.join("assets/sha256");
+fn store_blob(root: &Path, source: &Path, hash: &str) -> Result<PathBuf, String> {
+    let dir = root.join("assets/sha256");
     fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     let path = dir.join(hash);
     if path.is_file() {
@@ -450,14 +657,21 @@ fn store_blob(source: &Path, hash: &str) -> Result<PathBuf, String> {
         temporary.as_file().sync_all().map_err(|e| e.to_string())?;
         match temporary.persist_noclobber(&path) {
             Ok(_) => {}
-            Err(e) if e.error.kind() == io::ErrorKind::AlreadyExists => {}
+            Err(e) if e.error.kind() == io::ErrorKind::AlreadyExists => {
+                if file_digest(&path)? != hash {
+                    return Err(format!(
+                        "The cached model failed checksum verification at {}.",
+                        path.display()
+                    ));
+                }
+            }
             Err(e) => return Err(e.to_string()),
         }
     }
     Ok(path)
 }
 
-fn seal_weights(dir: &Path) -> Result<(), String> {
+fn seal_weights(root: &Path, dir: &Path, lifecycle: bool) -> Result<(), String> {
     if !dir.is_dir() {
         return Ok(());
     }
@@ -466,22 +680,106 @@ fn seal_weights(dir: &Path) -> Result<(), String> {
         let path = entry.path();
         let ty = entry.file_type().map_err(|e| e.to_string())?;
         if ty.is_dir() {
-            seal_weights(&path)?;
+            seal_weights(root, &path, lifecycle)?;
         } else if ty.is_file()
-            && matches!(
+            && (matches!(
                 path.extension().and_then(|ext| ext.to_str()),
                 Some("safetensors" | "ckpt" | "pth" | "onnx" | "bin")
-            )
+            ) || (lifecycle && path.extension().is_some_and(|ext| ext == "pt")))
         {
-            seal_weight(&path)?;
+            seal_weight_at(root, &path, lifecycle)?;
         }
     }
     Ok(())
 }
 
 pub fn seal_weight(path: &Path) -> Result<(), String> {
+    seal_weight_at(&store()?, path, automatic_storage_enabled())
+}
+
+fn seal_weight_at(root: &Path, path: &Path, lifecycle: bool) -> Result<(), String> {
     let hash = file_digest(path)?;
-    let blob = store_blob(path, &hash)?;
+    let blob = store_blob(root, path, &hash)?;
+    link_verified_blob(&blob, path)?;
+    if !lifecycle {
+        return Ok(());
+    }
+    // HF downloads may use content-hash blobs or regular snapshot files
+    // imported from an older checkout. Only verified matching bytes are linked.
+    let relative = path
+        .ancestors()
+        .find(|ancestor| {
+            ancestor
+                .file_name()
+                .is_some_and(|name| name == "models" || name == "t5")
+        })
+        .and_then(|ancestor| path.strip_prefix(ancestor).ok());
+    let canonical_root = root.canonicalize().map_err(|e| e.to_string())?;
+    for hub in [
+        "assets/audio-generation/hf/hub",
+        "assets/musetalk/hf/hub",
+        "assets/flux2/hub",
+    ] {
+        let Ok(repositories) = fs::read_dir(root.join(hub)) else {
+            continue;
+        };
+        for repository in repositories.flatten() {
+            let repository = repository.path();
+            link_matching_cache(
+                &canonical_root,
+                &blob,
+                &repository.join("blobs").join(&hash),
+                &hash,
+            )?;
+            if let Some(relative) = relative {
+                if let Ok(snapshots) = fs::read_dir(repository.join("snapshots")) {
+                    for snapshot in snapshots.flatten() {
+                        link_matching_cache(
+                            &canonical_root,
+                            &blob,
+                            &snapshot.path().join(relative),
+                            &hash,
+                        )?;
+                    }
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+fn link_matching_cache(
+    root: &Path,
+    blob: &Path,
+    candidate: &Path,
+    hash: &str,
+) -> Result<(), String> {
+    use std::os::unix::fs::MetadataExt;
+    let Ok(metadata) = candidate.symlink_metadata() else {
+        return Ok(());
+    };
+    if !metadata.is_file() || !candidate.canonicalize().is_ok_and(|p| p.starts_with(root)) {
+        return Ok(());
+    }
+    let canonical = fs::metadata(blob).map_err(|e| e.to_string())?;
+    if metadata.len() != canonical.len()
+        || (metadata.dev() == canonical.dev() && metadata.ino() == canonical.ino())
+    {
+        return Ok(());
+    }
+    if file_digest(candidate).is_ok_and(|digest| digest == hash) {
+        link_verified_blob(blob, candidate)?;
+    }
+    Ok(())
+}
+
+fn link_verified_blob(blob: &Path, path: &Path) -> Result<(), String> {
+    use std::os::unix::fs::MetadataExt;
+    let original = fs::metadata(path).map_err(|e| e.to_string())?;
+    let canonical = fs::metadata(blob).map_err(|e| e.to_string())?;
+    if original.dev() == canonical.dev() && original.ino() == canonical.ino() {
+        return Ok(());
+    }
     let temporary = tempfile::tempdir_in(path.parent().unwrap()).map_err(|e| e.to_string())?;
     let link = temporary.path().join("weight");
     fs::hard_link(blob, &link).map_err(|e| e.to_string())?;
@@ -557,7 +855,7 @@ fn import_assets(source: &Path) -> Result<(), String> {
                 wan.display()
             ));
         }
-        let blob = store_blob(&wan, WAN_ENCODER)?;
+        let blob = store_blob(&root, &wan, WAN_ENCODER)?;
         fs::create_dir_all(name.parent().unwrap()).map_err(|e| e.to_string())?;
         fs::hard_link(blob, &name).map_err(|e| e.to_string())?;
         eprintln!("Verified shared Wan text encoder at {}", name.display());
@@ -705,7 +1003,7 @@ mod tests {
         assert_eq!(tool.begin().unwrap().path(), pending);
         let other = Runtime::at(disk.path(), "other", false, "bandit", "cuda-a");
         assert_eq!(other.selected(&legacy), active);
-        let cpu = Runtime::at(disk.path(), "main", false, "bandit", "cpu-a");
+        let cpu = Runtime::at_slot(disk.path(), "main", false, "bandit", "cpu", "cpu-a", true);
         assert_eq!(cpu.selected(&legacy), legacy);
     }
 
@@ -723,5 +1021,96 @@ mod tests {
         assert!(!staging.selected(&legacy).exists());
         assert!(candidate.exists());
         assert_eq!(primary.selected(&legacy), original);
+    }
+    #[test]
+    fn shared_weights_link_cache_and_independent_installations() {
+        use std::os::unix::fs::MetadataExt;
+        let disk = tempfile::tempdir().unwrap();
+        let root = disk.path();
+        let cache = root.join("assets/audio-generation/hf/hub/models--test/snapshots/revision/speech_tokenizer/model.safetensors");
+        fs::create_dir_all(cache.parent().unwrap()).unwrap();
+        fs::write(&cache, b"common tokenizer").unwrap();
+        let mut published = Vec::new();
+        for tool in ["voice", "clone"] {
+            let runtime = Runtime::at(root, "staging", true, tool, "v1");
+            let install = runtime.begin().unwrap();
+            let weight = install
+                .path()
+                .join("models/speech_tokenizer/model.safetensors");
+            fs::create_dir_all(weight.parent().unwrap()).unwrap();
+            fs::write(&weight, b"common tokenizer").unwrap();
+            install.publish().unwrap();
+            published.push(weight);
+        }
+        let metadata = fs::metadata(&cache).unwrap();
+        for path in published {
+            assert_eq!(fs::metadata(path).unwrap().ino(), metadata.ino());
+        }
+        assert_eq!(metadata.nlink(), 4);
+    }
+
+    #[test]
+    fn a_verified_recipe_releases_only_the_same_slot() {
+        let disk = tempfile::tempdir().unwrap();
+        let make = |slot, recipe| {
+            Runtime::at_slot(disk.path(), "staging", true, "bandit", slot, recipe, true)
+        };
+        let old = make("cuda", "cuda-v1");
+        old.begin().unwrap().publish().unwrap();
+        let cpu = make("cpu", "cpu-v1");
+        cpu.begin().unwrap().publish().unwrap();
+        let new = make("cuda", "cuda-v2");
+        new.begin().unwrap().publish().unwrap();
+        assert!(old.profile.join("released").is_file());
+        assert!(!old.profile.join("attached").exists());
+        assert!(!cpu.profile.join("released").exists());
+        assert!(cpu.profile.join("attached").exists());
+    }
+    #[test]
+    fn retry_after_uninstall_preserves_the_pending_generation() {
+        let disk = tempfile::tempdir().unwrap();
+        let runtime = Runtime::at(disk.path(), "staging", true, "voice", "v1");
+        runtime.begin().unwrap().publish().unwrap();
+        runtime.detach().unwrap();
+        let pending = runtime.begin().unwrap();
+        let candidate = pending.path().to_owned();
+        assert!(!runtime.profile.join("released").exists());
+        drop(pending);
+        assert_eq!(runtime.begin().unwrap().path(), candidate);
+    }
+    #[test]
+    fn legacy_publications_are_reused_without_claiming_ownership() {
+        let disk = tempfile::tempdir().unwrap();
+        let root = disk.path();
+        let old = Runtime::at_slot(root, "primary", false, "voice", "voice", "recipe", false);
+        let active = old.begin().unwrap().publish().unwrap();
+        let current = Runtime::at(root, "primary", false, "voice", "recipe");
+        let stage = Runtime::at(root, "stage", true, "voice", "recipe");
+        assert_eq!(current.selected(root), active);
+        assert_eq!(stage.selected(root), active);
+        assert!(!current.primary.join("lifecycle.json").exists());
+        assert!(!current.profile.join("attached").exists());
+        current.begin().unwrap().publish().unwrap();
+        let policy: serde_json::Value =
+            serde_json::from_slice(&fs::read(current.primary.join("lifecycle.json")).unwrap())
+                .unwrap();
+        assert_eq!(policy["owned"], false);
+        assert!(active.exists());
+    }
+
+    #[test]
+    fn shared_staging_profile_attaches_to_new_primary_publication() {
+        let disk = tempfile::tempdir().unwrap();
+        let root = disk.path();
+        let primary = Runtime::at(root, "primary", false, "voice", "recipe");
+        let stage = Runtime::at(root, "stage", true, "voice", "recipe");
+        let active = primary.begin().unwrap().publish().unwrap();
+        assert_eq!(stage.selected(root), active);
+        primary.detach().unwrap();
+        assert_eq!(
+            fs::read_to_string(stage.profile.join("attached")).unwrap(),
+            "primary"
+        );
+        assert!(active.exists());
     }
 }

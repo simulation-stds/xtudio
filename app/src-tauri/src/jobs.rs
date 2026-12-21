@@ -11,11 +11,21 @@ use std::{
 static STORAGE_ACTIVITY: RwLock<()> = RwLock::new(());
 
 pub(crate) fn storage_activity() -> Result<RwLockReadGuard<'static, ()>, String> {
-    STORAGE_ACTIVITY.try_read().map_err(|_| "Models and runtimes are being moved.".into())
+    #[cfg(target_os = "linux")]
+    if crate::linux_runtimes::automatic_storage_enabled() {
+        return STORAGE_ACTIVITY
+            .read()
+            .map_err(|_| "Model storage is unavailable.".into());
+    }
+    STORAGE_ACTIVITY
+        .try_read()
+        .map_err(|_| "Models and runtimes are being moved.".into())
 }
 
 pub(crate) fn storage_maintenance() -> Result<RwLockWriteGuard<'static, ()>, String> {
-    STORAGE_ACTIVITY.try_write().map_err(|_| "Wait for active jobs to finish before moving models.".into())
+    STORAGE_ACTIVITY
+        .try_write()
+        .map_err(|_| "Wait for active jobs to finish before moving models.".into())
 }
 
 static ACTIVE: LazyLock<Mutex<HashMap<String, Arc<AtomicBool>>>> =
@@ -87,8 +97,8 @@ pub(crate) async fn spawn<T: Send + 'static>(
         let _storage = storage_activity()?;
         scoped(job, work)
     })
-        .await
-        .map_err(|error| error.to_string())?
+    .await
+    .map_err(|error| error.to_string())?
 }
 
 pub(crate) fn current_id() -> Option<String> {
