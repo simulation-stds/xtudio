@@ -1,12 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
+import { contactSheetGrid } from "./contact-sheet-layout";
 
 export const maxContactSheetFrames = 48;
-export const contactSheetResolutions = [
-  { value: "320", label: "Compact (320 × 180)" },
-  { value: "480", label: "Medium (480 × 270)" },
-  { value: "640", label: "High (640 × 360)" },
-];
-
 export function validContactSheetFrameCount(count: number) {
   return Number.isInteger(count) && count >= 1 && count <= maxContactSheetFrames;
 }
@@ -17,6 +12,7 @@ type ContactSheetOptions = {
   end: number;
   count: number;
   tileWidth: number;
+  portraitAspect: number | null;
   outputName: string;
 };
 
@@ -35,24 +31,23 @@ function timestamp(seconds: number) {
     + "." + String(centiseconds % 100).padStart(2, "0");
 }
 
-export async function exportContactSheet({ path, start, end, count, tileWidth, outputName }: ContactSheetOptions, signal?: AbortSignal, jobId?: string) {
-  const frames = await invoke<SampledFrame[]>("sample_contact_sheet", { path, start, end, count, tileWidth, jobId });
-  signal?.throwIfAborted();
-  const columns = Math.min(count, Math.ceil(Math.sqrt(count * 4 / 3)));
-  const rows = Math.ceil(count / columns);
-  const frameHeight = tileWidth * 9 / 16;
-  const labelHeight = Math.round(tileWidth * 30 / 320);
-  const tileHeight = frameHeight + labelHeight;
-  const gap = Math.round(tileWidth * 8 / 320);
+export async function exportContactSheet({ path, start, end, count, tileWidth, portraitAspect, outputName }: ContactSheetOptions, signal?: AbortSignal, jobId?: string) {
+  const grid = contactSheetGrid(count, tileWidth, portraitAspect);
+  const portrait = portraitAspect !== null;
   const canvas = document.createElement("canvas");
-  canvas.width = columns * (tileWidth + gap) + gap;
-  canvas.height = rows * (tileHeight + gap) + gap;
+  canvas.width = grid.canvasWidth;
+  canvas.height = grid.canvasHeight;
   const context = canvas.getContext("2d");
   if (!context) throw new Error("Could not create a canvas for the contact sheet.");
 
+  const frames = await invoke<SampledFrame[]>("sample_contact_sheet", {
+    path, start, end, count, tileWidth, portraitHeight: portrait ? grid.frameHeight : null, jobId,
+  });
+  signal?.throwIfAborted();
+
   context.fillStyle = "#101010";
   context.fillRect(0, 0, canvas.width, canvas.height);
-  context.font = `${Math.round(tileWidth * 16 / 320)}px monospace`;
+  context.font = `${grid.fontSize}px monospace`;
   context.textAlign = "center";
   context.textBaseline = "middle";
 
@@ -61,22 +56,28 @@ export async function exportContactSheet({ path, start, end, count, tileWidth, o
     image.src = frame.dataUrl;
     await image.decode();
     signal?.throwIfAborted();
-    const x = gap + (index % columns) * (tileWidth + gap);
-    const y = gap + Math.floor(index / columns) * (tileHeight + gap);
-    const scale = Math.min(tileWidth / image.naturalWidth, frameHeight / image.naturalHeight);
-    const width = image.naturalWidth * scale;
-    const height = image.naturalHeight * scale;
-    context.fillStyle = "#000";
-    context.fillRect(x, y, tileWidth, frameHeight);
-    context.drawImage(image, x + (tileWidth - width) / 2, y + (frameHeight - height) / 2, width, height);
+    const x = grid.gap + (index % grid.columns) * (tileWidth + grid.gap);
+    const y = grid.top + Math.floor(index / grid.columns) * grid.rowStep;
+    if (portrait) {
+      context.drawImage(image, x, y, tileWidth, grid.frameHeight);
+    } else {
+      const scale = Math.min(tileWidth / image.naturalWidth, grid.frameHeight / image.naturalHeight);
+      const width = image.naturalWidth * scale;
+      const height = image.naturalHeight * scale;
+      context.fillStyle = "#000";
+      context.fillRect(x, y, tileWidth, grid.frameHeight);
+      context.drawImage(image, x + (tileWidth - width) / 2, y + (grid.frameHeight - height) / 2, width, height);
+    }
     context.fillStyle = "#fff";
-    context.fillText(timestamp(frame.time), x + tileWidth / 2, y + frameHeight + labelHeight / 2);
+    context.fillText(timestamp(frame.time), x + tileWidth / 2, y + grid.frameHeight + grid.labelOffset);
   }
 
+  const dataUrl = canvas.toDataURL("image/png");
+  if (dataUrl === "data:,") throw new Error("The contact sheet is too large. Choose a smaller tile resolution or fewer frames.");
   const stem = outputName.trim().replace(/\.[^./\\]+$/, "") || "contact-sheet";
   return invoke<{ outputPath: string; log: string }>("save_data_url_to_downloads", {
-      tool: "contact-sheet",
+    tool: "contact-sheet",
     outputName: `${stem}.png`,
-    dataUrl: canvas.toDataURL("image/png"),
+    dataUrl,
   });
 }

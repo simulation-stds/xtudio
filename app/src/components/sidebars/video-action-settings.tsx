@@ -15,7 +15,8 @@ import type { useVideoMedia } from "@/hooks/use-video-media";
 import { crfOptions, threadOptions, tileSizeOptions } from "@/lib/app-options";
 import { FormRow, SelectControl } from "@/components/app-controls";
 import { Input } from "@/components/ui/input";
-import { contactSheetResolutions, maxContactSheetFrames } from "@/lib/contact-sheet";
+import { maxContactSheetFrames } from "@/lib/contact-sheet";
+import { contactSheetAspect, contactSheetLayouts, contactSheetResolutions } from "@/lib/contact-sheet-layout";
 
 type VideoActionSettingsProps = {
   videoForm: ReturnType<typeof useVideoForm>;
@@ -47,6 +48,7 @@ export function VideoActionSettings({
   onViewLastComparison,
 }: VideoActionSettingsProps) {
   if (videoForm.action === "contact_sheet") {
+    const portraitAspect = contactSheetAspect(videoMedia.metadata, videoForm.contactSheetLayout);
     return (
       <>
         <FormRow label="Frame count" help={`Sample 1 to ${maxContactSheetFrames} frames across the selected video range.`}>
@@ -60,11 +62,18 @@ export function VideoActionSettings({
             onChange={(event) => videoForm.setContactSheetFrameCount(event.currentTarget.value)}
           />
         </FormRow>
+        <FormRow label="Layout" help="Auto uses Portrait when the video is taller than it is wide. Landscape fits frames into 16:9 tiles.">
+          <SelectControl
+            value={videoForm.contactSheetLayout}
+            onChange={videoForm.setContactSheetLayout}
+            options={contactSheetLayouts}
+          />
+        </FormRow>
         <FormRow label="Tile resolution" help="Higher resolution keeps more detail and makes the exported PNG larger.">
           <SelectControl
             value={videoForm.contactSheetResolution}
             onChange={videoForm.setContactSheetResolution}
-            options={contactSheetResolutions}
+            options={contactSheetResolutions(portraitAspect)}
           />
         </FormRow>
         <small>Sample 1–{maxContactSheetFrames} frames from the selected range.</small>

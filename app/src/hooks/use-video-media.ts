@@ -5,6 +5,7 @@ import { fileName, formatTime, localAssetSrc } from "@/lib/media-utils";
 
 export type VideoMetadata = {
   rotation?: number;
+  displayAspectRatio?: number | null;
   duration: number;
   fps: number;
   width: number;

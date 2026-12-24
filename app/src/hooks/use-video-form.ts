@@ -12,6 +12,7 @@ type UseVideoFormArgs = {
 export function useVideoForm({ inputPath, models, rifeModels }: UseVideoFormArgs) {
   const [action, setAction] = useState("trim_mp4");
   const [contactSheetFrameCount, setContactSheetFrameCount] = useState("12");
+  const [contactSheetLayout, setContactSheetLayout] = useState("auto");
   const [contactSheetResolution, setContactSheetResolution] = useState("640");
   const [audioFormat, setAudioFormat] = useState("mp3");
   const [socialFormat, setSocialFormat] = useState("h264_mp4");
@@ -94,6 +95,8 @@ export function useVideoForm({ inputPath, models, rifeModels }: UseVideoFormArgs
     action,
     contactSheetFrameCount,
     setContactSheetFrameCount,
+    contactSheetLayout,
+    setContactSheetLayout,
     contactSheetResolution,
     setContactSheetResolution,
     audioFormat,

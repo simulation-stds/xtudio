@@ -830,6 +830,8 @@ impl Default for AppSettings {
 #[derive(Serialize)]
 struct VideoMetadata {
     rotation: i64,
+    #[serde(rename = "displayAspectRatio")]
+    display_aspect_ratio: Option<f64>,
     duration: f64,
     fps: f64,
     width: u64,
@@ -1530,7 +1532,7 @@ fn probe_video(path: String) -> Result<VideoMetadata, String> {
             "-select_streams",
             "v:0",
             "-show_entries",
-            "stream=width,height,r_frame_rate,avg_frame_rate,codec_name:stream_side_data=rotation",
+            "stream=width,height,display_aspect_ratio,r_frame_rate,avg_frame_rate,codec_name:stream_side_data=rotation",
             "-show_entries",
             "format=duration",
             "-of",
@@ -1551,6 +1553,10 @@ fn probe_video(path: String) -> Result<VideoMetadata, String> {
         .ok_or("No video stream found.")?;
 
     Ok(VideoMetadata {
+        display_aspect_ratio: stream["display_aspect_ratio"].as_str()
+            .and_then(|ratio| ratio.split_once(':'))
+            .and_then(|(w, h)| Some(w.parse::<f64>().ok()? / h.parse::<f64>().ok()?))
+            .filter(|value| value.is_finite() && *value > 0.0),
         rotation: stream["side_data_list"].as_array().and_then(|list| list.iter().find_map(|item| item["rotation"].as_i64())).unwrap_or(0),
         duration: data["format"]["duration"]
             .as_str()
@@ -1711,6 +1717,7 @@ async fn sample_contact_sheet(
     end: f64,
     count: u32,
     tile_width: u32,
+    portrait_height: Option<u32>,
     job_id: Option<String>,
 ) -> Result<Vec<Thumbnail>, String> {
     if !(1..=48).contains(&count)
@@ -1733,10 +1740,17 @@ async fn sample_contact_sheet(
         let scratch = tempfile::tempdir().map_err(|err| err.to_string())?;
         let mut frames: Vec<Thumbnail> = Vec::with_capacity(count as usize);
         let interval = (end - start) / f64::from(count);
-        let tile_height = tile_width * 9 / 16;
-        let filter = format!(
-            "scale={tile_width}:{tile_height}:flags=lanczos:force_original_aspect_ratio=decrease,setsar=1"
-        );
+        let filter = match portrait_height {
+            Some(height @ 1..=16384) => {
+                // FFmpeg autorotates before scaling. The tile dimensions are in display space.
+                format!("scale={tile_width}:{height}:flags=lanczos,setsar=1,format=yuvj444p")
+            }
+            Some(_) => return Err("Choose a smaller tile width for this video.".into()),
+            None => {
+                let tile_height = tile_width * 9 / 16;
+                format!("scale={tile_width}:{tile_height}:flags=lanczos:force_original_aspect_ratio=decrease,setsar=1")
+            }
+        };
         for index in 0..count {
             jobs::check_cancelled(&CANCEL_UPSCALE)?;
             let mut time = start + (f64::from(index) + 0.5) * interval;

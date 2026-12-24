@@ -11,6 +11,8 @@ import type { useVideoInteractionState } from "@/hooks/use-video-interaction-sta
 import { recordVideoEtaRuntime, type VideoEtaInput } from "@/lib/eta";
 import { resolveModelDevice } from "@/lib/model-devices";
 import { exportContactSheet } from "@/lib/contact-sheet";
+import { contactSheetAspect } from "@/lib/contact-sheet-layout";
+import type { VideoMetadata } from "@/hooks/use-video-media";
 
 type JobResult = {
   outputPath: string;
@@ -24,15 +26,8 @@ type VideoJobStatus = { action: string; inputPath: string } & (
   | { kind: "cancelled" }
 );
 
-type VideoJobMetadata = {
-  duration: number;
-  fps: number;
-  width: number;
-  height: number;
-};
-
 type UseVideoJobsArgs = {
-  metadata: VideoJobMetadata | null;
+  metadata: VideoMetadata | null;
   inputPath: string;
   currentTime: number;
   videoForm: ReturnType<typeof useVideoForm>;
@@ -143,6 +138,7 @@ export function useVideoJobs({
               end: videoInteraction.trimEnd,
               count: Number(videoForm.contactSheetFrameCount),
               tileWidth: Number(videoForm.contactSheetResolution),
+              portraitAspect: contactSheetAspect(metadata, videoForm.contactSheetLayout),
               outputName: videoForm.outputName,
             }, localCancel?.signal, id)
           : videoForm.action === "wan21_generate"
@@ -327,7 +323,7 @@ function buildVideoEtaInput({
   preferredModelDevice,
   devices,
 }: {
-  metadata: VideoJobMetadata | null;
+  metadata: VideoMetadata | null;
   videoForm: ReturnType<typeof useVideoForm>;
   videoInteraction: ReturnType<typeof useVideoInteractionState>;
   preferredModelDevice: string;
